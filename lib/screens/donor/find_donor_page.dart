@@ -144,12 +144,8 @@ class _FindDonorPageState extends State<FindDonorPage> {
   double _panelWidth = _widePanelWidth;
   bool _draggingSplit = false;
 
-  /// The map style follows the app's effective theme, so it darkens with the
-  /// system as soon as the theme does. The style button sets a per-visit
-  /// override; without one, [didChangeDependencies] re-syncs on every theme
-  /// change.
+  /// The Community map always follows the app's effective theme.
   bool _mapDark = false;
-  bool? _mapDarkOverride;
 
   /// Community users can switch the heat ramp between the donor-density view
   /// (the default, and Find Donor's original behaviour) and the amber
@@ -238,8 +234,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _mapDark =
-        _mapDarkOverride ?? (Theme.of(context).brightness == Brightness.dark);
+    _mapDark = Theme.of(context).brightness == Brightness.dark;
   }
 
   @override
@@ -1032,10 +1027,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
       onSelectBarangay: (name) => setState(() => _selectedBarangay = name),
       onDriveTap: _showDriveSheet,
       onFacilityTap: _showFacilitySheet,
-      onToggleMapDark: () => setState(() {
-        _mapDarkOverride = !_mapDark;
-        _mapDark = _mapDarkOverride!;
-      }),
+      showMapThemeToggle: false,
       compact: compact,
       chips: [
         _typeChip(context, null, 'ALL'),
