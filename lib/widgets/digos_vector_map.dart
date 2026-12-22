@@ -72,7 +72,7 @@ class DigosMapColors {
   static const Color cityBorder = Color(0xFF5A1512);
   static const Color cityBorderDark = Color(0xFFF0F0F0);
   static const Color label = ui.Color.fromARGB(255, 43, 40, 39);
-  static const Color labelDark = Color(0xFFFBF5F2);
+  static const Color labelDark = Color(0xFFF5F5F5);
   static const Color halo = Color(0xFFF8FAFC);
   static const Color haloDark = ui.Color.fromARGB(255, 31, 30, 30);
 
