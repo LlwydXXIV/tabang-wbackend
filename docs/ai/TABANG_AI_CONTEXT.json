@@ -5,7 +5,7 @@
     "expanded_name": "Transfusion Access, Blood Availability and Network Guidance",
     "description": "A centralized donor-management and blood-request research prototype for Digos City, Davao del Sur.",
     "institution": "Cor Jesu College, Inc.",
-    "status": "base research prototype; simulated data; no live backend",
+    "status": "Supabase-backed TABANG application; synthetic data is restricted to test fixtures",
     "release": "v2.2.0",
     "release_commit": ""
   },
@@ -20,8 +20,8 @@
     "files": [
       "file_picker"
     ],
-    "auth": "prototype salted SHA-256 in-memory store",
-    "backend": "none yet; Supabase blueprint prepared",
+    "auth": "Supabase Auth email/password",
+    "backend": "Supabase Postgres, Storage, RPCs, RLS and Realtime",
     "unused": [
       "firebase_core",
       "firebase_auth",
@@ -40,43 +40,6 @@
     "build_apk_split": "flutter build apk --release --split-per-abi",
     "build_web": "flutter build web --release"
   },
-  "demo_accounts": [
-    {
-      "role": "donor",
-      "email": "juan.delacruz@tabang.app",
-      "password": "donor1234"
-    },
-    {
-      "role": "donor",
-      "email": "tere.santos@tabang.app",
-      "password": "donor1234"
-    },
-    {
-      "role": "donor_away",
-      "email": "rafael.mendoza@tabang.app",
-      "password": "donor1234"
-    },
-    {
-      "role": "recipient",
-      "email": "maria.santos@tabang.app",
-      "password": "recipient1234"
-    },
-    {
-      "role": "community",
-      "email": "community@tabang.app",
-      "password": "community1234"
-    },
-    {
-      "role": "staff",
-      "email": "marco.villanueva@tabang.app",
-      "password": "staff1234"
-    },
-    {
-      "role": "admin",
-      "email": "admin@tabang.app",
-      "password": "admin1234"
-    }
-  ],
   "roles": {
     "user": "Community User",
     "donor": "Voluntary Donor",
