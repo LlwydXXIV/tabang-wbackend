@@ -80,6 +80,15 @@ class OfflineSyncService extends ChangeNotifier {
   String? get _storageKey =>
       _userId == null ? null : 'tabang_offline_outbox_$_userId';
 
+  /// Sets connection state without platform storage or network access.
+  /// Use only in widget tests that exercise the status banner presentation.
+  @visibleForTesting
+  void setConnectionStateForTesting({required bool isOnline}) {
+    _isOnline = isOnline;
+    _hasCheckedConnection = true;
+    notifyListeners();
+  }
+
   Future<void> start({
     required String userId,
     required SupabaseRepository repository,
