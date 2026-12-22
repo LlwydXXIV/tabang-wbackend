@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/offline_sync_service.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -9,6 +12,7 @@ import '../../widgets/common.dart';
 import '../../widgets/donor_registration_dialog.dart';
 import '../../widgets/layout.dart';
 import '../../widgets/photo.dart';
+import '../../widgets/offline_status_banner.dart';
 
 /// A dedicated home for the donor role.
 ///
@@ -53,9 +57,25 @@ class _DonorHubPageState extends State<DonorHubPage> {
     _liveMode = AppRepository.isLive;
     if (_liveMode) {
       _liveLoading = true;
+      OfflineSyncService.instance.addListener(_onBackendStatusChanged);
       _loadLiveState();
     } else {
       _repo.addListener(_refresh);
+    }
+  }
+
+  void _onBackendStatusChanged() {
+    final offline = OfflineSyncService.instance;
+    if (!mounted || !offline.hasCheckedConnection) return;
+    if (!offline.isOnline) {
+      setState(() {
+        _liveUser = null;
+        _liveApplication = null;
+        _liveLoading = false;
+        _liveError = 'Donor information is hidden while offline.';
+      });
+    } else {
+      unawaited(_loadLiveState());
     }
   }
 
@@ -69,7 +89,11 @@ class _DonorHubPageState extends State<DonorHubPage> {
 
   @override
   void dispose() {
-    if (!_liveMode) _repo.removeListener(_refresh);
+    if (!_liveMode) {
+      _repo.removeListener(_refresh);
+    } else {
+      OfflineSyncService.instance.removeListener(_onBackendStatusChanged);
+    }
     super.dispose();
   }
 
@@ -84,7 +108,11 @@ class _DonorHubPageState extends State<DonorHubPage> {
     try {
       final profile = await backend.currentUser();
       final application = await backend.donorApplicationForUser(widget.user.id);
-      if (!mounted) return;
+      if (!mounted ||
+          (OfflineSyncService.instance.hasCheckedConnection &&
+              !OfflineSyncService.instance.isOnline)) {
+        return;
+      }
       setState(() {
         _liveUser = profile ?? widget.user;
         _liveApplication = application;
@@ -105,6 +133,13 @@ class _DonorHubPageState extends State<DonorHubPage> {
   }
 
   Future<void> _registerAsDonor() async {
+    if (_liveMode &&
+        !await showInternetRequiredDialog(
+          context,
+          action: 'submit your donor registration for chapter review',
+        )) {
+      return;
+    }
     final submitted = await showDonorRegistrationDialog(
       context,
       _liveUser ?? widget.user,
@@ -140,6 +175,35 @@ class _DonorHubPageState extends State<DonorHubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final offline = OfflineSyncService.instance;
+    if (_liveMode && offline.hasCheckedConnection && !offline.isOnline) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_off_outlined,
+                size: 38,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Donor status and application details are hidden offline.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Reconnect to load your latest eligibility and registration information.',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (_liveMode && _liveLoading && _liveUser == null) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -164,6 +228,13 @@ class _DonorHubPageState extends State<DonorHubPage> {
   }
 
   Future<void> _setAvailability(AppUser user, bool value) async {
+    if (_liveMode &&
+        !await showInternetRequiredDialog(
+          context,
+          action: 'change your donor availability',
+        )) {
+      return;
+    }
     if (!_liveMode) {
       _repo.setDonorAvailability(user.id, value);
       return;
@@ -184,6 +255,13 @@ class _DonorHubPageState extends State<DonorHubPage> {
   }
 
   Future<void> _markActive(AppUser user) async {
+    if (_liveMode &&
+        !await showInternetRequiredDialog(
+          context,
+          action: 'update your donor activity status',
+        )) {
+      return;
+    }
     if (!_liveMode) {
       _repo.markActive(user.id);
       return;

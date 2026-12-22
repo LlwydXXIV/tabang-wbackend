@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/offline_sync_service.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -11,6 +14,7 @@ import '../../widgets/common.dart';
 import '../../widgets/filter_bar.dart';
 import '../../widgets/illustrations.dart';
 import '../../widgets/tabang_dropdown.dart';
+import '../../widgets/offline_status_banner.dart';
 
 /// Blood bank inventory, reservations and the blood-request flow.
 ///
@@ -96,14 +100,33 @@ class _BloodBankPageState extends State<BloodBankPage> {
     super.initState();
 
     if (_isLive) {
+      OfflineSyncService.instance.addListener(_onBackendStatusChanged);
       _loadLiveInventory();
     } else {
       _repo.addListener(_refresh);
     }
   }
 
+  void _onBackendStatusChanged() {
+    final offline = OfflineSyncService.instance;
+    if (!mounted || !offline.hasCheckedConnection) return;
+    if (!offline.isOnline) {
+      setState(() {
+        _liveUnits = const [];
+        _myLiveHolds = const [];
+        _inventoryError = 'Inventory is hidden while offline.';
+        _inventoryLoading = false;
+      });
+    } else {
+      unawaited(_loadLiveInventory());
+    }
+  }
+
   @override
   void dispose() {
+    if (_isLive) {
+      OfflineSyncService.instance.removeListener(_onBackendStatusChanged);
+    }
     _repo.removeListener(_refresh);
     _searchController.dispose();
     super.dispose();
@@ -114,6 +137,11 @@ class _BloodBankPageState extends State<BloodBankPage> {
   }
 
   Future<void> _loadLiveInventory({bool showLoading = true}) async {
+    if (OfflineSyncService.instance.hasCheckedConnection &&
+        !OfflineSyncService.instance.isOnline) {
+      _onBackendStatusChanged();
+      return;
+    }
     final supabase = AppRepository.supabase;
     if (supabase == null) return;
 
@@ -130,7 +158,12 @@ class _BloodBankPageState extends State<BloodBankPage> {
         supabase.myReservedUnits(widget.user.id),
       ]);
 
-      if (!mounted) return;
+      if (!mounted ||
+          (OfflineSyncService.instance.hasCheckedConnection &&
+              !OfflineSyncService.instance.isOnline)) {
+        _onBackendStatusChanged();
+        return;
+      }
 
       setState(() {
         _liveUnits = results[0];
@@ -142,9 +175,13 @@ class _BloodBankPageState extends State<BloodBankPage> {
       if (!mounted) return;
 
       setState(() {
-        _inventoryError = error;
+        _liveUnits = const [];
+        _myLiveHolds = const [];
+        _inventoryError =
+            'Inventory is unavailable. Check your internet connection.';
         _inventoryLoading = false;
       });
+      unawaited(OfflineSyncService.instance.checkNow());
     }
   }
 
@@ -986,6 +1023,13 @@ class _BloodBankPageState extends State<BloodBankPage> {
   }
 
   Future<void> _releaseHold(BloodUnit unit) async {
+    if (_isLive &&
+        !await showInternetRequiredDialog(
+          context,
+          action: 'release this blood-unit hold',
+        )) {
+      return;
+    }
     try {
       if (_isLive) {
         final released = await AppRepository.supabase!.releaseUnit(

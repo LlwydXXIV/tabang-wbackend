@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../core/app_repo.dart';
+import '../../core/offline_sync_service.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/request_ownership.dart';
@@ -17,6 +18,7 @@ import '../../widgets/filter_bar.dart';
 import '../../widgets/illustrations.dart';
 import '../../widgets/request_document_list.dart';
 import '../../widgets/tabang_dropdown.dart';
+import '../../widgets/offline_status_banner.dart';
 
 /// Blood request board.
 ///
@@ -111,6 +113,7 @@ class _RequestsPageState extends State<RequestsPage> {
     }
     _repo.addListener(_refresh);
     if (AppRepository.isLive) {
+      OfflineSyncService.instance.addListener(_onBackendStatusChanged);
       _publicRequestSubscription = AppRepository.supabase!.listenToPublicTables(
         {'request_public', 'blood_drives_public'},
         _schedulePublicRequestRefresh,
@@ -118,6 +121,30 @@ class _RequestsPageState extends State<RequestsPage> {
       unawaited(_loadLiveDonationData());
     }
     _loadLiveRequests();
+  }
+
+  void _onBackendStatusChanged() {
+    final offline = OfflineSyncService.instance;
+    if (!mounted || !offline.hasCheckedConnection) return;
+    if (!offline.isOnline) {
+      _requestLoadGeneration++;
+      _driveLoadGeneration++;
+      setState(() {
+        _liveRequests = const [];
+        _liveResponsesByRequestId = {};
+        _liveDrives = const [];
+        _liveDriveInterestCounts = {};
+        _liveDriveInterestIds = {};
+        _pendingDriveInterestIds.clear();
+        _loading = false;
+        _loadingLiveDonations = false;
+        _loadError = 'Connect to the internet to load live requests.';
+        _liveDonationsError = 'Connect to the internet to load live drives.';
+      });
+    } else {
+      unawaited(_loadLiveRequests(showLoading: true));
+      unawaited(_loadLiveDonationData(showLoading: true));
+    }
   }
 
   void _schedulePublicRequestRefresh(String _) {
@@ -131,6 +158,11 @@ class _RequestsPageState extends State<RequestsPage> {
 
   Future<void> _loadLiveDonationData({bool showLoading = false}) async {
     if (!AppRepository.isLive) return;
+    if (OfflineSyncService.instance.hasCheckedConnection &&
+        !OfflineSyncService.instance.isOnline) {
+      _onBackendStatusChanged();
+      return;
+    }
     final backend = AppRepository.supabase;
     final authenticatedUserId = backend?.auth.currentUser?.id;
     if (backend == null ||
@@ -174,7 +206,9 @@ class _RequestsPageState extends State<RequestsPage> {
 
       if (!mounted ||
           generation != _driveLoadGeneration ||
-          backend.auth.currentUser?.id != authenticatedUserId) {
+          backend.auth.currentUser?.id != authenticatedUserId ||
+          (OfflineSyncService.instance.hasCheckedConnection &&
+              !OfflineSyncService.instance.isOnline)) {
         return;
       }
       setState(() {
@@ -189,13 +223,23 @@ class _RequestsPageState extends State<RequestsPage> {
       debugPrintStack(stackTrace: stackTrace);
       if (!mounted || generation != _driveLoadGeneration) return;
       setState(() {
-        _liveDonationsError = 'Unable to load blood drives. Please try again.';
+        _liveDrives = const [];
+        _liveDriveInterestCounts = {};
+        _liveDriveInterestIds = {};
+        _liveDonationsError =
+            'Blood drives are unavailable. Check your internet connection.';
         _loadingLiveDonations = false;
       });
     }
   }
 
   Future<void> _toggleLiveDriveInterest(BloodDrive drive) async {
+    if (!await showInternetRequiredDialog(
+      context,
+      action: 'change your blood-drive registration',
+    )) {
+      return;
+    }
     final backend = AppRepository.supabase;
     if (backend == null || _pendingDriveInterestIds.contains(drive.id)) return;
     setState(() => _pendingDriveInterestIds.add(drive.id));
@@ -229,6 +273,12 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
   Future<void> _loadLiveRequests({bool showLoading = false}) async {
+    if (AppRepository.isLive &&
+        OfflineSyncService.instance.hasCheckedConnection &&
+        !OfflineSyncService.instance.isOnline) {
+      _onBackendStatusChanged();
+      return;
+    }
     if (!AppRepository.isLive) {
       if (mounted) {
         setState(() {
@@ -320,7 +370,10 @@ class _RequestsPageState extends State<RequestsPage> {
       }
 
       setState(() {
-        _loadError = 'Unable to load requests. Please try again.';
+        _liveRequests = const [];
+        _liveResponsesByRequestId = {};
+        _loadError =
+            'Requests are unavailable. Check your internet connection.';
         _loading = false;
       });
     } finally {
@@ -338,6 +391,9 @@ class _RequestsPageState extends State<RequestsPage> {
     _publicRequestSubscription?.cancel();
     _publicRequestRefreshTimer?.cancel();
     _repo.removeListener(_refresh);
+    if (AppRepository.isLive) {
+      OfflineSyncService.instance.removeListener(_onBackendStatusChanged);
+    }
     super.dispose();
   }
 
@@ -2141,6 +2197,14 @@ class _RequestsPageState extends State<RequestsPage> {
       });
 
       try {
+        if (AppRepository.isLive &&
+            !await showInternetRequiredDialog(
+              dialogContext,
+              action: 'send your response to this blood request',
+            )) {
+          setDialogState(() => sending = false);
+          return;
+        }
         if (AppRepository.isLive) {
           await AppRepository.supabase!.respondToRequest(
             requestId: request.id,

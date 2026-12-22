@@ -15,6 +15,8 @@ import '../../widgets/digos_vector_map.dart';
 import '../../widgets/illustrations.dart';
 import '../../widgets/layout.dart';
 import '../../widgets/tabang_dropdown.dart';
+import '../../widgets/offline_status_banner.dart';
+import '../../core/offline_sync_service.dart';
 
 /// Blood-drive management for the chapter.
 ///
@@ -56,6 +58,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     super.initState();
     _liveMode = AppRepository.isLive;
     if (_liveMode) {
+      OfflineSyncService.instance.addListener(_onBackendStatusChanged);
       _driveSubscription = AppRepository.supabase?.listenToPublicTables({
         'blood_drives_public',
       }, _scheduleLiveRefresh);
@@ -65,8 +68,25 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     }
   }
 
+  void _onBackendStatusChanged() {
+    final offline = OfflineSyncService.instance;
+    if (!mounted || !offline.hasCheckedConnection) return;
+    if (!offline.isOnline) {
+      setState(() {
+        _liveDrives = const [];
+        _liveLoadInProgress = false;
+        _liveLoadError = 'Drive data is hidden while offline.';
+      });
+    } else {
+      unawaited(_loadLiveDrives());
+    }
+  }
+
   @override
   void dispose() {
+    if (_liveMode) {
+      OfflineSyncService.instance.removeListener(_onBackendStatusChanged);
+    }
     _driveSubscription?.cancel();
     _liveRefreshTimer?.cancel();
     _repo.removeListener(_refresh);
@@ -87,6 +107,11 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   }
 
   Future<void> _loadLiveDrives({bool showLoading = true}) async {
+    if (OfflineSyncService.instance.hasCheckedConnection &&
+        !OfflineSyncService.instance.isOnline) {
+      _onBackendStatusChanged();
+      return;
+    }
     final supabase = AppRepository.supabase;
     if (!mounted) return;
     if (supabase == null) {
@@ -109,7 +134,12 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
     try {
       final drives = await supabase.allDrives();
-      if (!mounted) return;
+      if (!mounted ||
+          (OfflineSyncService.instance.hasCheckedConnection &&
+              !OfflineSyncService.instance.isOnline)) {
+        _onBackendStatusChanged();
+        return;
+      }
       setState(() {
         _liveDrives = drives;
         _liveLoadError = null;
@@ -725,6 +755,12 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     setState(() => _busyDriveIds.add(drive.id));
     try {
       if (_liveMode) {
+        if (!await showInternetRequiredDialog(
+          context,
+          action: operation,
+        )) {
+          return null;
+        }
         final supabase = AppRepository.supabase;
         if (supabase == null) throw StateError('Supabase is unavailable.');
         await liveAction(supabase);
@@ -799,6 +835,13 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
   Future<bool> _submitDriveDraft(_DriveDraft draft) async {
     if (!mounted || _submittingProposal) return false;
+    if (_liveMode &&
+        !await showInternetRequiredDialog(
+          context,
+          action: 'submit a blood-drive proposal for approval',
+        )) {
+      return false;
+    }
     setState(() => _submittingProposal = true);
     try {
       final BloodDrive? drive;
