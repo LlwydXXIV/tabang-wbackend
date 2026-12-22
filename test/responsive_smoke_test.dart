@@ -6,6 +6,7 @@ import 'package:tabang/screens/admin/admin_overview.dart';
 import 'package:tabang/screens/admin/admin_shell.dart';
 import 'package:tabang/screens/admin/inventory_management.dart';
 import 'package:tabang/screens/auth/login_screen.dart';
+import 'package:tabang/screens/shared/about_help_page.dart';
 import 'package:tabang/screens/auth/register_screen.dart';
 import 'package:tabang/screens/donor/blood_bank_page.dart';
 import 'package:tabang/screens/donor/discover_page.dart';
@@ -689,6 +690,48 @@ void main() {
     expect(find.byTooltip('Unpin sidebar'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('settings and feedback dialog fit a 320 px phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final donor = repo.userById('USR-001')!;
+
+    await tester.pumpWidget(
+      host(
+        SettingsPage(
+          user: donor,
+          themeMode: ThemeMode.light,
+          onThemeModeChanged: (_) {},
+          compactNav: false,
+          onCompactNavChanged: (_) {},
+          railPinned: false,
+          onRailPinnedChanged: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(host(AboutHelpPage(user: donor)));
+    await tester.pumpAndSettle();
+
+    final faqTab = find.descendant(
+      of: find.byType(SegmentedButton<int>),
+      matching: find.text('FAQ'),
+    );
+    await tester.tap(faqTab);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Send feedback'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Message the chapter'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+ 
 }
 
 /// Minimal owner for the settings preference props, mirroring how the root
