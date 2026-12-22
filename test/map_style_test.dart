@@ -17,56 +17,12 @@ List<double> _apply(List<double> matrix, List<double> rgb) {
 }
 
 void main() {
-  group('dark tile filter', () {
-    const filter = DigosMapColors.darkTileFilter;
-
-    test('keeps the dark map from collapsing to pure black', () {
-      // The previous dark matrix turned every OSM land, water and road colour
-      // into black, which is why the dark map looked like an empty pane.
-      final midGray = _apply(filter, [128, 128, 128]);
+  group('dark tile imagery', () {
+    test('uses the same familiar raster treatment as light mode', () {
       expect(
-        midGray.reduce((a, b) => a > b ? a : b),
-        greaterThan(60),
-        reason: 'mid-tones must survive the dark filter',
+        DigosMapColors.darkTileFilter,
+        DigosMapColors.lightTileFilter,
       );
-    });
-
-    test('maps pale OSM land to a dark surface that still reads as a map', () {
-      final land = _apply(filter, [242, 239, 233]);
-      final landMax = land.reduce((a, b) => a > b ? a : b);
-      // Lifted well clear of the charcoal canvas, but still dark: the old
-      // matrix took the land down to near-black, which is why the city
-      // interior looked like an empty hole in dark mode.
-      expect(landMax, greaterThan(40));
-      expect(landMax, lessThan(70));
-      // Warm, not green or blue: no channel should dominate the others.
-      expect((land[0] - land[2]).abs(), lessThan(15));
-    });
-
-    test('converts water and parks to neutral grayscale', () {
-      final water = _apply(filter, [170, 211, 223]);
-      final forest = _apply(filter, [173, 209, 158]);
-
-      for (final pixel in [water, forest]) {
-        expect((pixel[0] - pixel[1]).abs(), lessThan(0.01));
-        expect((pixel[1] - pixel[2]).abs(), lessThan(0.01));
-      }
-    });
-
-    test('turns white roads dark and keeps baked-in labels muted', () {
-      // OSM roads are white; after inversion they become the darkest tone on
-      // the map, but they stay visible as lines rather than pure black.
-      final road = _apply(filter, [255, 255, 255]);
-      final roadMax = road.reduce((a, b) => a > b ? a : b);
-      expect(roadMax, lessThan(60));
-      expect(roadMax, greaterThan(20));
-
-      // OSM place names are dark text; the filter must not turn them into
-      // glowing white that competes with TABANG's own halo labels.
-      final label = _apply(filter, [51, 51, 51]); // #333 Carto text
-      final labelMax = label.reduce((a, b) => a > b ? a : b);
-      expect(labelMax, greaterThan(120));
-      expect(labelMax, lessThan(220));
     });
   });
 
