@@ -1142,7 +1142,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
                 ),
               ),
               TextButton(
-                onPressed: () => _showActivityDialog(context, activity),
+                onPressed: () => _showActivityDialog(context, activity, users),
                 child: const Text('View all'),
               ),
             ],
@@ -1160,13 +1160,17 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
               style: TextStyle(fontSize: 12.5, color: context.textMuted),
             )
           else
-            for (final event in events) _activityRow(context, event),
+            for (final event in events) _activityRow(context, event, users),
         ],
       ),
     );
   }
 
-  Widget _activityRow(BuildContext context, ActivityEvent event) {
+  Widget _activityRow(
+    BuildContext context,
+    ActivityEvent event,
+    Map<String, AppUser> users,
+  ) {
     final color = _activityColor(event.kind);
     return Padding(
       padding: const EdgeInsets.only(bottom: TabangSpace.sm),
@@ -1274,6 +1278,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   void _showActivityDialog(
     BuildContext context,
     List<ActivityEvent> activity,
+    Map<String, AppUser> users,
   ) {
     var filter = _ActivityFilter.all;
     showDialog<void>(
@@ -1339,7 +1344,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
                         : ListView.builder(
                             itemCount: events.length,
                             itemBuilder: (context, index) =>
-                                _activityRow(dialogContext, events[index]),
+                                _activityRow(dialogContext, events[index], users),
                           ),
                   ),
                 ],
