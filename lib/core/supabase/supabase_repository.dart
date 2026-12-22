@@ -589,9 +589,21 @@ class SupabaseRepository {
     return getMyRequests();
   }
 
-  /// Real registered Supabase profiles available for direct conversations.
-  /// Soft-deleted profiles are never offered as recipients; local demo users
-  /// are not part of this query.
+  /// Safe public directory of real Supabase profiles available for chat.
+  /// The database view omits legal names, email, phone and health information.
+  Future<List<ChatContact>> chatDirectory() async {
+    final rows = await _resolvedReader.select(
+      'chat_directory_public',
+      orderBy: 'alias',
+      ascending: true,
+    );
+    return rows
+        .map(RowMappers.chatContactFromPublicDirectoryRow)
+        .toList(growable: false);
+  }
+
+  /// Full profile rows are restricted by profiles RLS and should be used only
+  /// by staff-facing flows that require access to those protected fields.
   Future<List<AppUser>> getAllUsers() async {
     final rows = await _resolvedReader.select(
       'profiles',
