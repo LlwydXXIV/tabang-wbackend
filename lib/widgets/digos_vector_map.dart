@@ -74,7 +74,7 @@ class DigosMapColors {
   static const Color label = ui.Color.fromARGB(255, 43, 40, 39);
   static const Color labelDark = Color(0xFFF5F5F5);
   static const Color halo = Color(0xFFF8FAFC);
-  static const Color haloDark = ui.Color.fromARGB(255, 31, 30, 30);
+  static const Color haloDark = Color(0xFF1F1F1F);
 
   /// Selected barangay: a subtle teal wash with a brand-teal outline, so it
   /// no longer competes with the warm donor ramp. (Polygon fills cannot take a
