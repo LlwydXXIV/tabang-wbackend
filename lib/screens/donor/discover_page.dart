@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -11,6 +12,7 @@ import '../../widgets/layout.dart';
 import '../../widgets/common.dart';
 import '../../widgets/illustrations.dart';
 import '../../widgets/photo.dart';
+import 'home_preview_data.dart';
 
 /// Discover / home feed.
 ///
@@ -76,11 +78,32 @@ class _DiscoverPageState extends State<DiscoverPage> {
       ? widget.user
       : _repo.userById(widget.user.id) ?? widget.user;
 
-  List<ContentItem> get _allContent =>
-      AppRepository.isLive ? _liveContent : _repo.content;
+  bool get _usesPreviewContent =>
+      kDebugMode &&
+      !_liveLoading &&
+      _liveError == null &&
+      (AppRepository.isLive ? _liveContent.isEmpty : _repo.content.isEmpty);
 
-  List<BloodDrive> get _allDrives =>
-      AppRepository.isLive ? _liveDrives : _repo.drives;
+  bool get _usesPreviewDrives =>
+      kDebugMode &&
+      !_liveLoading &&
+      _liveError == null &&
+      (AppRepository.isLive ? _liveDrives.isEmpty : _repo.drives.isEmpty);
+
+  bool get _usesHomePreviewData =>
+      _usesPreviewContent || _usesPreviewDrives;
+
+  List<ContentItem> get _allContent => _usesPreviewContent
+      ? HomePreviewData.content
+      : AppRepository.isLive
+      ? _liveContent
+      : _repo.content;
+
+  List<BloodDrive> get _allDrives => _usesPreviewDrives
+      ? HomePreviewData.drives(DateTime.now())
+      : AppRepository.isLive
+      ? _liveDrives
+      : _repo.drives;
 
   Future<void> _loadLiveFeed() async {
     final repository = AppRepository.supabase;
@@ -199,6 +222,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
           ),
           const SizedBox(height: TabangSpace.lg),
 
+          if (_usesHomePreviewData) _buildPreviewNotice(context),
           if (_liveLoading)
             const LinearProgressIndicator(minHeight: 2)
           else if (_liveError != null)
@@ -306,7 +330,12 @@ class _DiscoverPageState extends State<DiscoverPage> {
             else
               _buildRail(context, [
                 for (var i = 0; i < _upcomingDrives.length; i++)
-                  _buildDriveCard(context, _upcomingDrives[i], i),
+                  _buildDriveCard(
+                    context,
+                    _upcomingDrives[i],
+                    i,
+                    preview: _usesPreviewDrives,
+                  ),
               ]),
             const SizedBox(height: TabangSpace.xxl),
 
@@ -385,7 +414,12 @@ class _DiscoverPageState extends State<DiscoverPage> {
             else
               _buildRail(context, [
                 for (var i = 0; i < _upcomingDrives.length; i++)
-                  _buildDriveCard(context, _upcomingDrives[i], i),
+                  _buildDriveCard(
+                    context,
+                    _upcomingDrives[i],
+                    i,
+                    preview: _usesPreviewDrives,
+                  ),
               ]),
             const SizedBox(height: TabangSpace.xl),
             _buildVisitPlanner(context),
@@ -406,6 +440,54 @@ class _DiscoverPageState extends State<DiscoverPage> {
               ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildPreviewNotice(BuildContext context) {
+    final notes = <String>[
+      if (_usesPreviewContent)
+        'Articles and stories are bundled examples, not chapter-published updates.',
+      if (_usesPreviewDrives)
+        'Drive cards are sample schedules only; they are not real events and cannot be booked.',
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: TabangSpace.lg),
+      child: SurfaceCard(
+        padding: const EdgeInsets.all(TabangSpace.md),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.science_outlined, size: 19),
+            const SizedBox(width: TabangSpace.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'DEVELOPMENT PREVIEW',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                      color: context.textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    notes.join(' '),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -685,7 +767,12 @@ class _DiscoverPageState extends State<DiscoverPage> {
 
   // -------------------------------------------------------------- drive card
 
-  Widget _buildDriveCard(BuildContext context, BloodDrive drive, int index) {
+  Widget _buildDriveCard(
+    BuildContext context,
+    BloodDrive drive,
+    int index, {
+    bool preview = false,
+  }) {
     // Each drive ships its own photograph; the shared community shots remain a
     // fallback if a drive has none.
     final photo =
@@ -696,7 +783,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
 
     return SurfaceCard(
       padding: EdgeInsets.zero,
-      onTap: () => _openDrive(context, drive),
+      onTap: preview ? null : () => _openDrive(context, drive),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -734,8 +821,10 @@ class _DiscoverPageState extends State<DiscoverPage> {
                     left: TabangSpace.sm,
                     bottom: TabangSpace.sm,
                     child: StatusPill(
-                      drive.status,
-                      tone: drive.status == 'Ongoing'
+                      preview ? 'SAMPLE DRIVE' : drive.status,
+                      tone: preview
+                          ? Tone.neutral
+                          : drive.status == 'Ongoing'
                           ? Tone.success
                           : Tone.info,
                       dense: true,
@@ -789,16 +878,18 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 Row(
                   children: [
                     TextButton.icon(
-                      onPressed: () => _openDrive(context, drive),
+                      onPressed: preview
+                          ? null
+                          : () => _openDrive(context, drive),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         minimumSize: const Size(0, 30),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       icon: const Icon(Icons.info_outline, size: 14),
-                      label: const Text(
-                        'Drive details',
-                        style: TextStyle(fontSize: 12),
+                      label: Text(
+                        preview ? 'Sample only' : 'Drive details',
+                        style: const TextStyle(fontSize: 12),
                       ),
                     ),
                   ],
