@@ -164,6 +164,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('empty live Home feed shows non-bookable preview data', (
+    tester,
+  ) async {
+    await usePhone(tester);
+    final repository = SupabaseRepository(
+      auth: _ResponsiveSmokeAuth(),
+      rpc: _ResponsiveSmokeRpc(),
+      reader: _ResponsiveSmokeReader(),
+    );
+    await AppRepository.initializeSupabaseForTesting(repository);
+    addTearDown(() async => AppRepository.disposeSupabase());
+
+    final user = repo.userById('USR-038')!;
+    await tester.pumpWidget(host(DiscoverPage(user: user)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('DEVELOPMENT PREVIEW'), findsOneWidget);
+    expect(find.text('One Donation, Three Lives'), findsOneWidget);
+    expect(find.text('SAMPLE DRIVE'), findsWidgets);
+    expect(find.text('Sample only'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('blood bank table, selection bar and dialog fit a phone', (
     tester,
   ) async {
