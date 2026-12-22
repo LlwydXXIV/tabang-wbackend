@@ -94,6 +94,9 @@ DECLARE
   expected_public_donor_columns constant text[] := ARRAY[
     'user_id', 'blood_type', 'barangay'
   ];
+  expected_chat_directory_columns constant text[] := ARRAY[
+    'user_id', 'alias', 'role', 'barangay', 'photo_path'
+  ];
   publication_tables text[];
 BEGIN
   SELECT array_agg(column_name::text ORDER BY ordinal_position)
@@ -130,6 +133,29 @@ BEGIN
 
   IF actual_columns IS DISTINCT FROM expected_public_drive_columns THEN
     RAISE EXCEPTION 'blood_drives_public contains an unexpected column';
+  END IF;
+
+  SELECT array_agg(column_name::text ORDER BY ordinal_position)
+  INTO actual_columns
+  FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'chat_directory_public';
+
+  IF actual_columns IS DISTINCT FROM expected_chat_directory_columns THEN
+    RAISE EXCEPTION 'chat_directory_public contains unexpected or private columns';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'chat_directory_public'
+      AND column_name IN (
+        'full_name', 'first_name', 'middle_name', 'last_name',
+        'email', 'phone', 'birth_date', 'weight_kg', 'blood_type',
+        'suspension_reason', 'deleted_at'
+      )
+  ) THEN
+    RAISE EXCEPTION 'private profile data leaked into chat recipient projection';
   END IF;
 
   IF EXISTS (
@@ -198,6 +224,11 @@ BEGIN
   IF has_function_privilege('anon', 'public.staff_blood_drives(public.drive_approval)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.staff_blood_drives(public.drive_approval)', 'EXECUTE') THEN
     RAISE EXCEPTION 'staff_blood_drives RPC grants are incorrect';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.chat_directory_public', 'SELECT')
+     OR NOT has_table_privilege('authenticated', 'public.chat_directory_public', 'SELECT') THEN
+    RAISE EXCEPTION 'chat directory grants must be authenticated-only';
   END IF;
 
   -- Existing RLS-scoped direct workflows retain authenticated table grants.
@@ -322,11 +353,23 @@ SELECT set_config('request.jwt.claim.sub', current_setting('tabang.test.donor_id
 DO $authenticated_donor_access$
 DECLARE
   donor_id uuid := current_setting('tabang.test.donor_id')::uuid;
+  staff_id uuid := current_setting('tabang.test.staff_id')::uuid;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.donor_directory_public WHERE user_id = donor_id
   ) THEN
     RAISE EXCEPTION 'authenticated community user cannot see eligible donor projection';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.chat_directory_public
+    WHERE user_id = staff_id AND alias IS NOT NULL AND role = 'staff'
+  ) THEN
+    RAISE EXCEPTION 'authenticated community user cannot see real Supabase chat contacts';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.chat_directory_public WHERE user_id = donor_id
+  ) THEN
+    RAISE EXCEPTION 'chat directory must not list the signed-in account';
   END IF;
   IF EXISTS (
     SELECT 1 FROM public.donor_directory WHERE user_id = donor_id
