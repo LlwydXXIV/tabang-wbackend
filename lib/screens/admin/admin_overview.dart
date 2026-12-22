@@ -188,13 +188,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   @override
   Widget build(BuildContext context) {
     if (_liveData != null) {
-      return FutureBuilder<
-        ({
-          AnalyticsSummary summary,
-          List<BloodTypeStat> types,
-          List<BarangayStat> barangays,
-        })
-      >(
+      return FutureBuilder<_AdminLiveData>(
         future: _liveData,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
