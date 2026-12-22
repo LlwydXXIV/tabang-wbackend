@@ -109,15 +109,32 @@ void main() {
     expect(scrollbar.thickness, 4);
     expect(scrollbar.interactive, isFalse);
 
-    // The form no longer exposes demo accounts or prefilled credentials.
+    // Debug builds expose explicit quick-fill shortcuts. They only prefill
+    // the form; the actual login remains Supabase-authenticated.
     await tester.drag(
       find.byKey(const ValueKey('loginScrollView')),
       const Offset(0, -420),
     );
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text('DEMO ACCOUNTS'), findsNothing);
+    await tester.ensureVisible(find.text('DEMO ACCOUNTS'));
+    expect(find.text('DEMO ACCOUNTS'), findsOneWidget);
     expect(find.textContaining('@tabang.app'), findsNothing);
+
+    await tester.tap(find.text('DEMO ACCOUNTS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Juan Dela Cruz'), findsOneWidget);
+    expect(find.text('Marco Villanueva'), findsOneWidget);
+    expect(find.text('Administrator'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Juan Dela Cruz'));
+    await tester.tap(find.text('Juan Dela Cruz'));
+    await tester.pumpAndSettle();
+    final fields = tester.widgetList<TextFormField>(
+      find.byType(TextFormField),
+    ).toList();
+    expect(fields[0].controller!.text, 'juan.delacruz@tabang.app');
+    expect(fields[1].controller!.text, 'donor1234');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('registration asks for the name parts on a phone', (
