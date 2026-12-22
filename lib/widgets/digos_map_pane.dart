@@ -25,7 +25,8 @@ class DigosMapPane extends StatefulWidget {
     required this.onSelectBarangay,
     required this.onDriveTap,
     required this.onFacilityTap,
-    required this.onToggleMapDark,
+    this.onToggleMapDark,
+    this.showMapThemeToggle = true,
     required this.legend,
     required this.compact,
     this.requestCounts,
@@ -64,7 +65,8 @@ class DigosMapPane extends StatefulWidget {
   final ValueChanged<String?> onSelectBarangay;
   final ValueChanged<String> onDriveTap;
   final ValueChanged<DigosFacilityPin> onFacilityTap;
-  final VoidCallback onToggleMapDark;
+  final VoidCallback? onToggleMapDark;
+  final bool showMapThemeToggle;
 
   /// Legend card at the bottom-left, built by the page.
   final Widget legend;
@@ -385,22 +387,22 @@ class _DigosMapPaneState extends State<DigosMapPane> {
                       accent: true,
                       size: compact ? 30 : 36,
                     ),
-                    // The light/dark switch: the moon brings the dark map up
-                    // and the sun returns to light. It sits in the same stack
-                    // as the zoom, fit and layers controls, on phones as well
-                    // as desktops.
-                    SizedBox(height: compact ? 4 : 6),
-                    _mapButton(
-                      context,
-                      widget.mapDark
-                          ? Icons.light_mode_outlined
-                          : Icons.dark_mode_outlined,
-                      widget.onToggleMapDark,
-                      tooltip: widget.mapDark
-                          ? 'Use light map'
-                          : 'Use dark map',
-                      size: compact ? 30 : 36,
-                    ),
+                    if (widget.showMapThemeToggle &&
+                        widget.onToggleMapDark != null) ...[
+                      // Staff can override the map style for this visit.
+                      SizedBox(height: compact ? 4 : 6),
+                      _mapButton(
+                        context,
+                        widget.mapDark
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        widget.onToggleMapDark!,
+                        tooltip: widget.mapDark
+                            ? 'Use light map'
+                            : 'Use dark map',
+                        size: compact ? 30 : 36,
+                      ),
+                    ],
                     SizedBox(height: compact ? 4 : 12),
                     // Hides every map panel for an unobstructed view.
                     _mapButton(
