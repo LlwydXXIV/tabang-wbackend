@@ -355,6 +355,29 @@ class _ChatPageState extends State<ChatPage> {
         ),
       );
     }
+    if (_liveThreads.isEmpty) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: EmptyState(
+            art: TabangArt.messages,
+            title: 'No conversations yet',
+            message: widget.allowNewConversation
+                ? 'Start a conversation with a registered TABANG account. '
+                      'Only Supabase accounts appear here.'
+                : 'Your conversations will appear here when you receive one.',
+            action: widget.allowNewConversation
+                ? OutlinedButton.icon(
+                    onPressed: _showLiveNewConversationDialog,
+                    icon: const Icon(Icons.add_comment_outlined),
+                    label: const Text('Start a conversation'),
+                  )
+                : null,
+          ),
+        ),
+      );
+    }
+
     final showDetail = !compact || selected != null;
     return Row(
       children: [
@@ -388,27 +411,9 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ),
                 Expanded(
-                  child: _liveThreads.isEmpty
-                      ? EmptyState(
-                          art: TabangArt.messages,
-                          title: 'No conversations yet',
-                          message: widget.allowNewConversation
-                              ? 'Start a conversation with a registered TABANG account. '
-                                    'Only Supabase accounts appear here.'
-                              : 'Your conversations will appear here when you receive one.',
-                          action: widget.allowNewConversation
-                              ? OutlinedButton.icon(
-                                  onPressed: _showLiveNewConversationDialog,
-                                  icon: const Icon(
-                                    Icons.add_comment_outlined,
-                                  ),
-                                  label: const Text('Start a conversation'),
-                                )
-                              : null,
-                        )
-                      : ListView.builder(
-                          itemCount: _liveThreads.length,
-                          itemBuilder: (context, index) {
+                  child: ListView.builder(
+                    itemCount: _liveThreads.length,
+                    itemBuilder: (context, index) {
                             final thread = _liveThreads[index];
                             final isA = thread.participantAId == widget.user.id;
                             final alias = thread.isGroup
