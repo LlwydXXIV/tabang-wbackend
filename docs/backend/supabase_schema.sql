@@ -1829,7 +1829,7 @@ group by p.barangay;
 -- Authenticated, double-blind recipient picker. The view owner bypasses
 -- profiles_select_own, but this projection deliberately omits private columns.
 create or replace view public.chat_directory_public
-with (security_barrier = true) as
+with (security_barrier = true, security_invoker = false) as
 select
   p.id as user_id,
   p.alias,
