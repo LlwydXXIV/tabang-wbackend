@@ -623,7 +623,6 @@ class _ProfilePageState extends State<ProfilePage> {
                                   .updateOwnProfilePhoto(asset);
                               if (!mounted) return;
                               setState(() => _profileOverride = saved);
-      widget.onUserUpdated?.call(saved);
                               widget.onUserUpdated?.call(saved);
                               Navigator.pop(dialogContext);
                               messenger.showSnackBar(
@@ -741,6 +740,7 @@ class _ProfilePageState extends State<ProfilePage> {
       );
       if (!mounted) return;
       setState(() => _profileOverride = saved);
+      widget.onUserUpdated?.call(saved);
       Navigator.pop(pickerContext);
       messenger.showSnackBar(
         const TabangSnackBar(content: Text('Profile photo uploaded.')),
@@ -1051,6 +1051,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         .updateOwnProfile(updated);
                     if (!mounted) return;
                     setState(() => _profileOverride = saved);
+                    widget.onUserUpdated?.call(saved);
                     Navigator.pop(dialogContext);
                     ScaffoldMessenger.of(context).showSnackBar(
                       const TabangSnackBar(
