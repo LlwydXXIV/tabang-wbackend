@@ -74,13 +74,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _fillDemo(String email, String password) {
-    setState(() {
-      _emailController.text = email;
-      _passwordController.text = password;
-      _error = null;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -248,8 +241,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: TabangSpace.lg),
-                              _buildDemoAccounts(context),
                             ],
                           ),
                         ),
@@ -331,101 +322,6 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildDemoAccounts(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(TabangSpace.md),
-      decoration: BoxDecoration(
-        color: context.surfaceAlt,
-        borderRadius: BorderRadius.circular(TabangRadius.sm),
-        border: Border.all(color: context.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.science_outlined, size: 13, color: context.textMuted),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'DEMO ACCOUNTS',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                    color: context.textMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: TabangSpace.sm),
-          _demoRow(context, 'Donor', 'juan.delacruz@tabang.app', 'donor1234'),
-          _demoRow(
-            context,
-            'Donor (away)',
-            'rafael.mendoza@tabang.app',
-            'donor1234',
-          ),
-          _demoRow(
-            context,
-            'Recipient',
-            'maria.santos@tabang.app',
-            'recipient1234',
-          ),
-          _demoRow(
-            context,
-            'Staff',
-            'marco.villanueva@tabang.app',
-            'staff1234',
-          ),
-          _demoRow(context, 'Admin', 'admin@tabang.app', 'admin1234'),
-        ],
-      ),
-    );
-  }
-
-  Widget _demoRow(
-    BuildContext context,
-    String role,
-    String email,
-    String password,
-  ) {
-    return InkWell(
-      onTap: () => _fillDemo(email, password),
-      borderRadius: BorderRadius.circular(TabangRadius.xs),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 62,
-              child: Text(
-                role,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  color: context.textMuted,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                email,
-                style: TextStyle(fontSize: 10.5, color: context.textColor),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            Text(
-              password,
-              style: TextStyle(fontSize: 10.5, color: context.textMuted),
-            ),
-          ],
-        ),
       ),
     );
   }
