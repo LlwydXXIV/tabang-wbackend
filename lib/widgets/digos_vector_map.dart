@@ -59,10 +59,7 @@ class DigosMapColors {
   static const LinearGradient outsideGradientDark = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [
-      ui.Color.fromARGB(255, 59, 59, 58),
-      ui.Color.fromARGB(255, 24, 23, 23),
-    ],
+    colors: [Color(0xFF3B3B3B), Color(0xFF181818)],
   );
 
   /// Barangay borders. A deeper terracotta than the old pale rose so the
