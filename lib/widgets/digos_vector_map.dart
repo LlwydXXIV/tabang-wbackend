@@ -124,31 +124,10 @@ class DigosMapColors {
     0,
   ];
 
-  /// Grayscale inversion for the dark map. Every output channel uses
-  /// the same luminance equation, so rivers, parks, labels and roads all become
-  /// neutral grey while retaining enough contrast to read the street layout.
-  static const List<double> darkTileFilter = <double>[
-    -0.11715,
-    -0.39325,
-    -0.03960,
-    0,
-    190,
-    -0.11715,
-    -0.39325,
-    -0.03960,
-    0,
-    190,
-    -0.11715,
-    -0.39325,
-    -0.03960,
-    0,
-    190,
-    0.000,
-    0.000,
-    0.000,
-    1,
-    0,
-  ];
+  /// Kept as a named alias for compatibility and tests. Dark mode intentionally
+  /// uses the same familiar land, water and road tiles as light mode; only the
+  /// surrounding canvas and vector overlays adapt to the theme.
+  static const List<double> darkTileFilter = lightTileFilter;
 }
 
 /// A fixed point of interest drawn on the Digos map: the PRC chapter plus the
@@ -854,17 +833,13 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                     ),
                     children: [
                       if (DigosVectorMap.tilesEnabled && OfflineSyncService.instance.isOnline)
-                        // The raster is only lightly tinted in light mode (see
-                        // [DigosMapColors.lightTileFilter]); the dark theme
-                        // transforms it into the inverted night base. Retune
-                        // both matrices in that class to change the map's base
-                        // colours.
+                        // Keep the street-map imagery identical in both themes.
+                        // Dark mode changes the surrounding canvas and vector
+                        // overlays, not the familiar land, water and road tiles.
                         RepaintBoundary(
                           child: ColorFiltered(
                             colorFilter: ColorFilter.matrix(
-                              dark
-                                  ? DigosMapColors.darkTileFilter
-                                  : DigosMapColors.lightTileFilter,
+                              DigosMapColors.lightTileFilter,
                             ),
                             child: TileLayer(
                             // OSM-France's world-wide style, served from the
