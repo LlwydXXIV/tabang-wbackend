@@ -96,6 +96,36 @@ void main() {
       expect(payload.containsKey('full_name'), isFalse);
     });
 
+    test('appUserToSelfUpdate sends supported RPC argument names', () {
+      final user = AppUser(
+        id: 'user-1',
+        firstName: 'Ana',
+        middleName: 'M',
+        lastName: 'Santos',
+        alias: 'AnaS',
+        email: 'ana@example.test',
+        phone: '09123456789',
+        barangay: 'Zone 2',
+        role: UserRole.donor,
+        registeredOn: DateTime(2025),
+        bloodType: BloodType.oPos,
+        weightKg: 56,
+        photoAsset: 'assets/images/avatars/avatar_001.png',
+      );
+
+      final payload = RowMappers.appUserToSelfUpdate(user);
+      expect(payload['p_first_name'], 'Ana');
+      expect(payload['p_alias'], 'AnaS');
+      expect(payload['p_barangay'], 'Zone 2');
+      expect(payload['p_blood_type'], 'O_POS');
+      expect(payload['p_weight_kg'], 56);
+      expect(
+        payload['p_photo_path'],
+        'assets/images/avatars/avatar_001.png',
+      );
+      expect(payload.containsKey('first_name'), isFalse);
+    });
+
     test('public donor row carries only eligible map data', () {
       final donor = RowMappers.donorFromPublicDirectoryRow({
         'user_id': '11111111-1111-1111-1111-111111111111',
