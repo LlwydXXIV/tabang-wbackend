@@ -53,7 +53,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
 
   AppUser? get _user =>
       widget.user ??
-      _user ??
+      _repo.currentUser ??
       _repo.userById(AppRepository.supabase?.auth.currentUser?.id ?? '');
 
   static const _guides = <_Guide>[
