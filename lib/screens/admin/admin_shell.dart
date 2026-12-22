@@ -240,26 +240,34 @@ class _AdminShellState extends State<AdminShell> {
   }
 
   @override
+  @override
   void didUpdateWidget(AdminShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+
     if (!identical(oldWidget.user, widget.user)) {
-      _index = readAppSessionInt(_navigationStorageKey) ?? 0;
-      if (_index < 0 || _index >= _destinations.length) _index = 0;
-      _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
-      if (_operationsSection < 0 || _operationsSection > 1) {
-        _operationsSection = 0;
+      if (oldWidget.user.id != widget.user.id) {
+        _index = readAppSessionInt(_navigationStorageKey) ?? 0;
+        if (_index < 0 || _index >= _destinations.length) _index = 0;
+        _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
+        if (_operationsSection < 0 || _operationsSection > 1) {
+          _operationsSection = 0;
+        }
       }
       _pages
         ..clear()
         ..[_index] = _buildPage(_index);
-    } else {
-      if (oldWidget.railPinned != widget.railPinned) {
-        _pinned = widget.railPinned;
-      }
-      // Slim rails force the icon-only rail, so an unpinned state is the only
-      // one that can be true while they are on.
-      if (oldWidget.compactNav != widget.compactNav && widget.compactNav) {
+    }
+
+    if (oldWidget.railPinned != widget.railPinned) {
+      _pinned = widget.railPinned;
+    }
+    if (oldWidget.compactNav != widget.compactNav) {
+      if (widget.compactNav) {
         _pinned = false;
+        _hovering = false;
+        _railSettled = false;
+      } else if (!_pinned) {
+        _railSettled = false;
       }
     }
   }
