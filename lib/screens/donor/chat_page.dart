@@ -35,8 +35,8 @@ class ChatPage extends StatefulWidget {
 
   final AppUser user;
 
-  /// Staff and admins can open a new conversation with any community account.
-  /// Donor/recipient messaging stays tied to coordination threads.
+  /// Allows the signed-in account to start a direct conversation with another
+  /// registered Supabase profile.
   final bool allowNewConversation;
 
   /// Deep-link straight into a conversation (for example from a staff user
@@ -77,7 +77,6 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _selectedThreadId = widget.initialThreadId;
-    _repo.addListener(_refresh);
     if (AppRepository.isLive) _loadLiveThreads();
   }
 
@@ -95,7 +94,6 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
-    _repo.removeListener(_refresh);
     _composer.dispose();
     _search.dispose();
     _scroll.dispose();
@@ -221,7 +219,7 @@ class _ChatPageState extends State<ChatPage> {
               });
 
           return AlertDialog(
-            title: const Text('New conversation'),
+            title: const Text('Start a conversation'),
             content: SizedBox(
               width: 430,
               height: 430,
@@ -232,7 +230,7 @@ class _ChatPageState extends State<ChatPage> {
                     onChanged: (value) => setDialogState(() => query = value),
                     decoration: const InputDecoration(
                       isDense: true,
-                      hintText: 'Search staff, donors or community members',
+                      hintText: 'Search registered TABANG accounts',
                       prefixIcon: Icon(Icons.search, size: 17),
                     ),
                   ),
@@ -381,7 +379,7 @@ class _ChatPageState extends State<ChatPage> {
                         IconButton(
                           onPressed: _showLiveNewConversationDialog,
                           icon: const Icon(Icons.add_comment_outlined),
-                          tooltip: 'New conversation',
+                          tooltip: 'Start a conversation',
                         ),
                       IconButton(
                         onPressed: _loadLiveThreads,
@@ -393,26 +391,22 @@ class _ChatPageState extends State<ChatPage> {
                 ),
                 Expanded(
                   child: _liveThreads.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Text('No conversations yet'),
-                                if (widget.allowNewConversation) ...[
-                                  const SizedBox(height: 12),
-                                  OutlinedButton.icon(
-                                    onPressed: _showLiveNewConversationDialog,
-                                    icon: const Icon(
-                                      Icons.add_comment_outlined,
-                                    ),
-                                    label: const Text('New conversation'),
+                      ? EmptyState(
+                          art: TabangArt.messages,
+                          title: 'No conversations yet',
+                          message: widget.allowNewConversation
+                              ? 'Start a conversation with a registered TABANG account. '
+                                    'Only Supabase accounts appear here.'
+                              : 'Your conversations will appear here when you receive one.',
+                          action: widget.allowNewConversation
+                              ? OutlinedButton.icon(
+                                  onPressed: _showLiveNewConversationDialog,
+                                  icon: const Icon(
+                                    Icons.add_comment_outlined,
                                   ),
-                                ],
-                              ],
-                            ),
-                          ),
+                                  label: const Text('Start a conversation'),
+                                )
+                              : null,
                         )
                       : ListView.builder(
                           itemCount: _liveThreads.length,
@@ -575,10 +569,6 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
   /// Marks the conversation currently on screen as read without notifying the
   /// repository during build. The guard prevents a loop when several rebuilds
   /// happen before the frame callback runs.
@@ -705,9 +695,23 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
+  Widget _buildSupabaseUnavailableView() {
+    return const EmptyState(
+      art: TabangArt.messages,
+      title: 'Messages require Supabase',
+      message:
+          'Sign in with a registered Supabase account to view or start conversations. '
+          'Local demo accounts are not available in Messages.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (AppRepository.isLive) return _buildLiveChatView(context);
+    if (!AppRepository.isLive) return _buildSupabaseUnavailableView();
+    return _buildLiveChatView(context);
+  }
+
+  Widget _legacyInMemoryBuild(BuildContext context) {
     final threads = _threads;
     final active = _active;
 
@@ -1778,147 +1782,11 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// Staff compose flow: search every active account and open (or reuse) a
-  /// private thread. Community members reach people through coordination
-  /// threads or the chapter account instead.
+  /// Compatibility entry point for the live picker. Never reads the
+  /// in-memory repository's seeded users.
   void _showNewConversationDialog(BuildContext context) {
-    String query = '';
-
-    int roleRank(UserRole role) => role.isAdminSide ? 0 : 1;
-
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          final q = query.trim().toLowerCase();
-          final candidates =
-              _repo.users.where((u) {
-                if (u.id == widget.user.id) return false;
-                if (u.status == AccountStatus.suspended) return false;
-                if (_repo.isBlockedBetween(widget.user.id, u.id)) {
-                  return false;
-                }
-                if (q.isEmpty) return true;
-                return u.fullName.toLowerCase().contains(q) ||
-                    u.alias.toLowerCase().contains(q) ||
-                    u.email.toLowerCase().contains(q) ||
-                    u.role.label.toLowerCase().contains(q) ||
-                    u.barangay.toLowerCase().contains(q);
-              }).toList()..sort((a, b) {
-                final byRole = roleRank(a.role).compareTo(roleRank(b.role));
-                if (byRole != 0) return byRole;
-                return a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
-              });
-
-          return AlertDialog(
-            title: const Text('New conversation'),
-            content: SizedBox(
-              width: 430,
-              height: 430,
-              child: Column(
-                children: [
-                  TextField(
-                    autofocus: true,
-                    onChanged: (value) => setDialogState(() => query = value),
-                    style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      hintText: 'Search staff, donors or community members',
-                      prefixIcon: Icon(Icons.search, size: 17),
-                    ),
-                  ),
-                  const SizedBox(height: TabangSpace.md),
-                  Expanded(
-                    child: candidates.isEmpty
-                        ? Center(
-                            child: Text(
-                              'No accounts match that search.',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: dialogContext.textMuted,
-                              ),
-                            ),
-                          )
-                        : ListView.builder(
-                            itemCount: candidates.length,
-                            itemBuilder: (context, i) {
-                              final candidate = candidates[i];
-                              return ListTile(
-                                key: ValueKey(
-                                  'newConversation-${candidate.id}',
-                                ),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
-                                leading: ClipOval(
-                                  child: SizedBox(
-                                    width: 34,
-                                    height: 34,
-                                    child: TabangPhoto(
-                                      candidate.photoAsset,
-                                      semanticLabel:
-                                          '${candidate.alias} profile photo',
-                                      creditLabel: candidate.alias,
-                                      fallbackIcon: Icons.person_outline,
-                                      fallbackIconSize: 17,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  candidate.fullName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${candidate.alias} · ${candidate.role.label}'
-                                  ' · ${candidate.barangay}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                                trailing: const Icon(
-                                  Icons.chat_bubble_outline,
-                                  size: 16,
-                                ),
-                                onTap: () {
-                                  final thread = _repo.startConversation(
-                                    initiatorId: widget.user.id,
-                                    otherId: candidate.id,
-                                  );
-                                  if (thread == null) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const TabangSnackBar(
-                                        content: Text(
-                                          'That conversation cannot be '
-                                          'opened right now.',
-                                        ),
-                                      ),
-                                    );
-                                    return;
-                                  }
-                                  Navigator.pop(dialogContext);
-                                  setState(() => _selectedThreadId = thread.id);
-                                },
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+    if (!AppRepository.isLive || !widget.allowNewConversation) return;
+    unawaited(_showLiveNewConversationDialog());
   }
 
   void _requestReveal(BuildContext context, ChatThread thread) {
