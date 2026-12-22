@@ -218,6 +218,20 @@ void main() {
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
 
+    // Repeated zoom-out taps stop at the responsive city-fit floor instead of
+    // shrinking the full map to a small island in the viewport.
+    final map = tester.widget<DigosVectorMap>(find.byType(DigosVectorMap));
+    final minimumZoom = map.controller.camera.minZoom!;
+    for (var i = 0; i < 20; i++) {
+      await tester.tap(find.byIcon(Icons.remove));
+      await tester.pumpAndSettle();
+    }
+    expect(
+      map.controller.camera.zoom,
+      closeTo(minimumZoom, 0.001),
+      reason: 'zoom-out must stop at the full-city framing',
+    );
+
     // Tapping a barangay filters the donor list. The exact polygon under the
     // centre depends on the fitted bounds, so try a few points and require at
     // least one hit.
