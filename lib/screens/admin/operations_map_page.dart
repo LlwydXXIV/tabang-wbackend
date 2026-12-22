@@ -20,6 +20,38 @@ import '../../widgets/request_list_card.dart';
 import '../../widgets/request_review_dialogs.dart';
 import '../../widgets/user_record_dialog.dart';
 
+List<DigosFacilityPin> _facilityPinsFromRows(
+  List<Map<String, dynamic>> rows,
+) {
+  final pins = <DigosFacilityPin>[];
+  for (final row in rows) {
+    final latitude = (row['lat'] as num?)?.toDouble();
+    final longitude = (row['lng'] as num?)?.toDouble();
+    final name = (row['name'] as String?)?.trim() ?? '';
+    if (latitude == null || longitude == null || name.isEmpty) continue;
+
+    final kind = row['kind'] == 'chapter' ? 'chapter' : 'hospital';
+    final address = (row['address'] as String?)?.trim() ?? '';
+    final barangay = (row['barangay'] as String?)?.trim() ?? '';
+    final noteParts = <String>[
+      kind == 'chapter'
+          ? 'Blood bank and donation site'
+          : 'Participating hospital',
+      if (address.isNotEmpty) address,
+      if (barangay.isNotEmpty) barangay,
+    ];
+    pins.add(
+      DigosFacilityPin(
+        name: name,
+        kind: kind,
+        point: LatLng(latitude, longitude),
+        note: noteParts.join(' · '),
+      ),
+    );
+  }
+  return List.unmodifiable(pins);
+}
+
 /// How the map and the request panel share a screen.
 ///
 /// The draggable divider between them snaps between three states: [mapOnly]
@@ -72,6 +104,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   List<BloodRequest> _liveRequests = const [];
   List<AppUser> _liveDonors = const [];
   List<BloodDrive> _liveDrives = const [];
+  List<DigosFacilityPin> _liveFacilities = const [];
   List<AppUser> _liveUsers = const [];
   List<RequestResponse> _liveResponses = const [];
 
@@ -150,6 +183,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         repository.getAllRequests(),
         repository.staffDonorDirectory(),
         repository.allDrives(),
+        repository.facilities(),
         repository.getAllUsers(),
         repository.responses(),
       ]);
@@ -158,8 +192,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         _liveRequests = values[0] as List<BloodRequest>;
         _liveDonors = values[1] as List<AppUser>;
         _liveDrives = values[2] as List<BloodDrive>;
-        _liveUsers = values[3] as List<AppUser>;
-        _liveResponses = values[4] as List<RequestResponse>;
+        _liveFacilities = _facilityPinsFromRows(
+          values[3] as List<Map<String, dynamic>>,
+        );
+        _liveUsers = values[4] as List<AppUser>;
+        _liveResponses = values[5] as List<RequestResponse>;
         _liveLoading = false;
       });
     } catch (error) {
@@ -558,6 +595,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       // ramp; the legend switch decides which ramp is live.
       requestCounts: _showDonorDensity ? null : _requestCounts,
       drives: _driveMarkers,
+      facilities: _liveMode ? _liveFacilities : digosFacilityPins,
       selectedBarangay: selected,
       selectedSummary: summary,
       mapDark: _mapDark,
