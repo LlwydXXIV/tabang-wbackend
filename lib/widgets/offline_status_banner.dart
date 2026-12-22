@@ -5,8 +5,75 @@ import 'package:flutter/material.dart';
 import '../core/app_repo.dart';
 import '../core/offline_sync_service.dart';
 
-class OfflineStatusBanner extends StatelessWidget {
+class OfflineStatusBanner extends StatefulWidget {
   const OfflineStatusBanner({super.key});
+
+  @override
+  State<OfflineStatusBanner> createState() => _OfflineStatusBannerState();
+}
+
+class _OfflineStatusBannerState extends State<OfflineStatusBanner> {
+  static const _displayDuration = Duration(seconds: 10);
+  static const _fadeDuration = Duration(milliseconds: 280);
+
+  Timer? _dismissTimer;
+  String? _statusKey;
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final offline = OfflineSyncService.instance;
+    _statusKey = _currentStatusKey(offline);
+    _visible = _statusKey != null;
+    if (_visible) _scheduleDismiss();
+    offline.addListener(_handleStatusChanged);
+  }
+
+  @override
+  void dispose() {
+    _dismissTimer?.cancel();
+    OfflineSyncService.instance.removeListener(_handleStatusChanged);
+    super.dispose();
+  }
+
+  String? _currentStatusKey(OfflineSyncService offline) {
+    if (!AppRepository.isLive ||
+        !offline.hasCheckedConnection ||
+        (offline.isOnline &&
+            offline.pendingCount == 0 &&
+            offline.lastSyncError == null)) {
+      return null;
+    }
+
+    return '${offline.isOnline}|${offline.pendingCount}|${offline.lastSyncError ?? ''}';
+  }
+
+  void _handleStatusChanged() {
+    final nextKey = _currentStatusKey(OfflineSyncService.instance);
+    if (nextKey == _statusKey) return;
+
+    _statusKey = nextKey;
+    _dismissTimer?.cancel();
+    if (!mounted) return;
+
+    setState(() => _visible = nextKey != null);
+    if (nextKey != null) _scheduleDismiss();
+  }
+
+  void _scheduleDismiss() {
+    _dismissTimer?.cancel();
+    _dismissTimer = Timer(_displayDuration, () {
+      if (!mounted) return;
+      setState(() => _visible = false);
+    });
+  }
+
+  void _showAgain() {
+    _dismissTimer?.cancel();
+    setState(() => _visible = true);
+    _scheduleDismiss();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -14,11 +81,7 @@ class OfflineStatusBanner extends StatelessWidget {
       animation: OfflineSyncService.instance,
       builder: (context, _) {
         final offline = OfflineSyncService.instance;
-        if (!AppRepository.isLive ||
-            !offline.hasCheckedConnection ||
-            (offline.isOnline &&
-                offline.pendingCount == 0 &&
-                offline.lastSyncError == null)) {
+        if (_currentStatusKey(offline) == null) {
           return const SizedBox.shrink();
         }
 
@@ -34,46 +97,78 @@ class OfflineStatusBanner extends StatelessWidget {
             : offline.isOnline
             ? colors.onSurface
             : colors.onSecondaryContainer;
-        return Material(
-          color: bannerColor,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-            child: Row(
-              children: [
-                Icon(
-                  offline.lastSyncError != null
-                      ? Icons.sync_problem_outlined
-                      : offline.isOnline
-                      ? Icons.sync_outlined
-                      : Icons.cloud_off_outlined,
-                  color: foreground,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    offline.lastSyncError != null
-                        ? 'Sync needs attention: ${offline.lastSyncError}'
-                        : offline.isOnline
-                        ? '$pending saved change(s) waiting to sync.'
-                        : pending == 0
-                        ? 'Offline — live data is hidden. The barangay map remains available.'
-                        : 'Offline — live data is hidden. $pending change(s) saved securely for sync.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: foreground,
-                      fontWeight: FontWeight.w600,
+
+        return AnimatedSize(
+          duration: _fadeDuration,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: ClipRect(
+            child: Align(
+              alignment: Alignment.topCenter,
+              heightFactor: _visible ? 1 : 0,
+              child: AnimatedOpacity(
+                duration: _fadeDuration,
+                curve: Curves.easeOut,
+                opacity: _visible ? 1 : 0,
+                child: IgnorePointer(
+                  ignoring: !_visible,
+                  child: ExcludeSemantics(
+                    excluding: !_visible,
+                    child: Material(
+                      color: bannerColor,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 9,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              offline.lastSyncError != null
+                                  ? Icons.sync_problem_outlined
+                                  : offline.isOnline
+                                  ? Icons.sync_outlined
+                                  : Icons.cloud_off_outlined,
+                              color: foreground,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                offline.lastSyncError != null
+                                    ? 'Sync needs attention: ${offline.lastSyncError}'
+                                    : offline.isOnline
+                                    ? '$pending saved change(s) waiting to sync.'
+                                    : pending == 0
+                                    ? 'Offline — live data is hidden. The barangay map remains available.'
+                                    : 'Offline — live data is hidden. $pending change(s) saved securely for sync.',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: foreground,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: 'Check connection',
+                              onPressed: offline.isChecking
+                                  ? null
+                                  : () {
+                                      _showAgain();
+                                      unawaited(
+                                        offline.checkNow(retryPending: true),
+                                      );
+                                    },
+                              icon: const Icon(Icons.refresh),
+                              color: foreground,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: 'Check connection',
-                  onPressed: offline.isChecking
-                      ? null
-                      : () => unawaited(offline.checkNow(retryPending: true)),
-                  icon: const Icon(Icons.refresh),
-                  color: foreground,
-                ),
-              ],
+              ),
             ),
           ),
         );
