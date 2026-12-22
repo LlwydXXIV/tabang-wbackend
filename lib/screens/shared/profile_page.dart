@@ -567,8 +567,12 @@ class _ProfilePageState extends State<ProfilePage> {
         // A fixed box keeps AlertDialog's intrinsic-width pass away from the
         // scrollable grid, which does not support intrinsic dimensions.
         content: SizedBox(
-          width: 430,
-          height: 330,
+          width: (MediaQuery.sizeOf(dialogContext).width - 48)
+              .clamp(220, 430)
+              .toDouble(),
+          height: (MediaQuery.sizeOf(dialogContext).height * 0.48)
+              .clamp(180, 330)
+              .toDouble(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
