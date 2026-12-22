@@ -139,11 +139,13 @@ class _DigosMapPaneState extends State<DigosMapPane> {
   /// Zoom by whole steps around the current camera centre.
   void _zoomBy(double delta) {
     final camera = widget.controller.camera;
-    // Same limits as the map widget: 10.5 frames the whole city and 18 is as
-    // far as the OSM base has detail worth showing.
+    // Use the map camera's layout-aware floor so the button matches pinch
+    // and wheel zoom limits on both compact and wide map panes.
+    final minimumZoom =
+        camera.minZoom ?? DigosVectorMap.minimumZoomFloor;
     widget.controller.move(
       camera.center,
-      (camera.zoom + delta).clamp(10.5, 18),
+      (camera.zoom + delta).clamp(minimumZoom, 18).toDouble(),
     );
   }
 
