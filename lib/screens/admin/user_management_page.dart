@@ -1357,7 +1357,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       if (protected != null)
         StatusPill(protected, tone: Tone.neutral, dense: true)
       else ...[
-        if (canRecord)
+        if (canRecord && !AppRepository.isLive)
           OutlinedButton.icon(
             onPressed: () => _recordDonation(context, user),
             icon: const Icon(Icons.bloodtype_outlined, size: 14),
@@ -1369,7 +1369,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               ),
             ),
           ),
-        if (isDonor)
+        if (isDonor && !AppRepository.isLive)
           OutlinedButton.icon(
             onPressed: () => _editDonationWindow(context, user),
             icon: const Icon(Icons.event_repeat_outlined, size: 14),
@@ -1381,7 +1381,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               ),
             ),
           ),
-        if (isDonor)
+        if (isDonor && !AppRepository.isLive)
           OutlinedButton.icon(
             onPressed: () => _editDonationTypes(context, user),
             icon: const Icon(Icons.category_outlined, size: 14),
@@ -1425,7 +1425,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
         // Moderation tab), so a mis-tap on an unrelated account row cannot
         // discipline someone. Removing a warning is the lenient direction, so
         // it stays available here where staff can see the account's record.
-        if (user.warningCount > 0)
+        if (user.warningCount > 0 && !AppRepository.isLive)
           OutlinedButton.icon(
             onPressed: () => _removeLatestWarning(context, user),
             icon: const Icon(Icons.undo, size: 14),
@@ -2194,6 +2194,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
     AppUser user, {
     required VoidCallback onChanged,
   }) {
+    if (AppRepository.isLive) {
+      return user.warningCount == 0
+          ? const []
+          : [
+              const Divider(height: TabangSpace.xl),
+              Text(
+                'Active warning count: ${user.warningCount}. Detailed warning '
+                'history is not connected to this screen yet.',
+                style: TextStyle(fontSize: 12, color: context.textMuted),
+              ),
+            ];
+    }
     final warnings = _repo.warningsFor(user.id);
     if (warnings.isEmpty) return const [];
     return [
@@ -2290,6 +2302,14 @@ class _UserManagementPageState extends State<UserManagementPage> {
   }
 
   List<Widget> _activityLines(BuildContext context, AppUser user) {
+    if (AppRepository.isLive) {
+      return [
+        Text(
+          'Per-account activity history is not connected to this view yet.',
+          style: TextStyle(fontSize: 12, color: context.textMuted),
+        ),
+      ];
+    }
     final events = _repo.activityFor(user.id).take(4).toList(growable: false);
     if (events.isEmpty) {
       return [
