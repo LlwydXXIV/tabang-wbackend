@@ -91,23 +91,15 @@ void main() {
     expect(scrollbar.thickness, 4);
     expect(scrollbar.interactive, isFalse);
 
-    // The form still scrolls all the way to the demo accounts.
+    // The form no longer exposes demo accounts or prefilled credentials.
     await tester.drag(
       find.byKey(const ValueKey('loginScrollView')),
       const Offset(0, -420),
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('DEMO ACCOUNTS'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('juan.delacruz@tabang.app'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('juan.delacruz@tabang.app'));
-    await tester.pumpAndSettle();
-    // Tapping the demo row fills the email field (the row label stays put, so
-    // the text itself now appears twice).
-    final email = tester.widget<EditableText>(find.byType(EditableText).first);
-    expect(email.controller.text, 'juan.delacruz@tabang.app');
+    expect(find.text('DEMO ACCOUNTS'), findsNothing);
+    expect(find.textContaining('@tabang.app'), findsNothing);
   });
 
   testWidgets('registration asks for the name parts on a phone', (
