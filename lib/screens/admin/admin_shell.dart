@@ -252,10 +252,15 @@ class _AdminShellState extends State<AdminShell> {
         if (_operationsSection < 0 || _operationsSection > 1) {
           _operationsSection = 0;
         }
+        _pages
+          ..clear()
+          ..[_index] = _buildPage(_index);
+      } else {
+        // Refresh widgets while retaining cached page State and scroll offsets.
+        for (final index in _pages.keys.toList()) {
+          _pages[index] = _buildPage(index);
+        }
       }
-      _pages
-        ..clear()
-        ..[_index] = _buildPage(_index);
     }
 
     if (oldWidget.railPinned != widget.railPinned) {
