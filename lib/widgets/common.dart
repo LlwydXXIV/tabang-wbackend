@@ -417,7 +417,7 @@ Color _toneBg(BuildContext context, Tone tone) {
       return context.infoBg;
     case Tone.brand:
       return context.isDark
-          ? const Color(0xFF3A1917)
+          ? const Color(0xFF3A3A3A)
           : TabangColors.crimsonSoft;
     case Tone.neutral:
       return context.surfaceAlt;
@@ -555,7 +555,7 @@ class BloodTypeChip extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: context.isDark
-            ? const Color(0xFF3A1917)
+            ? const Color(0xFF3A3A3A)
             : TabangColors.crimsonSoft,
         borderRadius: BorderRadius.circular(TabangRadius.xs),
       ),
