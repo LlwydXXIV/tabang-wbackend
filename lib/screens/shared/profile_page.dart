@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../core/models.dart';
 import '../../core/app_repo.dart';
@@ -717,14 +718,10 @@ class _ProfilePageState extends State<ProfilePage> {
       final cropped = await _showPhotoCropper(context, bytes);
       if (cropped == null || !mounted) return;
       if (!AppRepository.isLive) {
-        final updated = user.copyWith(photoAsset: null);
-        _repo.updateUser(updated);
-        setState(() => _profileOverride = updated);
-        Navigator.pop(pickerContext);
-        messenger.showSnackBar(
-          const TabangSnackBar(content: Text('Profile photo updated.')),
+        throw StateError(
+          'Photo uploads require a connected TABANG account. You can still '
+          'choose one of the bundled profile illustrations in demo mode.',
         );
-        return;
       }
 
       final storagePath = await AppRepository.supabase!.uploadProfilePhoto(
@@ -759,7 +756,7 @@ class _ProfilePageState extends State<ProfilePage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Position your profile photo'),
         content: SizedBox(
-          width: 300,
+          width: MediaQuery.sizeOf(dialogContext).width.clamp(220, 300),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -774,8 +771,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   key: boundaryKey,
                   child: ClipRect(
                     child: SizedBox(
-                      width: 260,
-                      height: 260,
+                      width: 220,
+                      height: 220,
                       child: InteractiveViewer(
                         constrained: false,
                         minScale: 0.6,
