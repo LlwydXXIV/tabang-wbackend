@@ -5,10 +5,9 @@
 A centralized donor management system for Digos City, Davao del Sur. Built as a
 Senior High School research project at Cor Jesu College, Inc.
 
-> **This is a simulated-data research prototype.** It runs entirely on synthetic
-> donor records, inventory and request workflows. It is not connected to live
-> blood-service databases, hospital electronic health records, or Philippine Red
-> Cross systems. See [Scope](#scope) below.
+> **Live backend:** authentication and operational records are served by the
+> configured Supabase project. The application does not provision demo users or
+> seed synthetic accounts, requests, inventory, or conversations at startup.
 
 > **Title note.** The paper's cover and acknowledgement pages use *Transfusion
 > Access, Blood Availability and Network Guidance*. Two body pages abbreviate
@@ -42,10 +41,10 @@ flutter test
 flutter build web --release
 ```
 
-There is no backend to start. The repository is seeded in memory at launch and
-resets when the process restarts. Supabase is intentionally **not** a
-dependency in this build; an unused client would imply a live connection that
-does not exist.
+The application connects to the configured Supabase project at startup.
+Create or provision real accounts in Supabase; demo credentials are not shipped
+or displayed by the login screen. Operational data is loaded from Supabase
+tables, views, and RPCs subject to their row-level security policies.
 
 **Backend migration plan:** see
 [`docs/backend/BACKEND_GUIDE.md`](docs/backend/BACKEND_GUIDE.md) for the
@@ -63,35 +62,6 @@ machine-readable version and ready-to-paste prompts are in
 
 **Release 2.2.0:** separate first, middle and last name fields across the app
 and backend blueprint. See [`docs/releases/2.2.0.md`](docs/releases/2.2.0.md).
-
-### Demo accounts
-
-Sign in with any of these. The login screen lists them too; click a row to
-autofill.
-
-| Role | Email | Password |
-|---|---|---|
-| Donor | `juan.delacruz@tabang.app` | `donor1234` |
-| Donor | `tere.santos@tabang.app` | `donor1234` |
-| Donor (away, 47 days inactive) | `rafael.mendoza@tabang.app` | `donor1234` |
-| Recipient | `maria.santos@tabang.app` | `recipient1234` |
-| Community | `community@tabang.app` | `community1234` |
-| Staff | `marco.villanueva@tabang.app` | `staff1234` |
-| Admin | `admin@tabang.app` | `admin1234` |
-
-The staff and admin sign-ins are the people behind the official chapter
-account: when they reply to a user thread it appears as
-*Philippine Red Cross — Davao del Sur Chapter* with a verified badge, never as
-a personal name. Administrative roles are seeded only. Self-registration always
-creates a community account: new users can request blood and browse donors
-immediately,
-then opt in to donating through **Donor Hub → Register as a donor**. The
-upgrade asks for blood type, birth date and weight; the account stays
-unverified until chapter staff check the donor's blood card. `AuthService`
-rejects `UserRole.admin` and `UserRole.staff` self-registration even if the UI
-were bypassed.
-
----
 
 ## What the app does
 
