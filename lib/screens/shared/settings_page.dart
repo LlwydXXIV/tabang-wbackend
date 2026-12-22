@@ -202,9 +202,9 @@ class _SettingsPageState extends State<SettingsPage> {
               HelpTip(
                 title: 'About these settings',
                 message:
-                    'Preferences are saved on your TABANG account and apply '
-                    'immediately. Guides, FAQs and image credits are available '
-                    'under About & Help in the navigation.',
+                    'Notification and privacy preferences save to your TABANG account. '
+                    'Appearance and navigation choices last for this browser session. '
+                    'Guides, FAQs and image credits are available under About & Help.',
               ),
             ],
           ),
