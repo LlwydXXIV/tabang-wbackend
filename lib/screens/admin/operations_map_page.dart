@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -66,6 +67,32 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   final TabangRepository _repo = TabangRepository.instance;
   final MapController _mapController = MapController();
 
+  bool _liveLoading = false;
+  String? _liveError;
+  List<BloodRequest> _liveRequests = const [];
+  List<AppUser> _liveDonors = const [];
+  List<BloodDrive> _liveDrives = const [];
+  List<AppUser> _liveUsers = const [];
+  List<RequestResponse> _liveResponses = const [];
+
+  bool get _liveMode => AppRepository.isLive;
+  List<BloodRequest> get _allRequests =>
+      _liveMode ? _liveRequests : _repo.requests;
+  List<AppUser> get _allDonors =>
+      _liveMode ? _liveDonors : _repo.donors;
+  List<BloodDrive> get _allDrives =>
+      _liveMode ? _liveDrives : _repo.drives;
+
+  AppUser? _userById(String id) => _liveMode
+      ? _liveUsers.where((user) => user.id == id).firstOrNull
+      : _repo.userById(id);
+
+  List<RequestResponse> _responsesFor(String requestId) => _liveMode
+      ? _liveResponses
+            .where((response) => response.requestId == requestId)
+            .toList()
+      : _repo.responsesFor(requestId);
+
   String? _selected;
   BloodType? _bloodType;
   String _query = '';
@@ -97,7 +124,47 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    if (_liveMode) {
+      _loadLiveData();
+    } else {
+      _repo.addListener(_refresh);
+    }
+  }
+
+  Future<void> _loadLiveData() async {
+    final repository = AppRepository.supabase;
+    if (repository == null) {
+      if (mounted) setState(() => _liveError = 'Supabase is unavailable.');
+      return;
+    }
+    setState(() {
+      _liveLoading = true;
+      _liveError = null;
+    });
+    try {
+      final values = await Future.wait<Object>([
+        repository.getAllRequests(),
+        repository.staffDonorDirectory(),
+        repository.allDrives(),
+        repository.getAllUsers(),
+        repository.responses(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _liveRequests = values[0] as List<BloodRequest>;
+        _liveDonors = values[1] as List<AppUser>;
+        _liveDrives = values[2] as List<BloodDrive>;
+        _liveUsers = values[3] as List<AppUser>;
+        _liveResponses = values[4] as List<RequestResponse>;
+        _liveLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _liveLoading = false;
+        _liveError = error.toString();
+      });
+    }
   }
 
   @override
@@ -109,7 +176,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   @override
   void dispose() {
-    _repo.removeListener(_refresh);
+    if (!_liveMode) _repo.removeListener(_refresh);
     _mapController.dispose();
     super.dispose();
   }
@@ -122,7 +189,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   List<DigosDriveMarker> get _driveMarkers {
     final markers = <DigosDriveMarker>[];
-    for (final drive in _repo.drives) {
+    for (final drive in _allDrives) {
       if (drive.status == 'Completed') continue;
       final barangay =
           DigosBarangays.canonical(drive.barangay) ?? drive.barangay;
@@ -140,6 +207,15 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     return markers;
   }
 
+  Map<String, int> get _eligibleDonorCounts {
+    final counts = <String, int>{};
+    for (final donor in _allDonors) {
+      if (donor.directoryIsEligible == false) continue;
+      counts.update(donor.barangay, (value) => value + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }
+
   /// Actionable requests per barangay, filtered by the same blood-type chips
   /// the community map uses.
   ///
@@ -148,7 +224,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// heat at all and the map reads as empty.
   Map<String, int> get _requestCounts {
     final counts = <String, int>{};
-    for (final request in _repo.requests) {
+    for (final request in _allRequests) {
       if (request.status != RequestStatus.pendingReview &&
           request.status != RequestStatus.open &&
           request.status != RequestStatus.matched) {
@@ -162,7 +238,17 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   List<BloodRequest> get _visibleRequests {
     final q = _query.trim().toLowerCase();
-    final list = _repo.staffRequestQueue.where((request) {
+    final source = _liveMode
+        ? _repo.prioritizedRequests(
+            _allRequests.where(
+              (request) =>
+                  request.status == RequestStatus.pendingReview ||
+                  request.status == RequestStatus.open ||
+                  request.status == RequestStatus.matched,
+            ),
+          )
+        : _repo.staffRequestQueue;
+    final list = source.where((request) {
       if (_selected != null && request.barangay != _selected) return false;
       if (_bloodType != null && request.bloodType != _bloodType) return false;
       if (q.isEmpty) return true;
@@ -179,7 +265,9 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// lists, narrowed by the selected barangay and the search box.
   List<AppUser> get _visibleDonors {
     final q = _query.trim().toLowerCase();
-    return _repo.findDonors(barangay: _selected).where((donor) {
+    return _allDonors.where((donor) {
+      if (donor.directoryIsEligible == false) return false;
+      if (_selected != null && donor.barangay != _selected) return false;
       if (q.isEmpty) return true;
       return donor.mapHandle.toLowerCase().contains(q) ||
           (donor.shareBarangay && donor.barangay.toLowerCase().contains(q)) ||
@@ -408,18 +496,31 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     final requestsHere = selected == null
         ? 0
         : _repo.openRequestsIn(selected).length;
-    final registrationsHere = selected == null
+    final requestsHere = selected == null
+        ? 0
+        : _allRequests.where((request) =>
+            request.barangay == selected &&
+            (request.status == RequestStatus.pendingReview ||
+                request.status == RequestStatus.open ||
+                request.status == RequestStatus.matched)).length;
+    final registrationsHere = _liveMode
+        ? null
+        : selected == null
         ? 0
         : _repo.pendingApplicationsByBarangay()[selected]?.toInt() ?? 0;
     final summary = selected == null
         ? null
+        : _liveMode
+        ? '$requestsHere request${requestsHere == 1 ? '' : 's'}'
         : '$requestsHere request${requestsHere == 1 ? '' : 's'}'
               ' · $registrationsHere registration'
               '${registrationsHere == 1 ? '' : 's'}';
 
     return DigosMapPane(
       controller: _mapController,
-      donorCounts: _repo.donorCountsByBarangay(),
+      donorCounts: _liveMode
+          ? _eligibleDonorCounts
+          : _repo.donorCountsByBarangay(),
       // A null requestCounts makes the shared map paint the donor-density
       // ramp; the legend switch decides which ramp is live.
       requestCounts: _showDonorDensity ? null : _requestCounts,
@@ -821,7 +922,9 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     return DonorListCard(
       donor: donor,
       eligibility: EligibilityEngine.evaluate(donor),
-      commitmentId: _repo.activeCommitmentFor(donor.id)?.id,
+      commitmentId: _liveMode
+          ? null
+          : _repo.activeCommitmentFor(donor.id)?.id,
       onTap: () => showUserRecordDialog(context, donor),
       onTapHint: 'Open ${donor.mapHandle}\'s record',
       actions: [
@@ -851,7 +954,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   }
 
   Widget _requestCard(BuildContext context, BloodRequest request) {
-    final requester = _repo.userById(request.requesterId);
+    final requester = _userById(request.requesterId);
     // Same compact action rhythm as the community map: the narrow side panel
     // cannot take the default 48 px buttons, which wrapped each card into a
     // ragged third row.
@@ -931,7 +1034,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   }
 
   void _showRequestDetails(BuildContext context, BloodRequest request) {
-    final responders = _repo.responsesFor(request.id);
+    final responders = _responsesFor(request.id);
     final selectedCount = responders
         .where((r) => r.status == ResponseStatus.selected)
         .length;
@@ -1044,7 +1147,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         actions: [
           TextButton(
             onPressed: () {
-              final requester = _repo.userById(request.requesterId);
+              final requester = _userById(request.requesterId);
               if (requester != null) {
                 showUserRecordDialog(dialogContext, requester);
               }
@@ -1085,18 +1188,37 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     );
   }
 
-  void _fulfil(BuildContext context, BloodRequest request) {
-    final ok = _repo.markRequestFulfilled(request.id, actorId: widget.user.id);
+  Future<void> _fulfil(BuildContext context, BloodRequest request) async {
+    var ok = false;
+    String? error;
+    if (_liveMode) {
+      try {
+        ok = await AppRepository.supabase!.markRequestFulfilled(
+          request.id,
+          actorId: widget.user.id,
+        );
+        if (ok) await _loadLiveData();
+      } catch (exception) {
+        error = exception.toString();
+      }
+    } else {
+      ok = _repo.markRequestFulfilled(
+        request.id,
+        actorId: widget.user.id,
+      );
+    }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       TabangSnackBar(
         content: Text(
           ok
               ? '${request.id} marked fulfilled.'
-              : request.staffFulfilmentNote ??
+              : error ??
+                    request.staffFulfilmentNote ??
                     '${request.id} cannot be fulfilled in its current state.',
         ),
         duration: const Duration(seconds: 6),
-        action: ok
+        action: ok && !_liveMode
             ? SnackBarAction(
                 label: 'Undo',
                 onPressed: () => _repo.reopenFulfilledRequest(
