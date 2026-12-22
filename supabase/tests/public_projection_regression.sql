@@ -388,6 +388,28 @@ BEGIN
 END;
 $authenticated_donor_access$;
 
+-- The picker hides accounts blocked in either direction even before the
+-- get_or_create_thread RPC performs its own membership/block validation.
+RESET ROLE;
+INSERT INTO public.user_blocks (blocker_id, blocked_id)
+VALUES (
+  current_setting('tabang.test.donor_id')::uuid,
+  current_setting('tabang.test.staff_id')::uuid
+);
+SET LOCAL ROLE authenticated;
+DO $blocked_chat_contact_is_hidden$
+DECLARE
+  staff_id uuid := current_setting('tabang.test.staff_id')::uuid;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.chat_directory_public WHERE user_id = staff_id
+  ) THEN
+    RAISE EXCEPTION 'blocked account remains visible in chat directory';
+  END IF;
+END;
+$blocked_chat_contact_is_hidden$;
+RESET ROLE;
+
 SELECT set_config('request.jwt.claim.sub', current_setting('tabang.test.staff_id'), true);
 DO $staff_access$
 DECLARE
