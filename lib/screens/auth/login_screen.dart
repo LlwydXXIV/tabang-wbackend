@@ -86,7 +86,7 @@ class _LoginScreenState extends State<LoginScreen> {
             const Expanded(flex: 5, child: _BrandPanel()),
           Expanded(
             flex: 4,
-            child: Container(
+            child: Material(
               color: context.surface,
               child: Center(
                 child: ScrollConfiguration(
