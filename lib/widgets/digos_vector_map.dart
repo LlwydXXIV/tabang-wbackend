@@ -45,7 +45,7 @@ class DigosMapColors {
   static const LinearGradient paperGradientDark = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [ui.Color.fromARGB(255, 41, 41, 41), Color(0xFF161110)],
+    colors: [Color(0xFF292929), Color(0xFF161616)],
   );
 
   /// Everything outside the city cutout. Also plain white; the heavy city
