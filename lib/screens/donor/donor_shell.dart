@@ -223,10 +223,16 @@ class _DonorShellState extends State<DonorShell> {
       if (oldWidget.user.id != widget.user.id) {
         _index = readAppSessionInt(_navigationStorageKey) ?? 0;
         if (_index < 0 || _index >= _destinations.length) _index = 0;
+        _pages
+          ..clear()
+          ..[_index] = _buildPage(_index);
+      } else {
+        // Refresh existing page widgets with the new user snapshot without
+        // discarding their State, scroll offsets or selected filters.
+        for (final index in _pages.keys.toList()) {
+          _pages[index] = _buildPage(index);
+        }
       }
-      _pages
-        ..clear()
-        ..[_index] = _buildPage(_index);
     }
 
     if (oldWidget.railPinned != widget.railPinned) {
