@@ -16,7 +16,16 @@ select
 from public.profiles as p
 where p.deleted_at is null
   and p.status <> 'suspended'::public.account_status
-  and p.id <> auth.uid();
+  and p.id <> auth.uid()
+  and not exists (
+    select 1
+    from public.user_blocks as b
+    where b.lifted_at is null
+      and (
+        (b.blocker_id = auth.uid() and b.blocked_id = p.id)
+        or (b.blocker_id = p.id and b.blocked_id = auth.uid())
+      )
+  );
 
 revoke all privileges on table public.chat_directory_public
   from public, anon, authenticated, service_role;
