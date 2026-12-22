@@ -345,9 +345,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
+      236,
+      reason: 'a pinned full rail reserves its full width',
+    );
+
     // Pinned by default at desktop width; unpin to reach the icon-only rail.
     await tester.tap(find.byTooltip('Unpin sidebar'));
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
+      74,
+      reason: 'an unpinned slim rail keeps only its narrow gutter',
+    );
 
     // The rail item and its icon must share a centre. The old build kept the
     // selection accent bar in the collapsed layout, which pushed the icon (and
@@ -367,6 +378,11 @@ void main() {
     await tester.tap(find.byTooltip('Pin sidebar'));
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
 
+    expect(
+      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
+      236,
+      reason: 'repinning shifts the content beside the full rail',
+    );
     expect(find.byTooltip('Unpin sidebar'), findsOneWidget);
     // The branded header only renders once the rail has slid back open.
     expect(find.text('Digos City'), findsOneWidget);
@@ -394,12 +410,28 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      tester.getRect(find.byKey(const ValueKey('adminShellPageViewport'))).left,
+      232,
+      reason: 'a pinned full admin rail reserves its full width',
+    );
+
     await tester.tap(find.byTooltip('Unpin sidebar'));
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('adminShellPageViewport'))).left,
+      68,
+      reason: 'an unpinned admin rail keeps only its slim width',
+    );
     expect(find.byTooltip('Pin sidebar'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Pin sidebar'));
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('adminShellPageViewport'))).left,
+      232,
+      reason: 'repinning shifts admin content beside the full rail',
+    );
     expect(find.byTooltip('Unpin sidebar'), findsOneWidget);
     expect(find.text('Chapter console'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -679,6 +711,11 @@ void main() {
     await tester.pumpAndSettle();
 
     // Slim rails on, sidebar unpinned: icon-only rail, pin still reachable.
+    expect(
+      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
+      74,
+      reason: 'slim mode never reserves the expanded rail width',
+    );
     expect(find.byTooltip('Pin sidebar'), findsOneWidget);
     expect(find.text('Digos City'), findsNothing);
 
