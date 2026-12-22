@@ -5,6 +5,25 @@ import 'package:latlong2/latlong.dart';
 import 'package:tabang/widgets/digos_vector_map.dart';
 
 void main() {
+  group('city-fit zoom floor', () {
+    test('adapts the zoom-out floor to the visible map size', () {
+      final phoneZoom = DigosVectorMap.minimumZoomForPane(
+        const Size(390, 400),
+      );
+      final desktopZoom = DigosVectorMap.minimumZoomForPane(
+        const Size(800, 700),
+      );
+
+      expect(phoneZoom, inInclusiveRange(10.5, 13));
+      expect(desktopZoom, inInclusiveRange(10.5, 13));
+      expect(
+        desktopZoom,
+        greaterThan(phoneZoom),
+        reason: 'a taller desktop pane needs a closer fit to fill its height',
+      );
+    });
+  });
+
   group('base map offset', () {
     test('matches the hand-tuned offset at the calibration zoom', () {
       expect(
