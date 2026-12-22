@@ -820,9 +820,9 @@ void main() {
       await AppRepository.disposeSupabase();
     });
 
-    // A repository without a real client deterministically reports the
-    // backend as unreachable, exercising the offline notice without network.
-    await offline.start(userId: 'USR-001', repository: repository);
+    // Exercise banner visibility without invoking secure storage or a
+    // network probe; those belong to OfflineSyncService integration tests.
+    offline.setConnectionStateForTesting(isOnline: false);
 
     await tester.pumpWidget(
       MaterialApp(
