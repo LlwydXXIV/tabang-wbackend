@@ -16,29 +16,50 @@ class OfflineStatusBanner extends StatelessWidget {
         final offline = OfflineSyncService.instance;
         if (!AppRepository.isLive ||
             !offline.hasCheckedConnection ||
-            offline.isOnline) {
+            (offline.isOnline &&
+                offline.pendingCount == 0 &&
+                offline.lastSyncError == null)) {
           return const SizedBox.shrink();
         }
 
         final colors = Theme.of(context).colorScheme;
         final pending = offline.pendingCount;
+        final bannerColor = offline.lastSyncError != null
+            ? colors.errorContainer
+            : offline.isOnline
+            ? colors.surfaceContainerHigh
+            : colors.secondaryContainer;
+        final foreground = offline.lastSyncError != null
+            ? colors.onErrorContainer
+            : offline.isOnline
+            ? colors.onSurface
+            : colors.onSecondaryContainer;
         return Material(
-          color: colors.secondaryContainer,
+          color: bannerColor,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Row(
               children: [
-                Icon(Icons.cloud_off_outlined, color: colors.onSecondaryContainer),
+                Icon(
+                  offline.lastSyncError != null
+                      ? Icons.sync_problem_outlined
+                      : offline.isOnline
+                      ? Icons.sync_outlined
+                      : Icons.cloud_off_outlined,
+                  color: foreground,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     offline.lastSyncError != null
                         ? 'Sync needs attention: ${offline.lastSyncError}'
+                        : offline.isOnline
+                        ? '$pending saved change(s) waiting to sync.'
                         : pending == 0
                         ? 'Offline — live data is hidden. The barangay map remains available.'
                         : 'Offline — live data is hidden. $pending change(s) saved securely for sync.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.onSecondaryContainer,
+                      color: foreground,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -50,7 +71,7 @@ class OfflineStatusBanner extends StatelessWidget {
                       ? null
                       : () => unawaited(offline.checkNow(retryPending: true)),
                   icon: const Icon(Icons.refresh),
-                  color: colors.onSecondaryContainer,
+                  color: foreground,
                 ),
               ],
             ),
@@ -67,7 +88,7 @@ Future<bool> showInternetRequiredDialog(
   required String action,
 }) async {
   final offline = OfflineSyncService.instance;
-  if (offline.isOnline) return true;
+  if (await offline.checkNow()) return true;
 
   final retry = await showDialog<bool>(
     context: context,

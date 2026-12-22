@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'offline_status_banner.dart';
 import 'tabang_dropdown.dart';
 
 /// Shared recipient request dialog.
@@ -43,6 +44,14 @@ Future<void> showBloodRequestDialog(
 }) async {
   final repo = TabangRepository.instance;
   final liveRepo = AppRepository.supabase;
+
+  if (AppRepository.isLive &&
+      !await showInternetRequiredDialog(
+        context,
+        action: 'check live blood-bank stock and start a blood request',
+      )) {
+    return;
+  }
 
   if (liveRepo == null) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -232,6 +241,13 @@ Future<void> showBloodRequestDialog(
         Future<void> submit() async {
           if (submitting || !formKey.currentState!.validate()) return;
           if (!canSubmit) return;
+          if (AppRepository.isLive &&
+              !await showInternetRequiredDialog(
+                dialogContext,
+                action: 'upload request documents and submit the blood request',
+              )) {
+            return;
+          }
 
           setDialogState(() => submitting = true);
 
