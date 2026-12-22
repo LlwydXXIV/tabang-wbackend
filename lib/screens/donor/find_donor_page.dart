@@ -500,9 +500,9 @@ class _FindDonorPageState extends State<FindDonorPage> {
       ? (_liveDrives ?? const <BloodDrive>[])
       : _repo.drives;
 
-      List<DigosFacilityPin> get _communityFacilities =>
-          AppRepository.isLive
-          ? (_liveFacilities ?? digosFacilityPins)
+  List<DigosFacilityPin> get _communityFacilities =>
+      AppRepository.isLive
+          ? (_liveFacilities ?? const <DigosFacilityPin>[])
           : digosFacilityPins;
 
   List<BloodDrive> _drivesIn(String barangay) => _communityDrives
