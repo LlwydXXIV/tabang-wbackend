@@ -587,6 +587,39 @@ void main() {
       );
     });
 
+    test('getAllUsers returns only non-deleted Supabase profiles', () async {
+      reader.tables['profiles'] = [
+        {
+          'id': '11111111-1111-4111-8111-111111111111',
+          'first_name': 'Juan',
+          'last_name': 'Dela Cruz',
+          'alias': 'Donor #001',
+          'email': 'juan@example.test',
+          'role': 'donor',
+          'status': 'verified',
+          'deleted_at': null,
+        },
+        {
+          'id': '22222222-2222-4222-8222-222222222222',
+          'first_name': 'Deleted',
+          'last_name': 'Account',
+          'alias': 'Old profile',
+          'email': 'deleted@example.test',
+          'role': 'donor',
+          'status': 'verified',
+          'deleted_at': '2026-01-01T00:00:00Z',
+        },
+      ];
+
+      final users = await repo.getAllUsers();
+
+      expect(reader.calls.single.table, 'profiles');
+      expect(reader.calls.single.orderBy, 'first_name');
+      expect(users, hasLength(1));
+      expect(users.single.id, '11111111-1111-4111-8111-111111111111');
+      expect(users.single.fullName, 'Juan Dela Cruz');
+    });
+
     test('donorDirectory reads the eligible-only public projection', () async {
       reader.tables['donor_directory_public'] = [
         {'user_id': 'USR-001', 'blood_type': 'O_POS', 'barangay': 'Zone 1'},
