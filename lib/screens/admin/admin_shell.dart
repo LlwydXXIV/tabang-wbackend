@@ -62,6 +62,9 @@ class _AdminShellState extends State<AdminShell> {
   /// preference owner.
   late bool _pinned = widget.railPinned;
 
+  /// Temporarily expands an unpinned desktop rail while the pointer is over it.
+  bool _hovering = false;
+
   /// Which inner Operations section the next visit should show. Reset when the
   /// user picks Operations directly; set to 1 for the Overview drill-through.
   int _operationsSection = 0;
@@ -262,8 +265,10 @@ class _AdminShellState extends State<AdminShell> {
     }
 
     if (oldWidget.railPinned != widget.railPinned) {
-      final wasExpanded = !oldWidget.compactNav && oldWidget.railPinned;
-      final willExpand = !widget.compactNav && widget.railPinned;
+      final wasExpanded =
+          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
+      final willExpand =
+          !widget.compactNav && (widget.railPinned || _hovering);
       _pinned = widget.railPinned;
       if (wasExpanded != willExpand) {
         _railSettled = false;
@@ -411,7 +416,7 @@ class _AdminShellState extends State<AdminShell> {
     // Slim rails stay collapsed; only the pin expands the rail.
     // The rail pin exits slim instead of being hidden.
     final slim = widget.compactNav;
-    final railExpanded = wide && !slim && _pinned;
+    final railExpanded = wide && !slim && (_pinned || _hovering);
     final showLabels = railExpanded && _railSettled;
     // The full rail width is reserved only while pinned.
     // The inset changes on pin/slim changes, never during the rail animation.
@@ -555,6 +560,14 @@ class _AdminShellState extends State<AdminShell> {
               top: 0,
               bottom: 0,
               child: MouseRegion(
+                onEnter: (_) {
+                  if (wide && !slim && !_pinned && !_hovering) {
+                    setState(() => _hovering = true);
+                  }
+                },
+                onExit: (_) {
+                  if (_hovering) setState(() => _hovering = false);
+                },
                 child: _AdminSidebar(
                   user: widget.user,
                   unreadMessages: unreadMessages,
