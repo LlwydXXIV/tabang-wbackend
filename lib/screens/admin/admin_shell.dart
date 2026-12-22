@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/session_persistence.dart';
 
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -63,6 +64,10 @@ class _AdminShellState extends State<AdminShell> {
   /// Which inner Operations section the next visit should show. Reset when the
   /// user picks Operations directly; set to 1 for the Overview drill-through.
   int _operationsSection = 0;
+
+  String get _navigationStorageKey => 'admin.${widget.user.id}.index';
+  String get _operationsStorageKey =>
+      'admin.${widget.user.id}.operationsSection';
 
   /// The bottom bar slides away while the page scrolls toward its end and
   /// comes back on the first scroll up or tab change.
@@ -147,6 +152,7 @@ class _AdminShellState extends State<AdminShell> {
     _repo.markTabSeen(widget.user.id, 'messages');
     setState(() {
       _index = 2;
+      writeAppSessionInt(_navigationStorageKey, 2);
       _navHidden = false;
       // A fresh key forces a new ChatPage state, so the deep link reliably
       // selects the thread even if the tab was already open.
@@ -186,7 +192,13 @@ class _AdminShellState extends State<AdminShell> {
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
-    _pages[0] = _buildPage(0);
+    _index = readAppSessionInt(_navigationStorageKey) ?? 0;
+    if (_index < 0 || _index >= _destinations.length) _index = 0;
+    _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
+    if (_operationsSection < 0 || _operationsSection > 1) {
+      _operationsSection = 0;
+    }
+    _pages[_index] = _buildPage(_index);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       // Overview is already on screen at startup, so its dot would never
@@ -218,6 +230,12 @@ class _AdminShellState extends State<AdminShell> {
   void didUpdateWidget(AdminShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (shellUserChanged(oldWidget.user, widget.user)) {
+      _index = readAppSessionInt(_navigationStorageKey) ?? 0;
+      if (_index < 0 || _index >= _destinations.length) _index = 0;
+      _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
+      if (_operationsSection < 0 || _operationsSection > 1) {
+        _operationsSection = 0;
+      }
       _pages
         ..clear()
         ..[_index] = _buildPage(_index);
@@ -238,9 +256,11 @@ class _AdminShellState extends State<AdminShell> {
     if (tabKey != null) _repo.markTabSeen(widget.user.id, tabKey);
     setState(() {
       _index = index;
+      writeAppSessionInt(_navigationStorageKey, index);
       _navHidden = false;
       if (index == 1 && _operationsSection != 0) {
         _operationsSection = 0;
+        writeAppSessionInt(_operationsStorageKey, 0);
         _pages.remove(1);
       }
       _pages.putIfAbsent(index, () => _buildPage(index));
@@ -253,8 +273,10 @@ class _AdminShellState extends State<AdminShell> {
     _repo.markTabSeen(widget.user.id, 'operations');
     setState(() {
       _operationsSection = 1;
+      writeAppSessionInt(_operationsStorageKey, 1);
       _pages.remove(1);
       _index = 1;
+      writeAppSessionInt(_navigationStorageKey, 1);
       _navHidden = false;
       _pages[1] = _buildPage(1);
     });

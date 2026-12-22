@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_repo.dart';
 import 'core/offline_sync_service.dart';
+import 'core/session_persistence.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
@@ -28,6 +29,7 @@ Future<void> main() async {
   await Supabase.initialize(
     url: 'https://wjmjicuoeazjpjjkrnmt.supabase.co',
     publishableKey: 'sb_publishable_VFqpJpbN0HAmZwBMXQYCOw_vbloxTa2',
+    authOptions: tabangWebAuthOptions,
   );
 
   final client = Supabase.instance.client;
@@ -80,6 +82,7 @@ class _TabangAppState extends State<TabangApp> {
 
         try {
           if (event.userId == null) {
+            clearAppNavigationState();
             await OfflineSyncService.instance.stop();
             if (!mounted) return;
             setState(() {

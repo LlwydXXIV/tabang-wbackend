@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/session_persistence.dart';
 
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -68,6 +69,8 @@ class _DonorShellState extends State<DonorShell> {
 
   int _index = 0;
   bool _hovering = false;
+
+  String get _navigationStorageKey => 'donor.${widget.user.id}.index';
 
   /// Request the community map asked the Requests tab to scroll to.
   String? _requestsFocusId;
@@ -180,7 +183,9 @@ class _DonorShellState extends State<DonorShell> {
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
-    _pages[0] = _buildPage(0);
+    _index = readAppSessionInt(_navigationStorageKey) ?? 0;
+    if (_index < 0 || _index >= _destinations.length) _index = 0;
+    _pages[_index] = _buildPage(_index);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       // Home is already on screen at startup, so its dot would never clear.
@@ -211,6 +216,8 @@ class _DonorShellState extends State<DonorShell> {
   void didUpdateWidget(DonorShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (shellUserChanged(oldWidget.user, widget.user)) {
+      _index = readAppSessionInt(_navigationStorageKey) ?? 0;
+      if (_index < 0 || _index >= _destinations.length) _index = 0;
       _pages
         ..clear()
         ..[_index] = _buildPage(_index);
@@ -240,6 +247,7 @@ class _DonorShellState extends State<DonorShell> {
     }
     setState(() {
       _index = index;
+      writeAppSessionInt(_navigationStorageKey, index);
       _navHidden = false;
       _pages.putIfAbsent(index, () => _buildPage(index));
     });
