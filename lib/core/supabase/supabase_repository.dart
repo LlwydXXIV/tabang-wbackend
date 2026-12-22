@@ -438,16 +438,6 @@ class SupabaseRepository {
     );
   }
 
-  Future<AppUser> setDonorAvailabilityLive(bool isAvailable) async {
-    final result = await rpc.call(
-      'set_donor_availability',
-      params: {'p_is_available': isAvailable},
-    );
-    return RowMappers.appUserFromRow(
-      _singleRpcRow(result, 'set_donor_availability'),
-    );
-  }
-
   Future<String> submitChapterFeedback({
     required String category,
     required String message,
