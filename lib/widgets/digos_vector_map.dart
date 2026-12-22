@@ -616,10 +616,47 @@ List<List<LatLng>>? _internalBordersCache;
 List<BarangayFeature> _barangayFeatures() =>
     _barangayFeaturesCache ??= DigosGeoData.buildBarangays();
 
+class _FeatureBounds {
+  const _FeatureBounds({
+    required this.south,
+    required this.north,
+    required this.west,
+    required this.east,
+  });
+
+  factory _FeatureBounds.fromRing(List<LatLng> ring) {
+    var south = double.infinity;
+    var north = double.negativeInfinity;
+    var west = double.infinity;
+    var east = double.negativeInfinity;
+
+    for (final point in ring) {
+      if (point.latitude < south) south = point.latitude;
+      if (point.latitude > north) north = point.latitude;
+      if (point.longitude < west) west = point.longitude;
+      if (point.longitude > east) east = point.longitude;
+    }
+
+    return _FeatureBounds(south: south, north: north, west: west, east: east);
+  }
+
+  final double south;
+  final double north;
+  final double west;
+  final double east;
+
+  bool contains(LatLng point) =>
+      point.latitude >= south &&
+      point.latitude <= north &&
+      point.longitude >= west &&
+      point.longitude <= east;
+}
+
 class _DigosVectorMapState extends State<DigosVectorMap> {
   late final List<BarangayFeature> _features;
   late final List<List<LatLng>> _internalBorders;
   late final List<LatLng> _cityRing;
+  late final Map<int, _FeatureBounds> _featureBounds;
 
   /// Geodata names ("Zone 1 (Pob.)") → repository names ("Zone 1").
   late final Map<String, String> _canonicalNames;
@@ -629,12 +666,12 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   /// disposed by the [TileLayer].
   late final _ShiftedTileProvider _tileProvider = _ShiftedTileProvider();
 
-  int? _hoveredId;
-  double _zoom = 11;
+  /// These notifiers rebuild only the layers that actually depend on hover or
+  /// zoom. The FlutterMap, tile layer and static geometry stay mounted.
+  final ValueNotifier<int?> _hoveredId = ValueNotifier<int?>(null);
+  final ValueNotifier<double> _zoomNotifier = ValueNotifier<double>(11);
 
-  /// The distance bar follows the live camera, not the coarser [_zoom] value
-  /// used for label and pin sizing. It is a notifier so a pinch or scroll
-  /// repaints only the small bar instead of rebuilding every map layer.
+  /// The distance bar follows the live camera, independently of marker sizing.
   final ValueNotifier<MapScaleBarScale> _scaleNotifier = ValueNotifier(
     mapScaleBarScale(zoom: 11, latitude: 6.84),
   );
@@ -662,6 +699,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     _features = _barangayFeatures();
     _internalBorders = _internalBordersCache!;
     _cityRing = DigosGeoData.cityRing;
+    _featureBounds = {
+      for (final feature in _features)
+        feature.id: _FeatureBounds.fromRing(feature.ring),
+    };
     _canonicalNames = {
       for (final feature in _features)
         feature.name: DigosBarangays.canonical(feature.name) ?? feature.name,
@@ -671,37 +712,25 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   @override
   void dispose() {
     _scaleNotifier.dispose();
+    _zoomNotifier.dispose();
+    _hoveredId.dispose();
     super.dispose();
   }
 
   double _lerp(
+    double zoom,
     double minZoom,
     double minValue,
     double maxZoom,
     double maxValue,
   ) {
-    final t = ((_zoom - minZoom) / (maxZoom - minZoom)).clamp(0.0, 1.0);
+    final t = ((zoom - minZoom) / (maxZoom - minZoom)).clamp(0.0, 1.0);
     return minValue + (maxValue - minValue) * t;
-  }
-
-  String? _canonicalAt(LatLng point) {
-    for (final feature in _features) {
-      if (DigosGeoData.isPointInPolygon(point, feature.ring)) {
-        return _canonicalNames[feature.name];
-      }
-    }
-    return null;
   }
 
   @override
   Widget build(BuildContext context) {
     final dark = widget.mapDark;
-    final internalWidth = _lerp(9, 1.5, 18, 3.0);
-    final outerWidth = _lerp(9, 2.6, 18, 4.6);
-    final labelSize = _lerp(10.5, 9.5, 18, 15);
-    // Pins shrink with the map so a city-wide view does not drown in markers,
-    // and grow back to full size once the user is at street level.
-    final pinScale = _lerp(10.5, 0.62, 14, 1.0);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -731,10 +760,14 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       ? DigosMapColors.paperGradientDark
                       : DigosMapColors.paperGradient,
                 ),
-                child: MouseRegion(
-                  cursor: _hoveredId != null
-                      ? SystemMouseCursors.click
-                      : SystemMouseCursors.grab,
+                child: ValueListenableBuilder<int?>(
+                  valueListenable: _hoveredId,
+                  builder: (context, hoveredId, child) => MouseRegion(
+                    cursor: hoveredId != null
+                        ? SystemMouseCursors.click
+                        : SystemMouseCursors.grab,
+                    child: child,
+                  ),
                   child: FlutterMap(
                     mapController: widget.controller,
                     options: MapOptions(
@@ -780,14 +813,12 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                                 InteractiveFlag.doubleTapDragZoom),
                       ),
                       onPositionChanged: (camera, hasGesture) {
-                        // The bar uses the exact camera zoom on every frame;
-                        // the coarser value below still drives label and pin
-                        // scaling. A 0.12 threshold keeps a pinch from
-                        // rebuilding the whole layer stack dozens of times a
-                        // second for sub-pixel size changes.
+                        // Keep the scale bar accurate, but notify zoom-aware
+                        // overlays only when their size has visibly changed.
+                        // This avoids rebuilding the map root during a pinch.
                         _syncScale(camera);
-                        if ((camera.zoom - _zoom).abs() > 0.12) {
-                          setState(() => _zoom = camera.zoom);
+                        if ((camera.zoom - _zoomNotifier.value).abs() >= 0.2) {
+                          _zoomNotifier.value = camera.zoom;
                         }
                       },
                       // Gesture-start / gesture-end drive the panel fade, so the panels come
@@ -809,7 +840,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       onTap: (tapPosition, point) {
                         widget.onInteractionStart?.call();
                         widget.onInteractionEnd?.call();
-                        final canonical = _canonicalAt(point);
+                        final feature = _featureAt(point);
+                        final canonical = feature == null
+                            ? null
+                            : _canonicalNames[feature.name];
                         widget.onSelectBarangay(canonical);
                         widget.onMapTap?.call(point, canonical);
                       },
@@ -817,7 +851,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         if (event.kind != PointerDeviceKind.mouse) return;
                         final feature = _featureAt(point);
                         final id = feature?.id;
-                        if (id != _hoveredId) setState(() => _hoveredId = id);
+                        if (id != _hoveredId.value) _hoveredId.value = id;
                       },
                     ),
                     children: [
@@ -827,13 +861,14 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         // transforms it into the inverted night base. Retune
                         // both matrices in that class to change the map's base
                         // colours.
-                        ColorFiltered(
-                          colorFilter: ColorFilter.matrix(
-                            dark
-                                ? DigosMapColors.darkTileFilter
-                                : DigosMapColors.lightTileFilter,
-                          ),
-                          child: TileLayer(
+                        RepaintBoundary(
+                          child: ColorFiltered(
+                            colorFilter: ColorFilter.matrix(
+                              dark
+                                  ? DigosMapColors.darkTileFilter
+                                  : DigosMapColors.lightTileFilter,
+                            ),
+                            child: TileLayer(
                             // OSM-France's world-wide style, served from the
                             // keyless mirror. Unlike the Bretagne mirror used
                             // before, it carries street and place labels outside
@@ -860,15 +895,18 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             urlTemplate: 'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
                             userAgentPackageName: 'ph.edu.cjc.tabang',
                             maxNativeZoom: 19,
+                            // Load only visible tiles; the paper backdrop covers
+                            // any brief edge gaps while panning. Retain one ring
+                            // of loaded tiles to make short reversals cheaper.
+                            panBuffer: 0,
+                            keepBuffer: 1,
                             // The offset is re-evaluated inside the tile builder so
                             // it tracks the live camera during zoom animations.
                             // Whole-tile shifts are fetched by the provider; only
                             // the sub-tile remainder is translated here, which
                             // keeps the oversized canvas above small even at
-                            // zoom 18. The tile buffers stay at FlutterMap's
-                            // defaults: the widened ring cost ~4x the tiles at
-                            // zoom 18 on a slow mirror, which is what made
-                            // zooming laggy and blank-prone.
+                            // zoom 18. The tight tile buffers avoid fetching a
+                            // second speculative ring around the visible pane.
                             tileProvider: _tileProvider,
                             tileBuilder: (context, tileWidget, tile) =>
                                 Transform.translate(
@@ -885,6 +923,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // local vector layers keep rendering over the paper background.
                             // No floating offline banner: it covered the legend on
                             // phones and said nothing the map itself did not.
+                            ),
                           ),
                         ),
 
@@ -895,78 +934,116 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       _OutsideCityMask(cityRing: _cityRing, dark: dark),
 
                       // Barangay fills: donor density, with hover and selection states.
-                      PolygonLayer(
-                        polygons: [
-                          for (final feature in _features)
-                            _barangayPolygon(feature, dark),
-                        ],
+                      ValueListenableBuilder<int?>(
+                        valueListenable: _hoveredId,
+                        builder: (context, hoveredId, child) => PolygonLayer(
+                          simplificationTolerance: 0.8,
+                          polygons: [
+                            for (final feature in _features)
+                              _barangayPolygon(feature, dark, hoveredId),
+                          ],
+                        ),
                       ),
 
                       // Internal boundaries. Each ring is drawn once, so a shared
                       // edge doubles up. The light map can afford a soft
                       // hairline, but the dark map needs the cutouts to read, so
                       // the stroke is near-opaque against the dark raster.
-                      PolylineLayer(
-                        polylines: [
-                          for (final arc in _internalBorders)
-                            Polyline(
-                              points: arc,
-                              color:
-                                  (dark
-                                          ? DigosMapColors.internalBorderDark
-                                          : DigosMapColors.internalBorder)
-                                      .withValues(alpha: dark ? 0.92 : 0.55),
-                              strokeWidth: internalWidth,
-                              strokeCap: StrokeCap.round,
-                              strokeJoin: StrokeJoin.round,
-                            ),
-                        ],
+                      ValueListenableBuilder<double>(
+                        valueListenable: _zoomNotifier,
+                        builder: (context, zoom, child) {
+                          final internalWidth = _lerp(zoom, 9, 1.5, 18, 3.0);
+                          return PolylineLayer(
+                            simplificationTolerance: 0.8,
+                            polylines: [
+                              for (final arc in _internalBorders)
+                                Polyline(
+                                  points: arc,
+                                  color:
+                                      (dark
+                                              ? DigosMapColors.internalBorderDark
+                                              : DigosMapColors.internalBorder)
+                                          .withValues(alpha: dark ? 0.92 : 0.55),
+                                  strokeWidth: internalWidth,
+                                  strokeCap: StrokeCap.round,
+                                  strokeJoin: StrokeJoin.round,
+                                ),
+                            ],
+                          );
+                        },
                       ),
 
                       // Heavy outer city border.
-                      PolylineLayer(
-                        polylines: [
-                          Polyline(
-                            points: _cityRing,
-                            color: dark
-                                ? DigosMapColors.cityBorderDark
-                                : DigosMapColors.cityBorder,
-                            strokeWidth: outerWidth,
-                            strokeCap: StrokeCap.round,
-                            strokeJoin: StrokeJoin.round,
-                          ),
-                        ],
+                      ValueListenableBuilder<double>(
+                        valueListenable: _zoomNotifier,
+                        builder: (context, zoom, child) {
+                          final outerWidth = _lerp(zoom, 9, 2.6, 18, 4.6);
+                          return PolylineLayer(
+                            simplificationTolerance: 0.8,
+                            polylines: [
+                              Polyline(
+                                points: _cityRing,
+                                color: dark
+                                    ? DigosMapColors.cityBorderDark
+                                    : DigosMapColors.cityBorder,
+                                strokeWidth: outerWidth,
+                                strokeCap: StrokeCap.round,
+                                strokeJoin: StrokeJoin.round,
+                              ),
+                            ],
+                          );
+                        },
                       ),
 
                       // Drive pins at their venues, above the fills and below the labels.
                       // Two drives in the same barangay are nudged apart so both are
                       // reachable.
                       if (widget.drives.isNotEmpty)
-                        MarkerLayer(markers: _driveMarkers(dark, pinScale)),
+                        ValueListenableBuilder<double>(
+                          valueListenable: _zoomNotifier,
+                          builder: (context, zoom, child) {
+                            final pinScale = _lerp(zoom, 10.5, 0.62, 14, 1.0);
+                            return MarkerLayer(
+                              markers: _driveMarkers(dark, pinScale),
+                            );
+                          },
+                        ),
 
                       // Hospitals and the PRC chapter, above the fills. The
                       // stored points are true OSM coordinates, so they are
                       // rebased into the nudged map frame first.
-                      MarkerLayer(
-                        markers: [
-                          for (final pin in widget.facilities)
-                            Marker(
-                              point: DigosVectorMap.toMapFrame(pin.point),
-                              width: 30 * pinScale,
-                              height: 30 * pinScale,
-                              child: _FacilityPin(
-                                pin: pin,
-                                dark: dark,
-                                onTap: () => widget.onFacilityTap(pin),
-                                scale: pinScale,
-                              ),
-                            ),
-                        ],
+                      ValueListenableBuilder<double>(
+                        valueListenable: _zoomNotifier,
+                        builder: (context, zoom, child) {
+                          final pinScale = _lerp(zoom, 10.5, 0.62, 14, 1.0);
+                          return MarkerLayer(
+                            markers: [
+                              for (final pin in widget.facilities)
+                                Marker(
+                                  point: DigosVectorMap.toMapFrame(pin.point),
+                                  width: 30 * pinScale,
+                                  height: 30 * pinScale,
+                                  child: _FacilityPin(
+                                    pin: pin,
+                                    dark: dark,
+                                    onTap: () => widget.onFacilityTap(pin),
+                                    scale: pinScale,
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                       ),
 
                       // Barangay names at their representative points; all 26 stay
                       // on the map at every zoom, exactly like the standalone map.
-                      MarkerLayer(markers: _labelMarkers(labelSize)),
+                      ValueListenableBuilder<double>(
+                        valueListenable: _zoomNotifier,
+                        builder: (context, zoom, child) {
+                          final labelSize = _lerp(zoom, 10.5, 9.5, 18, 15);
+                          return MarkerLayer(markers: _labelMarkers(labelSize));
+                        },
+                      ),
 
                       // A caller-supplied pin (the drive form's chosen venue),
                       // drawn above everything so it is never hidden.
@@ -1014,6 +1091,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
 
   BarangayFeature? _featureAt(LatLng point) {
     for (final feature in _features) {
+      if (!_featureBounds[feature.id]!.contains(point)) continue;
       if (DigosGeoData.isPointInPolygon(point, feature.ring)) return feature;
     }
     return null;
@@ -1103,10 +1181,14 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     }
   }
 
-  Polygon _barangayPolygon(BarangayFeature feature, bool dark) {
+  Polygon _barangayPolygon(
+    BarangayFeature feature,
+    bool dark,
+    int? hoveredId,
+  ) {
     final canonical = _canonicalNames[feature.name];
     final selected = widget.selectedBarangay == canonical;
-    final hovered = !selected && _hoveredId == feature.id;
+    final hovered = !selected && hoveredId == feature.id;
 
     if (selected) {
       // Subtle teal wash + outline, deliberately distinct from the warm heat
