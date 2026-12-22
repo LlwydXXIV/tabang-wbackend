@@ -172,11 +172,11 @@ extension TabangThemeX on BuildContext {
       isDark ? TabangColors.darkTextMuted : TabangColors.lightTextMuted;
 
   Color get successBg =>
-      isDark ? const Color(0xFF14301F) : TabangColors.successSoft;
+      isDark ? const Color(0xFF303030) : TabangColors.successSoft;
   Color get warningBg =>
-      isDark ? const Color(0xFF33280D) : TabangColors.warningSoft;
+      isDark ? const Color(0xFF353535) : TabangColors.warningSoft;
   Color get dangerBg =>
-      isDark ? const Color(0xFF3A1917) : TabangColors.dangerSoft;
+      isDark ? const Color(0xFF3A3A3A) : TabangColors.dangerSoft;
   Color get infoBg => isDark ? const Color(0xFF303030) : TabangColors.infoSoft;
 }
 
@@ -194,8 +194,11 @@ class TabangTheme {
 
     final scheme =
         ColorScheme.fromSeed(
-          seedColor: TabangColors.crimson,
+          seedColor: isDark ? const Color(0xFF808080) : TabangColors.crimson,
           brightness: brightness,
+          dynamicSchemeVariant: isDark
+              ? DynamicSchemeVariant.monochrome
+              : DynamicSchemeVariant.tonalSpot,
         ).copyWith(
           primary: isDark ? const Color(0xFFE5E5E5) : TabangColors.crimson,
           onPrimary: isDark ? const Color(0xFF181818) : Colors.white,
@@ -250,13 +253,13 @@ class TabangTheme {
           outlineVariant: isDark
               ? const Color(0xFF424242)
               : TabangColors.lightBorder,
-          error: isDark ? const Color(0xFFFFB4AB) : TabangColors.danger,
-          onError: isDark ? const Color(0xFF690005) : Colors.white,
+          error: isDark ? const Color(0xFFD6D6D6) : TabangColors.danger,
+          onError: isDark ? const Color(0xFF181818) : Colors.white,
           errorContainer: isDark
-              ? const Color(0xFF7A1B15)
+              ? const Color(0xFF3A3A3A)
               : TabangColors.dangerSoft,
           onErrorContainer: isDark
-              ? const Color(0xFFFFDAD6)
+              ? const Color(0xFFF2F2F2)
               : TabangColors.crimsonDark,
         );
 
@@ -368,7 +371,7 @@ class TabangTheme {
         backgroundColor: isDark ? TabangColors.darkSurface : Colors.white,
         surfaceTintColor: Colors.transparent,
         indicatorColor: isDark
-            ? const Color(0xFF4B2B3B)
+            ? const Color(0xFF3A3A3A)
             : TabangColors.crimsonSoft,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith((states) {
