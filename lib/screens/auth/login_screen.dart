@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
@@ -166,6 +167,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   return null;
                                 },
                               ),
+                              if (kDebugMode) ...[
+                                const SizedBox(height: TabangSpace.sm),
+                                _buildDemoAccountShortcuts(context),
+                              ],
                               const SizedBox(height: TabangSpace.xl),
                               SizedBox(
                                 height: 46,
@@ -254,6 +259,66 @@ class _LoginScreenState extends State<LoginScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildDemoAccountShortcuts(BuildContext context) {
+    return ExpansionTile(
+      key: const ValueKey('loginDemoAccountShortcuts'),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: EdgeInsets.zero,
+      leading: Icon(
+        Icons.science_outlined,
+        size: 19,
+        color: context.textMuted,
+      ),
+      title: const Text(
+        'DEMO ACCOUNTS',
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+      ),
+      subtitle: const Text(
+        'Prefill a test login; Supabase authentication still applies.',
+        style: TextStyle(fontSize: 11.5),
+      ),
+      children: [
+        for (final account in _demoAccounts)
+          ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.only(left: 8, right: 4),
+            title: Text(
+              account.name,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              '${account.role} · ${account.email}',
+              style: const TextStyle(fontSize: 11),
+            ),
+            trailing: const Icon(Icons.north_west, size: 16),
+            onTap: () => _fillDemoAccount(account),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+          child: Text(
+            'These shortcuts only fill the form. The matching accounts must '
+            'exist in Supabase Auth.',
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.4,
+              color: context.textMuted,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _fillDemoAccount(_DemoAccount account) {
+    _emailController.text = account.email;
+    _passwordController.text = account.password;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _error = null;
+      _obscure = true;
+    });
   }
 
   Widget _buildHeader(BuildContext context) {
@@ -352,6 +417,65 @@ class _LoginScreenState extends State<LoginScreen> {
       });
     }
   }
+}
+
+const List<_DemoAccount> _demoAccounts = [
+  _DemoAccount(
+    name: 'Juan Dela Cruz',
+    role: 'Donor',
+    email: 'juan.delacruz@tabang.app',
+    password: 'donor1234',
+  ),
+  _DemoAccount(
+    name: 'Tere Santos',
+    role: 'Donor',
+    email: 'tere.santos@tabang.app',
+    password: 'donor1234',
+  ),
+  _DemoAccount(
+    name: 'Rafael Mendoza',
+    role: 'Inactive donor',
+    email: 'rafael.mendoza@tabang.app',
+    password: 'donor1234',
+  ),
+  _DemoAccount(
+    name: 'Maria Santos',
+    role: 'Recipient',
+    email: 'maria.santos@tabang.app',
+    password: 'recipient1234',
+  ),
+  _DemoAccount(
+    name: 'Community account',
+    role: 'Community',
+    email: 'community@tabang.app',
+    password: 'community1234',
+  ),
+  _DemoAccount(
+    name: 'Marco Villanueva',
+    role: 'Staff',
+    email: 'marco.villanueva@tabang.app',
+    password: 'staff1234',
+  ),
+  _DemoAccount(
+    name: 'Administrator',
+    role: 'Admin',
+    email: 'admin@tabang.app',
+    password: 'admin1234',
+  ),
+];
+
+class _DemoAccount {
+  const _DemoAccount({
+    required this.name,
+    required this.role,
+    required this.email,
+    required this.password,
+  });
+
+  final String name;
+  final String role;
+  final String email;
+  final String password;
 }
 
 /// Suppresses the persistent Material scrollbar
