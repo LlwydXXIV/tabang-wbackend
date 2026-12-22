@@ -595,30 +595,22 @@ class _ProfilePageState extends State<ProfilePage> {
                           final messenger = ScaffoldMessenger.of(context);
                           final updated = user.copyWith(photoAsset: asset);
                           if (AppRepository.isLive) {
-                            try {
-                              final queued = await OfflineSyncService.instance
-                                  .saveProfilePatch({'photo_path': asset});
-                              if (!mounted) return;
-                              setState(() => _profileOverride = updated);
-                              Navigator.pop(dialogContext);
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    queued
-                                        ? 'Avatar saved securely; it will sync when online.'
-                                        : 'Profile photo updated.',
-                                  ),
+                            showDialog<void>(
+                              context: context,
+                              builder: (alertContext) => AlertDialog(
+                                icon: const Icon(Icons.info_outline),
+                                title: const Text('Avatar upload unavailable'),
+                                content: const Text(
+                                  'This picker uses bundled illustrations. Live accounts require an uploaded image in their private storage folder, so this choice cannot be saved or queued yet.',
                                 ),
-                              );
-                            } catch (error) {
-                              messenger.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Avatar was not saved. Check your internet connection. $error',
+                                actions: [
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(alertContext),
+                                    child: const Text('Got it'),
                                   ),
-                                ),
-                              );
-                            }
+                                ],
+                              ),
+                            );
                             return;
                           }
                           _repo.updateUser(updated);
@@ -891,7 +883,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         icon: const Icon(Icons.wifi_off_outlined),
                         title: const Text('Online update required'),
                         content: Text(
-                          '${unsupported.join(', ')} cannot be queued through the self-service profile update. Keep those fields unchanged, check your internet connection, and save the supported name/contact fields separately.',
+                          '${unsupported.join(', ')} are not accepted by the self-service profile RPC. Nothing has been submitted. Use their designated online update workflow; supported name/contact fields can be saved separately.',
                         ),
                         actions: [
                           FilledButton(
@@ -908,7 +900,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     final queued = await OfflineSyncService.instance
                         .saveProfilePatch({
                           'first_name': newFirst,
-                          'middle_name': newMiddle.isEmpty ? null : newMiddle,
+                          'middle_name': newMiddle.isEmpty ? '' : newMiddle,
                           'last_name': newLast,
                           'phone': newPhone,
                         });

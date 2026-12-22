@@ -368,6 +368,11 @@ class _FindDonorPageState extends State<FindDonorPage> {
       }
 
       if (!mounted) return;
+      if (OfflineSyncService.instance.hasCheckedConnection &&
+          !OfflineSyncService.instance.isOnline) {
+        _onBackendStatusChanged();
+        return;
+      }
 
       setState(() {
         _liveDonors = donors;

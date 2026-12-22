@@ -10,6 +10,7 @@
 /// missing RPC name so an unmigrated screen fails loudly.
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart'
@@ -22,6 +23,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
         SupabaseClient;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'dart:math';
 
@@ -169,6 +171,10 @@ class SupabaseRepository {
   final GoTrueClient auth;
   final RpcExecutor rpc;
   final SupabaseClient? client;
+  final FlutterSecureStorage _profileStorage = FlutterSecureStorage();
+
+  String _profileSnapshotKey(String userId) =>
+      'tabang_own_profile_snapshot_$userId';
   final PostgrestReader? reader;
   final RequestDocumentStorage? requestDocumentStorage;
   final PublicTableChangeHub? publicChangeHub;
@@ -290,8 +296,27 @@ class SupabaseRepository {
   Future<void> signOut() => auth.signOut();
 
   Future<AppUser?> currentUser() async {
-    if (auth.currentUser == null) return null;
-    return fetchProfile();
+    final uid = auth.currentUser?.id;
+    if (uid == null) return null;
+
+    try {
+      return await fetchProfile();
+    } catch (error, stackTrace) {
+      // Restore only this account's encrypted, minimal identity snapshot when
+      // the locally persisted Supabase session exists but the backend is down.
+      try {
+        final raw = await _profileStorage.read(
+          key: _profileSnapshotKey(uid),
+        );
+        if (raw != null && raw.isNotEmpty) {
+          final row = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+          if (row['id'] == uid) return RowMappers.appUserFromRow(row);
+        }
+      } catch (_) {
+        // Preserve the original network/profile error below.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 
   Stream<AppAuthEvent> get onAuthStateChange {
@@ -322,8 +347,45 @@ class SupabaseRepository {
     }
     final uid = auth.currentUser?.id;
     if (uid == null) return null;
-    final row = await c.from('profiles').select().eq('id', uid).maybeSingle();
+    final row = await c
+        .from('profiles')
+        .select()
+        .eq('id', uid)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 8));
     if (row == null) return null;
+
+    // Cache only basic identity/preferences for the signed-in user. Donor
+    // eligibility, blood data, donation history and other-user rows stay online.
+    final snapshot = <String, dynamic>{
+      for (final key in const [
+        'id',
+        'first_name',
+        'middle_name',
+        'last_name',
+        'alias',
+        'email',
+        'phone',
+        'barangay',
+        'role',
+        'status',
+        'created_at',
+        'share_barangay',
+        'notify_requests',
+        'notify_chat',
+        'notify_news',
+        'onboarding_completed',
+      ])
+        if (row.containsKey(key)) key: row[key],
+    };
+    try {
+      await _profileStorage.write(
+        key: _profileSnapshotKey(uid),
+        value: jsonEncode(snapshot),
+      );
+    } catch (_) {
+      // Profile reads still work if secure local storage is unavailable.
+    }
     return RowMappers.appUserFromRow(row);
   }
 
@@ -366,7 +428,6 @@ class SupabaseRepository {
       'notify_requests',
       'notify_chat',
       'notify_news',
-      'photo_path',
     };
     if (patch.isEmpty || patch.keys.any((key) => !allowed.contains(key))) {
       throw ArgumentError('The profile patch contains unsupported fields.');

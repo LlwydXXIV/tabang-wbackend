@@ -32,7 +32,9 @@ class OfflineStatusBanner extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    pending == 0
+                    offline.lastSyncError != null
+                        ? 'Sync needs attention: ${offline.lastSyncError}'
+                        : pending == 0
                         ? 'Offline — live data is hidden. The barangay map remains available.'
                         : 'Offline — live data is hidden. $pending change(s) saved securely for sync.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -46,7 +48,7 @@ class OfflineStatusBanner extends StatelessWidget {
                   tooltip: 'Check connection',
                   onPressed: offline.isChecking
                       ? null
-                      : () => unawaited(offline.checkNow()),
+                      : () => unawaited(offline.checkNow(retryPending: true)),
                   icon: const Icon(Icons.refresh),
                   color: colors.onSecondaryContainer,
                 ),

@@ -66,6 +66,7 @@ class OfflineSyncService extends ChangeNotifier {
   bool _storageReady = false;
   String? _storageError;
   String? _lastSyncError;
+  String? _pausedMessageId;
 
   bool get isOnline => _isOnline;
   bool get hasCheckedConnection => _hasCheckedConnection;
@@ -174,8 +175,9 @@ class OfflineSyncService extends ChangeNotifier {
     );
   }
 
-  Future<bool> checkNow() async {
+  Future<bool> checkNow({bool retryPending = false}) async {
     if (_isChecking) return _isOnline;
+    if (retryPending) _pausedMessageId = null;
     final repository = _repository;
     final userId = _userId;
     if (repository == null || userId == null) return false;
@@ -238,36 +240,47 @@ class OfflineSyncService extends ChangeNotifier {
       );
     }
 
-    final id = _newUuid();
-    if (_isOnline) {
-      try {
-        await repository.sendChatMessage(
-          threadId: threadId,
-          text: cleanText,
-          asChapter: asChapter,
-          clientMessageId: id,
-        );
-        return false;
-      } catch (error) {
-        if (await _probe()) rethrow;
-        _isOnline = false;
-        _hasCheckedConnection = true;
-        notifyListeners();
-      }
-    }
-
-    _messages.add(
-      PendingChatMessage(
-        id: id,
-        threadId: threadId,
-        text: cleanText,
-        createdAt: DateTime.now(),
-        asChapter: asChapter,
-      ),
+    final pending = PendingChatMessage(
+      id: _newUuid(),
+      threadId: threadId,
+      text: cleanText,
+      createdAt: DateTime.now(),
+      asChapter: asChapter,
     );
+
+    // Persist the idempotency UUID before any network attempt. A timeout after
+    // server commit can now be replayed with the same key.
+    _messages.add(pending);
     await _persistOutbox();
     notifyListeners();
-    return true;
+    if (!_isOnline) return true;
+
+    try {
+      await repository.sendChatMessage(
+        threadId: threadId,
+        text: cleanText,
+        asChapter: asChapter,
+        clientMessageId: pending.id,
+      );
+      _messages.removeWhere((message) => message.id == pending.id);
+      await _persistOutbox();
+      notifyListeners();
+      return false;
+    } catch (error) {
+      if (_isPermanentChatError(error)) {
+        _messages.removeWhere((message) => message.id == pending.id);
+        await _persistOutbox();
+        rethrow;
+      }
+      if (!await _probe()) {
+        _isOnline = false;
+        _hasCheckedConnection = true;
+      }
+      _lastSyncError =
+          'Message saved securely; delivery will be retried: $error';
+      notifyListeners();
+      return true;
+    }
   }
 
   /// Returns true when the profile patch was queued rather than sent immediately.
@@ -282,7 +295,6 @@ class OfflineSyncService extends ChangeNotifier {
       'notify_requests',
       'notify_chat',
       'notify_news',
-      'photo_path',
     };
     if (patch.isEmpty || patch.keys.any((key) => !allowed.contains(key))) {
       throw ArgumentError('Only supported self-profile fields can be queued.');
@@ -298,22 +310,30 @@ class OfflineSyncService extends ChangeNotifier {
       );
     }
 
-    if (_isOnline) {
-      try {
-        await repository.updateOwnProfilePatch(patch);
-        return false;
-      } catch (error) {
-        if (await _probe()) rethrow;
-        _isOnline = false;
-        _hasCheckedConnection = true;
-        notifyListeners();
-      }
-    }
-
+    // Persist first so an interrupted request can be safely replayed.
     _profilePatch.addAll(patch);
     await _persistOutbox();
     notifyListeners();
-    return true;
+    if (!_isOnline) return true;
+
+    try {
+      final pendingPatch = Map<String, dynamic>.from(_profilePatch);
+      await repository.updateOwnProfilePatch(pendingPatch);
+      _profilePatch.clear();
+      await _persistOutbox();
+      _lastSyncError = null;
+      notifyListeners();
+      return false;
+    } catch (error) {
+      if (!await _probe()) {
+        _isOnline = false;
+        _hasCheckedConnection = true;
+      }
+      _lastSyncError =
+          'Profile changes saved securely; sync will retry: $error';
+      notifyListeners();
+      return true;
+    }
   }
 
   Future<void> _flushPending() async {
@@ -349,7 +369,9 @@ class OfflineSyncService extends ChangeNotifier {
         }
       }
 
-      while (_messages.isNotEmpty && _isOnline) {
+      while (_messages.isNotEmpty &&
+          _isOnline &&
+          _messages.first.id != _pausedMessageId) {
         final message = _messages.first;
         try {
           await repository.sendChatMessage(
@@ -367,7 +389,9 @@ class OfflineSyncService extends ChangeNotifier {
             _isOnline = false;
             notifyListeners();
           } else {
-            _lastSyncError = 'A queued message could not be sent: $error';
+            _pausedMessageId = message.id;
+            _lastSyncError =
+                'A saved message needs attention before it can be sent: $error';
             notifyListeners();
           }
           return;
@@ -376,6 +400,19 @@ class OfflineSyncService extends ChangeNotifier {
     } finally {
       _isFlushing = false;
     }
+  }
+
+  bool _isPermanentChatError(Object error) {
+    final message = error.toString().toLowerCase();
+    return const [
+      'messaging_blocked',
+      'thread_muted',
+      'not_thread_member',
+      'thread_not_found',
+      'chapter_identity_not_permitted',
+      'chapter_account_not_configured',
+      'invalid_message',
+    ].any(message.contains);
   }
 
   String _newUuid() {
