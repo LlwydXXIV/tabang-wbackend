@@ -308,6 +308,7 @@ class DigosVectorMap extends StatefulWidget {
     required this.onDriveTap,
     required this.onFacilityTap,
     this.requestCounts,
+        this.facilities = digosFacilityPins,
     this.venuePin,
     this.onMapTap,
     this.onInteractionStart,
@@ -327,6 +328,7 @@ class DigosVectorMap extends StatefulWidget {
 
   /// Active drives with their venue coordinates.
   final List<DigosDriveMarker> drives;
+    final List<DigosFacilityPin> facilities;
 
   final String? selectedBarangay;
 
@@ -489,8 +491,11 @@ class DigosVectorMap extends StatefulWidget {
   /// Pure and deterministic: the same input always returns the same point, so
   /// a pin does not move while the camera zooms. Facility pins are rebased
   /// first, matching how the marker layer draws them.
-  static LatLng driveMarkerPoint(LatLng point) {
-    for (final pin in digosFacilityPins) {
+  static LatLng driveMarkerPoint(
+    LatLng point, {
+    List<DigosFacilityPin> facilities = digosFacilityPins,
+  }) {
+    for (final pin in facilities) {
       final facility = toMapFrame(pin.point);
       final cosLat = math.cos(point.latitude * math.pi / 180);
       final dLat = point.latitude - facility.latitude;
@@ -901,7 +906,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // rebased into the nudged map frame first.
                       MarkerLayer(
                         markers: [
-                          for (final pin in digosFacilityPins)
+                          for (final pin in widget.facilities)
                             Marker(
                               point: DigosVectorMap.toMapFrame(pin.point),
                               width: 30 * pinScale,
@@ -1026,7 +1031,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                   drive.point.latitude + 0.0018 * index,
                   drive.point.longitude + 0.0018 * index,
                 );
-          point = DigosVectorMap.driveMarkerPoint(point);
+                point = DigosVectorMap.driveMarkerPoint(
+                  point,
+                  facilities: widget.facilities,
+                );
           return Marker(
             point: point,
             width: driveWidth,

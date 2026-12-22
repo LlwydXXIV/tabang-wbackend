@@ -29,6 +29,7 @@ class DigosMapPane extends StatefulWidget {
     required this.legend,
     required this.compact,
     this.requestCounts,
+        this.facilities = digosFacilityPins,
     this.title = 'Digos City Barangay Map',
     this.chips = const [],
     this.selectedSummary,
@@ -50,6 +51,7 @@ class DigosMapPane extends StatefulWidget {
   final Map<String, int>? requestCounts;
 
   final List<DigosDriveMarker> drives;
+    final List<DigosFacilityPin> facilities;
   final String? selectedBarangay;
 
   /// Title card text over the map.
@@ -169,6 +171,7 @@ class _DigosMapPaneState extends State<DigosMapPane> {
                   donorCounts: widget.donorCounts,
                   requestCounts: widget.requestCounts,
                   drives: widget.drives,
+                                    facilities: widget.facilities,
                   selectedBarangay: widget.selectedBarangay,
                   mapDark: widget.mapDark,
                   onSelectBarangay: widget.onSelectBarangay,

@@ -28,6 +28,46 @@ import '../../widgets/request_list_card.dart';
 /// page).
 enum _DonorMapMode { mapOnly, half, hidden }
 
+List<DigosFacilityPin> _facilityPinsFromRows(
+  List<Map<String, dynamic>> rows,
+) {
+  final pins = <DigosFacilityPin>[];
+
+  for (final row in rows) {
+    final latitude = (row['lat'] as num?)?.toDouble();
+    final longitude = (row['lng'] as num?)?.toDouble();
+    final name = (row['name'] as String?)?.trim() ?? '';
+
+    // A map pin needs both coordinates and a usable name.
+    if (latitude == null || longitude == null || name.isEmpty) {
+      continue;
+    }
+
+    final kind = row['kind'] == 'chapter' ? 'chapter' : 'hospital';
+    final address = (row['address'] as String?)?.trim() ?? '';
+    final barangay = (row['barangay'] as String?)?.trim() ?? '';
+
+    final noteParts = <String>[
+      kind == 'chapter'
+          ? 'Blood bank and donation site'
+          : 'Participating hospital',
+      if (address.isNotEmpty) address,
+      if (barangay.isNotEmpty) barangay,
+    ];
+
+    pins.add(
+      DigosFacilityPin(
+        name: name,
+        kind: kind,
+        point: LatLng(latitude, longitude),
+        note: noteParts.join(' · '),
+      ),
+    );
+  }
+
+  return List.unmodifiable(pins);
+}
+
 /// Find Donor: Digos City vector map plus the donor directory.
 ///
 /// The map itself is the standalone `digos_barangay_map` implementation
@@ -80,6 +120,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   List<AppUser>? _liveDonors;
   List<BloodRequest>? _liveRequests;
   List<BloodDrive>? _liveDrives;
+  List<DigosFacilityPin>? _liveFacilities;
   Map<String, int> _liveDriveInterestCounts = {};
 
   bool _liveLoading = false;
@@ -278,6 +319,16 @@ class _FindDonorPageState extends State<FindDonorPage> {
       final drives = values[2] as List<BloodDrive>;
       final driveInterestCounts = <String, int>{};
 
+      // Facilities are supplementary: a facilities read failure must not
+      // prevent the donor, request, and drive data from loading.
+      List<DigosFacilityPin>? facilities;
+      try {
+        facilities = _facilityPinsFromRows(await supabase.facilities());
+      } catch (error, stackTrace) {
+        debugPrint('Could not load live facilities: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
+
       // Attendance is supplementary to the Community directory. Keep donors,
       // requests and drives visible even before the attendance migration has
       // been applied to the active database.
@@ -300,6 +351,9 @@ class _FindDonorPageState extends State<FindDonorPage> {
         _liveDonors = donors;
         _liveRequests = requests;
         _liveDrives = drives;
+        if (facilities != null) {
+          _liveFacilities = facilities;
+        }
         _liveDriveInterestCounts = driveInterestCounts;
         _liveLoading = false;
         _liveLoadError = null;
@@ -409,6 +463,11 @@ class _FindDonorPageState extends State<FindDonorPage> {
   List<BloodDrive> get _communityDrives => AppRepository.isLive
       ? (_liveDrives ?? const <BloodDrive>[])
       : _repo.drives;
+
+      List<DigosFacilityPin> get _communityFacilities =>
+          AppRepository.isLive
+          ? (_liveFacilities ?? digosFacilityPins)
+          : digosFacilityPins;
 
   List<BloodDrive> _drivesIn(String barangay) => _communityDrives
       .where((d) => d.barangay == barangay && d.status != 'Completed')
@@ -966,6 +1025,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
       // the legend switch decides which ramp is live.
       requestCounts: _showDonorDensity ? null : _requestCounts,
       drives: _driveMarkers,
+            facilities: _communityFacilities,
       selectedBarangay: selected,
       selectedSummary: summary,
       mapDark: _mapDark,
@@ -1176,7 +1236,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
     };
     final count = switch (_paneTab) {
       0 => donors.length,
-      1 => digosFacilityPins.length,
+      1 => _communityFacilities.length,
       2 => drives.length,
       _ => requests.length,
     };
@@ -1442,12 +1502,22 @@ class _FindDonorPageState extends State<FindDonorPage> {
 
   /// Hospitals and the PRC chapter, with a jump to each pin.
   Widget _buildFacilitiesTab(BuildContext context) {
+    final facilities = _communityFacilities;
+
+    if (facilities.isEmpty) {
+      return const EmptyState(
+        art: TabangArt.inventory,
+        title: 'No facilities listed',
+        message: 'There are no active facilities available right now.',
+      );
+    }
+
     return ListView.separated(
       padding: const EdgeInsets.all(TabangSpace.md),
-      itemCount: digosFacilityPins.length,
+      itemCount: facilities.length,
       separatorBuilder: (_, __) => const SizedBox(height: TabangSpace.sm),
       itemBuilder: (context, i) {
-        final pin = digosFacilityPins[i];
+        final pin = facilities[i];
         final isChapter = pin.kind == 'chapter';
         return SurfaceCard(
           padding: const EdgeInsets.all(TabangSpace.md),

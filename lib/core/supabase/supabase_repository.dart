@@ -546,6 +546,16 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  /// Active facilities displayed in the Community map and directory.
+  Future<List<Map<String, dynamic>>> facilities() async {
+    return _resolvedReader.select(
+      'facilities',
+      eq: {'is_active': true},
+      orderBy: 'name',
+      ascending: true,
+    );
+  }
+
   /// Full donor eligibility and history, protected by the database's staff
   /// SELECT policy on `donor_directory`.
   Future<List<AppUser>> staffDonorDirectory() async {
