@@ -1,5 +1,6 @@
 -- Local-only regression test. Run against a disposable/local Supabase database
--- after applying migrations 00100, 00200, 00300, and 20261127000100. The transaction rolls back
+-- after applying migrations 00100, 00200, 00300, 20261127000100 and
+-- 20261222160000. The transaction rolls back
 -- all fixtures and trigger effects. Do not run against production.
 
 BEGIN;
