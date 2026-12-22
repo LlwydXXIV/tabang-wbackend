@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -39,6 +40,11 @@ class _DiscoverPageState extends State<DiscoverPage> {
   final TabangRepository _repo = TabangRepository.instance;
   final TextEditingController _searchController = TextEditingController();
 
+  List<ContentItem> _liveContent = const [];
+  List<BloodDrive> _liveDrives = const [];
+  bool _liveLoading = false;
+  String? _liveError;
+
   /// Anchor for the "Find a drive" quick action.
   final GlobalKey _drivesSectionKey = GlobalKey();
 
@@ -48,12 +54,16 @@ class _DiscoverPageState extends State<DiscoverPage> {
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    if (AppRepository.isLive) {
+      _loadLiveFeed();
+    } else {
+      _repo.addListener(_refresh);
+    }
   }
 
   @override
   void dispose() {
-    _repo.removeListener(_refresh);
+    if (!AppRepository.isLive) _repo.removeListener(_refresh);
     _searchController.dispose();
     super.dispose();
   }
@@ -62,10 +72,50 @@ class _DiscoverPageState extends State<DiscoverPage> {
     if (mounted) setState(() {});
   }
 
-  AppUser get _user => _repo.userById(widget.user.id) ?? widget.user;
+  AppUser get _user => AppRepository.isLive
+      ? widget.user
+      : _repo.userById(widget.user.id) ?? widget.user;
+
+  List<ContentItem> get _allContent =>
+      AppRepository.isLive ? _liveContent : _repo.content;
+
+  List<BloodDrive> get _allDrives =>
+      AppRepository.isLive ? _liveDrives : _repo.drives;
+
+  Future<void> _loadLiveFeed() async {
+    final repository = AppRepository.supabase;
+    if (repository == null) {
+      if (mounted) setState(() => _liveError = 'Supabase is unavailable.');
+      return;
+    }
+
+    setState(() {
+      _liveLoading = true;
+      _liveError = null;
+    });
+
+    try {
+      final results = await Future.wait<Object>([
+        repository.content(),
+        repository.drives(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _liveContent = results[0] as List<ContentItem>;
+        _liveDrives = results[1] as List<BloodDrive>;
+        _liveLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _liveLoading = false;
+        _liveError = error.toString();
+      });
+    }
+  }
 
   List<ContentItem> get _filtered {
-    final all = _repo.content;
+    final all = _allContent;
     if (_query.trim().isNotEmpty) {
       final q = _query.toLowerCase();
       return all
@@ -81,7 +131,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
     return all.where((c) => c.category == _category).toList();
   }
 
-  List<BloodDrive> get _upcomingDrives => _repo.drives
+  List<BloodDrive> get _upcomingDrives => _allDrives
       .where((d) => d.status != 'Completed')
       .toList(growable: false);
 
@@ -91,19 +141,22 @@ class _DiscoverPageState extends State<DiscoverPage> {
     final items = _filtered;
     // The hero is evergreen encouragement, never the shortage alert. Stock
     // alerts belong beside the inventory in Blood Bank.
-    final hero = _repo.content.firstWhere(
-      (c) => c.id == 'CNT-001',
-      orElse: () => _repo.content.first,
-    );
-    final announcements = _repo.content
+    final allContent = _allContent;
+    final hero = allContent.isEmpty
+        ? null
+        : allContent.firstWhere(
+            (c) => c.category == ContentCategory.explore,
+            orElse: () => allContent.first,
+          );
+    final announcements = allContent
         .where(
           (c) =>
-              c.id != hero.id &&
+              c.id != hero?.id &&
               (c.category == ContentCategory.explore ||
                   c.category == ContentCategory.stories),
         )
         .toList(growable: false);
-    final learning = _repo.content
+    final learning = allContent
         .where(
           (c) =>
               c.category == ContentCategory.tips ||
@@ -146,7 +199,43 @@ class _DiscoverPageState extends State<DiscoverPage> {
           ),
           const SizedBox(height: TabangSpace.lg),
 
-          _buildHero(context, hero),
+          if (_liveLoading)
+            const LinearProgressIndicator(minHeight: 2)
+          else if (_liveError != null)
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Could not load published updates',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: context.textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _liveError!,
+                    style: TextStyle(color: context.textMuted, fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _loadLiveFeed,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
+            )
+          else if (hero != null)
+            _buildHero(context, hero)
+          else
+            const EmptyState(
+              art: TabangArt.search,
+              title: 'No published updates yet',
+              message:
+                  'The chapter has not published a featured update. New content will appear here when it is approved.',
+            ),
           const SizedBox(height: TabangSpace.lg),
           _buildQuickActions(context, user),
           const SizedBox(height: TabangSpace.xl),
@@ -232,12 +321,19 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 () => setState(() => _category = ContentCategory.stories),
               ),
             ),
-            _buildRail(
-              context,
-              announcements
-                  .map((item) => _buildCard(context, item))
-                  .toList(growable: false),
-            ),
+            if (announcements.isEmpty)
+              const EmptyState(
+                art: TabangArt.search,
+                title: 'No announcements yet',
+                message: 'Published announcements and stories will appear here.',
+              )
+            else
+              _buildRail(
+                context,
+                announcements
+                    .map((item) => _buildCard(context, item))
+                    .toList(growable: false),
+              ),
             const SizedBox(height: TabangSpace.xxl),
 
             _buildSectionHeader(
@@ -250,10 +346,17 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 () => setState(() => _category = ContentCategory.tips),
               ),
             ),
-            _buildRail(
-              context,
-              learning.map((item) => _buildCard(context, item)).toList(),
-            ),
+            if (learning.isEmpty)
+              const EmptyState(
+                art: TabangArt.search,
+                title: 'No learning materials yet',
+                message: 'The chapter has not published guidance in this category.',
+              )
+            else
+              _buildRail(
+                context,
+                learning.map((item) => _buildCard(context, item)).toList(),
+              ),
             const SizedBox(height: TabangSpace.xxl),
             _buildVisitPlanner(context),
           ] else if (_category == ContentCategory.drives) ...[
