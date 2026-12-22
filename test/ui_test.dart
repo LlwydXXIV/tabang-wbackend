@@ -2,10 +2,14 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient;
+import 'package:tabang/core/app_repo.dart';
 import 'package:tabang/core/eligibility.dart';
 import 'package:tabang/core/image_credits.dart';
 import 'package:tabang/core/models.dart';
 import 'package:tabang/core/repository.dart';
+import 'package:tabang/core/supabase/supabase_repository.dart';
 import 'package:tabang/screens/admin/admin_overview.dart';
 import 'package:tabang/screens/admin/chat_moderation_page.dart';
 import 'package:tabang/screens/admin/drive_management_page.dart';
@@ -49,6 +53,39 @@ bool _isDecodableImage(ByteData data) {
       b[10] == 0x42 &&
       b[11] == 0x50;
   return jpeg || png || webp;
+}
+
+class _MessagesDirectoryAuth extends Fake implements GoTrueClient {}
+
+class _MessagesDirectoryRpc implements RpcExecutor {
+  @override
+  Future<dynamic> call(String fn, {Map<String, dynamic>? params}) async {
+    throw StateError('Unexpected RPC in recipient-directory test: $fn');
+  }
+}
+
+class _MessagesDirectoryReader implements PostgrestReader {
+  final Map<String, List<Map<String, dynamic>>> tables = {};
+  final List<String> selectedTables = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> select(
+    String table, {
+    Map<String, dynamic>? eq,
+    String? orderBy,
+    bool ascending = false,
+    int? limit,
+  }) async {
+    selectedTables.add(table);
+    var rows = tables[table] ?? const <Map<String, dynamic>>[];
+    if (eq != null) {
+      rows = rows.where((row) {
+        return eq.entries.every((entry) => row[entry.key] == entry.value);
+      }).toList();
+    }
+    if (limit != null) rows = rows.take(limit).toList();
+    return rows;
+  }
 }
 
 void main() {
@@ -823,6 +860,56 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(hasHighlightedCard(), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Messages starts conversations from the Supabase directory only', (
+    tester,
+  ) async {
+    final reader = _MessagesDirectoryReader()
+      ..tables['chat_thread_members'] = const []
+      ..tables['chat_directory_public'] = [
+        {
+          'user_id': '11111111-1111-4111-8111-111111111111',
+          'alias': 'Donor #910',
+          'role': 'donor',
+          'barangay': null,
+          'photo_path': null,
+        },
+      ];
+    await AppRepository.initializeSupabaseForTesting(
+      SupabaseRepository(
+        auth: _MessagesDirectoryAuth(),
+        rpc: _MessagesDirectoryRpc(),
+        reader: reader,
+      ),
+    );
+    addTearDown(() => AppRepository.disposeSupabase());
+
+    final donor = repo.userById('USR-001')!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TabangTheme.light,
+        home: Scaffold(
+          body: ChatPage(user: donor, allowNewConversation: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No conversations yet'), findsOneWidget);
+    expect(find.text('Start a conversation'), findsOneWidget);
+
+    await tester.tap(find.text('Start a conversation'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Donor #910'), findsOneWidget);
+    expect(find.text('Juan Dela Cruz'), findsNothing);
+    expect(reader.selectedTables, contains('chat_directory_public'));
+    expect(reader.selectedTables, isNot(contains('profiles')));
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
