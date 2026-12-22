@@ -874,7 +874,6 @@ void main() {
           'alias': 'Donor #910',
           'role': 'donor',
           'barangay': null,
-          'photo_path': null,
         },
       ];
     await AppRepository.initializeSupabaseForTesting(
