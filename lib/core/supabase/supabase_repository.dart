@@ -589,12 +589,18 @@ class SupabaseRepository {
     return getMyRequests();
   }
 
+  /// Real registered Supabase profiles available for direct conversations.
+  /// Soft-deleted profiles are never offered as recipients; local demo users
+  /// are not part of this query.
   Future<List<AppUser>> getAllUsers() async {
     final rows = await _resolvedReader.select(
       'profiles',
       orderBy: 'first_name',
     );
-    return rows.map(RowMappers.appUserFromRow).toList(growable: false);
+    return rows
+        .where((row) => row['deleted_at'] == null)
+        .map(RowMappers.appUserFromRow)
+        .toList(growable: false);
   }
 
   Future<List<BloodRequest>> getPublicRequests() async {
