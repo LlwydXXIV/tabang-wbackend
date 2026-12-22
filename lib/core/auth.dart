@@ -42,26 +42,15 @@ class AuthResult {
   final String? error;
 }
 
-/// Credential-based authentication for the TABANG prototype.
+/// Legacy in-memory authentication helper retained for isolated unit tests.
 ///
-/// The paper (p.28) specifies "user authentication and registration via email
-/// credentials and Google OAuth 2.0". This service implements the email
-/// credential half against the local simulated store: passwords are salted and
-/// SHA-256 hashed, never held in plain text, and every sign-in is checked
-/// before a session is created.
+/// The running application authenticates through Supabase Auth in
+/// [SupabaseRepository]. This helper is not used to provision or authenticate
+/// production accounts; its in-memory credentials are never shown on the login
+/// screen and are not loaded during app startup.
 ///
-/// Two properties matter for the study:
-///
-/// 1. **No self-service admin.** [register] rejects [UserRole.admin] and
-///    [UserRole.staff]. Administrative roles exist only on seeded accounts.
-///    The previous build let anyone pick "System Admin" from a dropdown.
-/// 2. **Sessions are explicit.** [signOut] clears the current user, and the
-///    router reacts to that. There is no path from the login screen to the
-///    admin dashboard without valid credentials.
-///
-/// Google OAuth is not wired in this build because it requires a provisioned
-/// OAuth client. [googleOAuthConfigured] reports that honestly so the UI can
-/// say so rather than pretending.
+/// The local implementation preserves the registration and role-validation
+/// rules for tests that exercise the domain flow without a Supabase session.
 class AuthService {
   AuthService._();
 
