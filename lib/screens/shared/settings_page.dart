@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
-
+import '../../core/offline_sync_service.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
 import '../../widgets/common.dart';
+import '../../widgets/offline_status_banner.dart';
 
 /// Settings.
 ///
@@ -23,6 +24,7 @@ class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.user,
+    this.onUserUpdated,
     required this.themeMode,
     required this.onThemeModeChanged,
     this.compactNav = false,
@@ -32,6 +34,7 @@ class SettingsPage extends StatefulWidget {
   });
 
   final AppUser user;
+  final ValueChanged<AppUser>? onUserUpdated;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
@@ -58,6 +61,9 @@ class _SettingsPageState extends State<SettingsPage> {
   /// [didUpdateWidget] keeps the page in sync when the shell does rebuild it.
   late ThemeMode _themeMode = widget.themeMode;
   late bool _compactNav = widget.compactNav;
+  late bool _railPinned = widget.railPinned;
+  AppUser? _userOverride;
+  bool _savingProfile = false;
 
   @override
   void initState() {
@@ -68,9 +74,15 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void didUpdateWidget(SettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.user, widget.user)) {
+      _userOverride = widget.user;
+    }
     if (oldWidget.themeMode != widget.themeMode) _themeMode = widget.themeMode;
     if (oldWidget.compactNav != widget.compactNav) {
       _compactNav = widget.compactNav;
+    }
+    if (oldWidget.railPinned != widget.railPinned) {
+      _railPinned = widget.railPinned;
     }
   }
 
@@ -84,7 +96,87 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted) setState(() {});
   }
 
-  AppUser get _user => _repo.userById(widget.user.id) ?? widget.user;
+  AppUser get _user =>
+      _userOverride ?? _repo.userById(widget.user.id) ?? widget.user;
+
+  void _showSettingsMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(TabangSnackBar(content: Text(message)));
+  }
+
+  Future<void> _saveProfilePatch({
+    required Map<String, dynamic> patch,
+    required AppUser optimisticUser,
+  }) async {
+    if (_savingProfile) return;
+    final previousUser = _user;
+    setState(() {
+      _savingProfile = true;
+      _userOverride = optimisticUser;
+    });
+
+    try {
+      var updatedUser = optimisticUser;
+      if (AppRepository.isLive) {
+        final queued = await OfflineSyncService.instance.saveProfilePatch(patch);
+        if (!queued) {
+          updatedUser =
+              await AppRepository.supabase?.currentUser() ?? optimisticUser;
+        }
+        if (!mounted) return;
+        setState(() => _userOverride = updatedUser);
+        widget.onUserUpdated?.call(updatedUser);
+        _showSettingsMessage(
+          queued
+              ? 'Saved securely. This preference will sync when the connection returns.'
+              : 'Preference saved to your TABANG account.',
+        );
+      } else {
+        _repo.updateUser(optimisticUser);
+        widget.onUserUpdated?.call(optimisticUser);
+        _showSettingsMessage('Preference updated.');
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _userOverride = previousUser);
+      _showSettingsMessage('Could not save this preference: $error');
+    } finally {
+      if (mounted) setState(() => _savingProfile = false);
+    }
+  }
+
+  Future<void> _setDonorAvailability(bool value) async {
+    final user = _user;
+    try {
+      AppUser updatedUser;
+      if (AppRepository.isLive) {
+        if (!await showInternetRequiredDialog(
+          context,
+          action: 'update your donor-directory availability',
+        )) {
+          return;
+        }
+        updatedUser =
+            await AppRepository.supabase!.setDonorAvailabilityLive(value);
+      } else {
+        _repo.setDonorAvailability(user.id, value);
+        updatedUser =
+            _repo.userById(user.id) ?? user.copyWith(isAvailable: value);
+      }
+      if (!mounted) return;
+      setState(() => _userOverride = updatedUser);
+      widget.onUserUpdated?.call(updatedUser);
+      _showSettingsMessage(
+        value
+            ? 'You are visible as available in the donor directory.'
+            : 'You are hidden from the donor directory.',
+      );
+    } catch (error) {
+      _showSettingsMessage('Could not update donor availability: $error');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -139,7 +231,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 ThemeMode.dark,
                 Icons.dark_mode_outlined,
                 'Dark',
-                'Always use the dark theme',
+                'Use TABANG’s dark slate theme',
+              ),
+              _themeOption(
+                context,
+                ThemeMode.system,
+                Icons.brightness_auto_outlined,
+                'System',
+                'Follow your device appearance setting',
               ),
               const SizedBox(height: TabangSpace.md),
               // The sidebar pin lives in the rail header; this switch only
@@ -154,11 +253,30 @@ class _SettingsPageState extends State<SettingsPage> {
                     'pin in its header.',
                 _compactNav,
                 (value) {
-                  setState(() => _compactNav = value);
+                  setState(() {
+                    _compactNav = value;
+                    if (value) _railPinned = false;
+                  });
                   widget.onCompactNavChanged?.call(value);
                   if (value) widget.onRailPinnedChanged?.call(false);
                 },
               ),
+              if (MediaQuery.sizeOf(context).width >=
+                  TabangBreakpoints.navigationRail)
+                _switchRow(
+                  context,
+                  'Keep sidebar expanded',
+                  'Keep the full navigation rail open instead of opening it on hover.',
+                  _railPinned,
+                  (value) {
+                    setState(() {
+                      _railPinned = value;
+                      if (value) _compactNav = false;
+                    });
+                    widget.onRailPinnedChanged?.call(value);
+                    if (value) widget.onCompactNavChanged?.call(false);
+                  },
+                ),
             ],
           ),
           const SizedBox(height: TabangSpace.lg),
@@ -176,22 +294,69 @@ class _SettingsPageState extends State<SettingsPage> {
                 'Blood request alerts',
                 'Show compatible requests and donor responses in my summary',
                 user.notifyRequests,
-                (v) => _repo.updateUser(user.copyWith(notifyRequests: v)),
+                _savingProfile
+                    ? null
+                    : (v) => _saveProfilePatch(
+                          patch: {'notify_requests': v},
+                          optimisticUser: user.copyWith(notifyRequests: v),
+                        ),
               ),
               _switchRow(
                 context,
                 'Chat messages',
                 'Show conversation updates in my summary',
                 user.notifyChat,
-                (v) => _repo.updateUser(user.copyWith(notifyChat: v)),
+                _savingProfile
+                    ? null
+                    : (v) => _saveProfilePatch(
+                          patch: {'notify_chat': v},
+                          optimisticUser: user.copyWith(notifyChat: v),
+                        ),
               ),
               _switchRow(
                 context,
                 'News and drives',
                 'Show upcoming blood drives and campaigns in my summary',
                 user.notifyNews,
-                (v) => _repo.updateUser(user.copyWith(notifyNews: v)),
+                _savingProfile
+                    ? null
+                    : (v) => _saveProfilePatch(
+                          patch: {'notify_news': v},
+                          optimisticUser: user.copyWith(notifyNews: v),
+                        ),
               ),
+            ],
+          ),
+          const SizedBox(height: TabangSpace.lg),
+
+          _section(
+            context,
+            'Privacy & directory',
+            'Control what other community members can see.',
+            help:
+                'A donor who is unavailable is removed from public donor matching. '
+                'Barangay sharing reveals only the barangay name, never a street address.',
+            children: [
+              _switchRow(
+                context,
+                'Share my barangay',
+                'Show my barangay on the public donor directory and map.',
+                user.shareBarangay,
+                _savingProfile
+                    ? null
+                    : (v) => _saveProfilePatch(
+                          patch: {'share_barangay': v},
+                          optimisticUser: user.copyWith(shareBarangay: v),
+                        ),
+              ),
+              if (user.role == UserRole.donor)
+                _switchRow(
+                  context,
+                  'Available for donation requests',
+                  'Show my donor profile as available. Eligibility and cooldown rules still apply.',
+                  user.isAvailable,
+                  _setDonorAvailability,
+                ),
             ],
           ),
           const SizedBox(height: TabangSpace.lg),
@@ -223,8 +388,11 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: TabangSpace.xl),
           Center(
             child: Text(
-              'TABANG · Cor Jesu College · Digos City · 2026\n'
-              'Simulated data build — not connected to live blood services.',
+              AppRepository.isLive
+                  ? 'TABANG · Cor Jesu College · Digos City · 2026\n'
+                      'Supabase account connected · external hospital systems are not linked.'
+                  : 'TABANG · Cor Jesu College · Digos City · 2026\n'
+                      'Local preview mode · changes stay on this device.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
@@ -382,7 +550,9 @@ class _SettingsPageState extends State<SettingsPage> {
             Icon(
               icon,
               size: 18,
-              color: selected ? TabangColors.crimson : context.textMuted,
+              color: selected
+                  ? Theme.of(context).colorScheme.primary
+                  : context.textMuted,
             ),
             const SizedBox(width: TabangSpace.md),
             Expanded(
