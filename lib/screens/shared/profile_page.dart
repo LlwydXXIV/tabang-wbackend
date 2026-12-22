@@ -624,7 +624,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             try {
                               final saved = await AppRepository.supabase!
                                   .updateOwnProfilePhoto(asset);
-                              if (!mounted) return;
+                              if (!mounted || !dialogContext.mounted) return;
                               setState(() => _profileOverride = saved);
                               widget.onUserUpdated?.call(saved);
                               Navigator.pop(dialogContext);
@@ -712,7 +712,7 @@ class _ProfilePageState extends State<ProfilePage> {
         allowMultiple: false,
         withData: true,
       );
-      if (result == null || result.files.isEmpty) return;
+      if (!mounted || result == null || result.files.isEmpty) return;
       final file = result.files.single;
       final bytes = file.bytes;
       if (bytes == null || bytes.isEmpty) {
@@ -1053,7 +1053,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   try {
                     final saved = await AppRepository.supabase!
                         .updateOwnProfile(updated);
-                    if (!mounted) return;
+                    if (!mounted || !dialogContext.mounted) return;
                     setState(() => _profileOverride = saved);
                     widget.onUserUpdated?.call(saved);
                     Navigator.pop(dialogContext);
