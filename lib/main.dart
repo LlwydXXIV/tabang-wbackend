@@ -40,10 +40,10 @@ Future<void> main() async {
 
 /// Root widget.
 ///
-/// Routing is driven by the repository's session state, not by a dropdown.
-/// When [TabangRepository.currentUser] is null the login screen is shown; when
-/// it is set, the correct dashboard is chosen from the user's role. Signing out
-/// clears the session and the router falls back to login automatically.
+/// The app requires an explicit sign-in for each fresh launch. A Supabase
+/// session restored from local storage alone does not open the dashboard;
+/// successful password or OAuth sign-in events do. The user's role selects
+/// the donor or admin shell, and signing out returns to the login screen.
 class TabangApp extends StatefulWidget {
   const TabangApp({super.key});
 
@@ -271,7 +271,7 @@ class _TabangAppState extends State<TabangApp> {
                             _sessionError = null;
                           });
                         },
-                        child: const Text('Retry'),
+                        child: const Text('Return to sign in'),
                       ),
                     ],
                   ),
