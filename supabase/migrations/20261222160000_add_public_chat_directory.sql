@@ -11,8 +11,7 @@ select
   p.id as user_id,
   p.alias,
   p.role,
-  case when p.share_barangay then p.barangay else null end as barangay,
-  p.photo_path
+  case when p.share_barangay then p.barangay else null end as barangay
 from public.profiles as p
 where p.deleted_at is null
   and p.status <> 'suspended'::public.account_status
