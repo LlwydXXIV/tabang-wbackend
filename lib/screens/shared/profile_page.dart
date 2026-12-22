@@ -594,7 +594,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     pickerContext: dialogContext,
                   ),
                   icon: const Icon(Icons.upload_outlined, size: 17),
-                  label: const Text('Upload and crop a photo'),
+                  label: const Text('Upload a photo'),
                 ),
               ),
               const SizedBox(height: TabangSpace.sm),
