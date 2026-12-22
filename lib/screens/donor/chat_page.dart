@@ -173,19 +173,19 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  /// Staff/admin can open a direct thread from the live profile directory.
-  /// The database RPC determines the authenticated actor and enforces blocks.
+  /// Opens a direct thread with a contact from the safe Supabase directory.
+  /// The database RPC derives the actor from auth.uid() and enforces blocks.
   Future<void> _showLiveNewConversationDialog() async {
     final live = AppRepository.supabase;
     if (live == null || !widget.allowNewConversation) return;
 
-    List<AppUser> users;
+    List<ChatContact> contacts;
     try {
-      users = await live.getAllUsers();
+      contacts = await live.chatDirectory();
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load community accounts: $error')),
+        SnackBar(content: Text('Could not load registered accounts: $error')),
       );
       return;
     }
@@ -199,17 +199,12 @@ class _ChatPageState extends State<ChatPage> {
         builder: (dialogContext, setDialogState) {
           final q = query.trim().toLowerCase();
           final candidates =
-              users.where((user) {
-                if (user.id == widget.user.id ||
-                    user.status == AccountStatus.suspended) {
-                  return false;
-                }
+              contacts.where((contact) {
+                if (contact.id == widget.user.id) return false;
                 if (q.isEmpty) return true;
-                return user.fullName.toLowerCase().contains(q) ||
-                    user.alias.toLowerCase().contains(q) ||
-                    user.email.toLowerCase().contains(q) ||
-                    user.role.label.toLowerCase().contains(q) ||
-                    user.barangay.toLowerCase().contains(q);
+                return contact.alias.toLowerCase().contains(q) ||
+                    contact.role.label.toLowerCase().contains(q) ||
+                    (contact.barangay?.toLowerCase().contains(q) ?? false);
               }).toList()..sort((a, b) {
                 final aRank = a.role.isAdminSide ? 0 : 1;
                 final bRank = b.role.isAdminSide ? 0 : 1;
@@ -245,6 +240,7 @@ class _ChatPageState extends State<ChatPage> {
                             itemBuilder: (context, index) {
                               final candidate = candidates[index];
                               final creating = creatingUserId == candidate.id;
+                              final location = candidate.barangay;
                               return ListTile(
                                 dense: true,
                                 enabled: creatingUserId == null,
@@ -252,13 +248,14 @@ class _ChatPageState extends State<ChatPage> {
                                   child: Icon(Icons.person_outline),
                                 ),
                                 title: Text(
-                                  candidate.fullName,
+                                  candidate.alias,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: Text(
-                                  '${candidate.alias} · ${candidate.role.label}'
-                                  ' · ${candidate.barangay}',
+                                  location == null || location.isEmpty
+                                      ? candidate.role.label
+                                      : '${candidate.role.label} · $location',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
