@@ -23,6 +23,18 @@ class RowMappers {
 
   // ------------------------------------------------------------- AppUser
 
+  static ChatContact chatContactFromPublicDirectoryRow(
+    Map<String, dynamic> row,
+  ) {
+    return ChatContact(
+      id: row['user_id'] as String,
+      alias: row['alias'] as String,
+      role: EnumMaps.userRoleFromDb[row['role'] as String] ?? UserRole.user,
+      barangay: row['barangay'] as String?,
+      photoPath: row['photo_path'] as String?,
+    );
+  }
+
   static AppUser appUserFromRow(Map<String, dynamic> row) {
     return AppUser(
       id: row['id'] as String,
