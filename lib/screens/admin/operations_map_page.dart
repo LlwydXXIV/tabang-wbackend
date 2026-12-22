@@ -83,9 +83,13 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   List<BloodDrive> get _allDrives =>
       _liveMode ? _liveDrives : _repo.drives;
 
-  AppUser? _userById(String id) => _liveMode
-      ? _liveUsers.where((user) => user.id == id).firstOrNull
-      : _repo.userById(id);
+  AppUser? _userById(String id) {
+    if (!_liveMode) return _repo.userById(id);
+    for (final user in _liveUsers) {
+      if (user.id == id) return user;
+    }
+    return null;
+  }
 
   List<RequestResponse> _responsesFor(String requestId) => _liveMode
       ? _liveResponses
@@ -210,7 +214,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   Map<String, int> get _eligibleDonorCounts {
     final counts = <String, int>{};
     for (final donor in _allDonors) {
-      if (donor.directoryIsEligible == false) continue;
+      if (donor.directoryIsEligible != true) continue;
       counts.update(donor.barangay, (value) => value + 1, ifAbsent: () => 1);
     }
     return counts;
@@ -266,7 +270,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   List<AppUser> get _visibleDonors {
     final q = _query.trim().toLowerCase();
     return _allDonors.where((donor) {
-      if (donor.directoryIsEligible == false) return false;
+      if (donor.directoryIsEligible != true) return false;
       if (_selected != null && donor.barangay != _selected) return false;
       if (q.isEmpty) return true;
       return donor.mapHandle.toLowerCase().contains(q) ||
@@ -289,19 +293,51 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Same breakpoint as Find Donor: only phones stack the map above the
-        // panel.
-        final narrow = constraints.maxWidth < 760;
-        return narrow
-            ? _buildNarrowLayout(
-                context,
-                width: constraints.maxWidth,
-                height: constraints.maxHeight,
-              )
-            : _buildWideLayout(context, width: constraints.maxWidth);
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_liveLoading) const LinearProgressIndicator(minHeight: 2),
+        if (_liveError != null)
+          Material(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Could not load live operations data: $_liveError',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _loadLiveData,
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Same breakpoint as Find Donor: only phones stack the map above the
+              // panel.
+              final narrow = constraints.maxWidth < 760;
+              return narrow
+                  ? _buildNarrowLayout(
+                      context,
+                      width: constraints.maxWidth,
+                      height: constraints.maxHeight,
+                    )
+                  : _buildWideLayout(context, width: constraints.maxWidth);
+            },
+          ),
+        ),
+      ],
     );
   }
 
@@ -493,9 +529,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   Widget _buildMapPane(BuildContext context, {required bool compact}) {
     final selected = _selected;
-    final requestsHere = selected == null
-        ? 0
-        : _repo.openRequestsIn(selected).length;
     final requestsHere = selected == null
         ? 0
         : _allRequests.where((request) =>
