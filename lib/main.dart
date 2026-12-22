@@ -51,6 +51,13 @@ class TabangApp extends StatefulWidget {
   State<TabangApp> createState() => _TabangAppState();
 }
 
+bool _hasAuthCallbackUri(Uri uri) {
+  return uri.scheme == 'ph.edu.cjc.tabang' ||
+      uri.queryParameters.containsKey('code') ||
+      uri.fragment.contains('access_token=') ||
+      uri.fragment.contains('refresh_token=');
+}
+
 class _TabangAppState extends State<TabangApp> {
   AppUser? _user;
   bool _sessionLoading = true;
@@ -58,6 +65,8 @@ class _TabangAppState extends State<TabangApp> {
 
   StreamSubscription? _authSubscription;
   int _authStateRevision = 0;
+  bool _authenticatedThisLaunch = false;
+  late final bool _isAuthCallbackLaunch = _hasAuthCallbackUri(Uri.base);
 
   ThemeMode _themeMode = ThemeMode.light;
   bool _compactNav = false;
@@ -83,16 +92,18 @@ class _TabangAppState extends State<TabangApp> {
       return;
     }
 
-    // Listen for login, logout, and restored-session events.
+    // A stored session is not an explicit sign-in for this app launch.
+    // Require the login screen first; accept an initial session only when the
+    // platform has just returned from an OAuth/deep-link callback.
     _authSubscription = repository.onAuthStateChange.listen(
       (event) async {
         final revision = ++_authStateRevision;
 
         try {
-          if (event.userId == null) {
-            clearAppNavigationState();
+          if (event.event == 'initialSession' && !_isAuthCallbackLaunch) {
+            _authenticatedThisLaunch = false;
             await OfflineSyncService.instance.stop();
-            if (!mounted) return;
+            if (!mounted || revision != _authStateRevision) return;
             setState(() {
               _user = null;
               _sessionLoading = false;
@@ -101,9 +112,33 @@ class _TabangAppState extends State<TabangApp> {
             return;
           }
 
-          // Hide the previous account while the new auth id's profile is
-          // loading. In particular, this disposes account-scoped request
-          // snapshots before a second user's shell can be shown.
+          if (event.event == 'initialSession' &&
+              event.userId != null &&
+              _isAuthCallbackLaunch) {
+            _authenticatedThisLaunch = true;
+          }
+          if (event.event == 'signedIn') {
+            _authenticatedThisLaunch = true;
+          }
+
+          if (event.userId == null) {
+            _authenticatedThisLaunch = false;
+            clearAppNavigationState();
+            await OfflineSyncService.instance.stop();
+            if (!mounted || revision != _authStateRevision) return;
+            setState(() {
+              _user = null;
+              _sessionLoading = false;
+              _sessionError = null;
+            });
+            return;
+          }
+
+          // Token refresh/profile events from a previously saved session must
+          // not bypass the login screen after a fresh launch.
+          if (!_authenticatedThisLaunch) return;
+
+          // Hide the previous account while the signed-in profile is loading.
           if (_user?.id != event.userId) {
             if (!mounted) return;
             setState(() {
@@ -133,6 +168,7 @@ class _TabangAppState extends State<TabangApp> {
         } catch (e) {
           if (!mounted || revision != _authStateRevision) return;
           setState(() {
+            _user = null;
             _sessionLoading = false;
             _sessionError = e.toString();
           });
@@ -140,46 +176,16 @@ class _TabangAppState extends State<TabangApp> {
       },
       onError: (Object error) {
         if (!mounted) return;
+        // A failed silent refresh should return to the login screen, not trap
+        // the user on a startup error page with stale session state.
+        _authenticatedThisLaunch = false;
         setState(() {
+          _user = null;
           _sessionLoading = false;
-          _sessionError = error.toString();
+          _sessionError = null;
         });
       },
     );
-
-    // Restore the existing Supabase session on application startup.
-    _restoreSession(repository);
-  }
-
-  Future<void> _restoreSession(SupabaseRepository repository) async {
-    final revision = _authStateRevision;
-
-    try {
-      final user = await repository.currentUser();
-      if (user != null) {
-        unawaited(OfflineSyncService.instance.start(
-          userId: user.id,
-          repository: repository,
-        ));
-      } else {
-        await OfflineSyncService.instance.stop();
-      }
-
-      if (!mounted || revision != _authStateRevision) return;
-
-      setState(() {
-        _user = user;
-        _sessionLoading = false;
-        _sessionError = null;
-      });
-    } catch (e) {
-      if (!mounted || revision != _authStateRevision) return;
-
-      setState(() {
-        _sessionLoading = false;
-        _sessionError = e.toString();
-      });
-    }
   }
 
   @override
@@ -258,14 +264,12 @@ class _TabangAppState extends State<TabangApp> {
                       const SizedBox(height: 16),
                       ElevatedButton(
                         onPressed: () {
-                          final repository = AppRepository.supabase;
-                          if (repository != null) {
-                            setState(() {
-                              _sessionLoading = true;
-                              _sessionError = null;
-                            });
-                            _restoreSession(repository);
-                          }
+                          _authenticatedThisLaunch = false;
+                          setState(() {
+                            _user = null;
+                            _sessionLoading = false;
+                            _sessionError = null;
+                          });
                         },
                         child: const Text('Retry'),
                       ),
