@@ -23,9 +23,14 @@ import '../../widgets/tabang_dropdown.dart';
 /// status with the live cooldown countdown, and editable contact details.
 /// The previous build hardcoded one demo name for every user.
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key, required this.user});
+  const ProfilePage({
+    super.key,
+    required this.user,
+    this.onUserUpdated,
+  });
 
   final AppUser user;
+  final ValueChanged<AppUser>? onUserUpdated;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -618,6 +623,8 @@ class _ProfilePageState extends State<ProfilePage> {
                                   .updateOwnProfilePhoto(asset);
                               if (!mounted) return;
                               setState(() => _profileOverride = saved);
+      widget.onUserUpdated?.call(saved);
+                              widget.onUserUpdated?.call(saved);
                               Navigator.pop(dialogContext);
                               messenger.showSnackBar(
                                 const TabangSnackBar(
