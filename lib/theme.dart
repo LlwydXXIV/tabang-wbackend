@@ -51,15 +51,15 @@ class TabangColors {
   // Dark surfaces. Warm charcoal rather than near-black: the previous #100E0D
   // read as a black hole on OLED and made every card boundary disappear.
   // The muted tone clears WCAG AA on all three dark surface levels.
-  static const Color darkBg = Color(0xFF171210);
-  static const Color darkSurface = Color(0xFF211B19);
-  static const Color darkSurfaceAlt = Color(0xFF2C2422);
+  static const Color darkBg = Color(0xFF111723);
+  static const Color darkSurface = Color(0xFF192232);
+  static const Color darkSurfaceAlt = Color(0xFF222E40);
   // #4A403C was nearly invisible on #211B19, so cards and outlined controls
   // read as disabled in dark mode. This is the lightest border that still
   // looks like a quiet divider rather than a bright wire.
-  static const Color darkBorder = Color(0xFF564A45);
-  static const Color darkText = Color(0xFFFBF5F2);
-  static const Color darkTextMuted = Color(0xFFCBBDB7);
+  static const Color darkBorder = Color(0xFF3A4B63);
+  static const Color darkText = Color(0xFFF5F7FC);
+  static const Color darkTextMuted = Color(0xFFB6C2D4);
 }
 
 /// Reusable gradients for hero surfaces and empty states.
@@ -81,7 +81,7 @@ class TabangGradients {
   static const LinearGradient darkSurface = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF2B211F), Color(0xFF191514)],
+    colors: [Color(0xFF263246), Color(0xFF172131)],
   );
 
   /// Donor hub identity card. A deep maroon rather than a full crimson field:
@@ -110,7 +110,7 @@ class TabangGradients {
   static const LinearGradient darkPage = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF191413), Color(0xFF1B1514), Color(0xFF211817)],
+    colors: [Color(0xFF111723), Color(0xFF151F2F), Color(0xFF1A2333)],
   );
 
   static const LinearGradient lightEmpty = LinearGradient(
@@ -122,7 +122,7 @@ class TabangGradients {
   static const LinearGradient darkEmpty = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF231B19), Color(0xFF1B1615)],
+    colors: [Color(0xFF1B2636), Color(0xFF141D2B)],
   );
 
   static LinearGradient page(BuildContext context) =>
@@ -203,7 +203,7 @@ class TabangTheme {
           primary: isDark ? const Color(0xFFFFB4A8) : TabangColors.crimson,
           onPrimary: isDark ? const Color(0xFF56100B) : Colors.white,
           primaryContainer: isDark
-              ? const Color(0xFF7A1B15)
+              ? const Color(0xFF71313A)
               : TabangColors.crimsonSoft,
           onPrimaryContainer: isDark
               ? const Color(0xFFFFDAD4)
@@ -232,26 +232,26 @@ class TabangTheme {
               : TabangColors.lightSurface,
           onSurface: isDark ? TabangColors.darkText : TabangColors.lightText,
           surfaceContainerLowest: isDark
-              ? const Color(0xFF120E0D)
+              ? const Color(0xFF0D121D)
               : Colors.white,
           surfaceContainerLow: isDark
               ? TabangColors.darkSurface
               : const Color(0xFFFBF7F5),
           surfaceContainer: isDark
-              ? const Color(0xFF261F1D)
+              ? const Color(0xFF202C3D)
               : const Color(0xFFF5F0EE),
           surfaceContainerHigh: isDark
               ? TabangColors.darkSurfaceAlt
               : const Color(0xFFF0EAE8),
           surfaceContainerHighest: isDark
-              ? const Color(0xFF3A302D)
+              ? const Color(0xFF33445A)
               : const Color(0xFFEAE3E0),
           onSurfaceVariant: isDark
               ? TabangColors.darkTextMuted
               : TabangColors.lightTextMuted,
-          outline: isDark ? const Color(0xFF6F5D56) : const Color(0xFFB8ADA8),
+          outline: isDark ? const Color(0xFF71849D) : const Color(0xFFB8ADA8),
           outlineVariant: isDark
-              ? const Color(0xFF3A3330)
+              ? const Color(0xFF3B4D64)
               : TabangColors.lightBorder,
           error: isDark ? const Color(0xFFFFB4AB) : TabangColors.danger,
           onError: isDark ? const Color(0xFF690005) : Colors.white,
@@ -371,7 +371,7 @@ class TabangTheme {
         backgroundColor: isDark ? TabangColors.darkSurface : Colors.white,
         surfaceTintColor: Colors.transparent,
         indicatorColor: isDark
-            ? const Color(0xFF59201B)
+            ? const Color(0xFF4B2B3B)
             : TabangColors.crimsonSoft,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith((states) {
@@ -450,7 +450,7 @@ class TabangTheme {
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: isDark ? const Color(0xFFFFB4A8) : TabangColors.crimson,
         linearTrackColor: isDark
-            ? const Color(0xFF332C2A)
+            ? const Color(0xFF2A394D)
             : TabangColors.crimsonSoft,
         circularTrackColor: isDark
             ? const Color(0xFF332C2A)

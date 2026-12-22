@@ -185,6 +185,11 @@ class _TabangAppState extends State<TabangApp> {
     setState(() => _themeMode = mode);
   }
 
+  void _setAuthenticatedUser(AppUser updated) {
+    if (!mounted || _user?.id != updated.id) return;
+    setState(() => _user = updated);
+  }
+
   void _setCompactNav(bool value) {
     setState(() => _compactNav = value);
   }
@@ -269,6 +274,7 @@ class _TabangAppState extends State<TabangApp> {
       return _guardExit(
         AdminShell(
           user: user,
+          onUserUpdated: _setAuthenticatedUser,
           themeMode: _themeMode,
           onThemeModeChanged: _setThemeMode,
           compactNav: _compactNav,
@@ -282,6 +288,7 @@ class _TabangAppState extends State<TabangApp> {
     return _guardExit(
       DonorShell(
         user: user,
+        onUserUpdated: _setAuthenticatedUser,
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,
         compactNav: _compactNav,

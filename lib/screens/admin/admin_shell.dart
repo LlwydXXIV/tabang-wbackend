@@ -25,6 +25,7 @@ class AdminShell extends StatefulWidget {
   const AdminShell({
     super.key,
     required this.user,
+    this.onUserUpdated,
     required this.themeMode,
     required this.onThemeModeChanged,
     this.compactNav = false,
@@ -34,6 +35,7 @@ class AdminShell extends StatefulWidget {
   });
 
   final AppUser user;
+  final ValueChanged<AppUser>? onUserUpdated;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
@@ -118,6 +120,7 @@ class _AdminShellState extends State<AdminShell> {
         user: widget.user,
         themeMode: widget.themeMode,
         onThemeModeChanged: widget.onThemeModeChanged,
+        onUserUpdated: widget.onUserUpdated,
         compactNav: widget.compactNav,
         onCompactNavChanged: widget.onCompactNavChanged,
         railPinned: _pinned,
@@ -132,7 +135,11 @@ class _AdminShellState extends State<AdminShell> {
   void _openHelp() {
     _pushPage(
       'About & Help',
-      AboutHelpPage(onOpenMessages: _openMessagesFromPushedPage),
+      AboutHelpPage(
+        user: widget.user,
+        onOpenMessages: () => _openMessagesFromPushedPage(),
+        onOpenConversation: _openMessagesFromPushedPage,
+      ),
     );
   }
 
@@ -143,6 +150,12 @@ class _AdminShellState extends State<AdminShell> {
     final navigator = Navigator.of(context);
     navigator.popUntil((route) => route.isFirst);
     _openMessages();
+  }
+
+  void _openMessagesFromPushedPage(String threadId) {
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    _openMessages(threadId: threadId);
   }
 
   /// Switches to the Messages tab, optionally opening one conversation. The
@@ -229,7 +242,7 @@ class _AdminShellState extends State<AdminShell> {
   @override
   void didUpdateWidget(AdminShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (shellUserChanged(oldWidget.user, widget.user)) {
+    if (!identical(oldWidget.user, widget.user)) {
       _index = readAppSessionInt(_navigationStorageKey) ?? 0;
       if (_index < 0 || _index >= _destinations.length) _index = 0;
       _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
@@ -386,11 +399,16 @@ class _AdminShellState extends State<AdminShell> {
     final unreadMessages = _repoUnreadCount;
     final newIndices = _newIndices;
 
-    final content = IndexedStack(
-      index: _index,
-      children: List<Widget>.generate(
-        _destinations.length,
-        (i) => _pages[i] ?? const SizedBox.shrink(),
+    // Isolate expensive page painting from shell chrome and rail animation.
+    // Desktop expansion overlays a fixed viewport, so maps and lists are not
+    // re-laid out on every frame of the rail-width transition.
+    final content = RepaintBoundary(
+      child: IndexedStack(
+        index: _index,
+        children: List<Widget>.generate(
+          _destinations.length,
+          (i) => _pages[i] ?? const SizedBox.shrink(),
+        ),
       ),
     );
 
@@ -501,61 +519,68 @@ class _AdminShellState extends State<AdminShell> {
     return Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: TabangGradients.page(context)),
-        child: Row(
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            MouseRegion(
-              onEnter: wide && !slim
-                  ? (_) => setState(() => _hovering = true)
-                  : null,
-              onExit: wide && !slim
-                  ? (_) => setState(() {
-                      _hovering = false;
-                      if (!_pinned) _railSettled = false;
-                    })
-                  : null,
-              child: _AdminSidebar(
-                user: widget.user,
-                unreadMessages: unreadMessages,
-                newIndices: newIndices,
-                destinations: _destinations,
-                selectedIndex: _index,
-                railExpanded: railExpanded,
-                expanded: showLabels,
-                showPinControl: wide,
-                pinned: _pinned,
-                onSlideEnd: () {
-                  if (!mounted) return;
-                  if (_railSettled != railExpanded) {
-                    setState(() => _railSettled = railExpanded);
-                  }
-                },
-                onSelect: _select,
-                onOpenProfile: _openProfile,
-                onOpenSettings: _openSettings,
-                onOpenHelp: _openHelp,
-                onTogglePin: () {
-                  final wasSlim = widget.compactNav;
-                  setState(() {
-                    // Only drop the labels when the width actually animates;
-                    // otherwise onSlideEnd never fires and they stay hidden.
-                    final wasExpanded =
-                        wide && !wasSlim && (_pinned || _hovering);
-                    _pinned = !_pinned;
-                    final willExpand =
-                        wide && !wasSlim && (_pinned || _hovering);
-                    _railSettled = willExpand == wasExpanded;
-                  });
-                  widget.onRailPinnedChanged?.call(_pinned);
-                  // Pinning while slim rails are on exits slim, which is what
-                  // makes the pin visibly reopen the full sidebar.
-                  if (_pinned && wasSlim) {
-                    widget.onCompactNavChanged?.call(false);
-                    setState(() => _railSettled = false);
-                  }
-                },
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 74),
+                child: content,
               ),
             ),
-            Expanded(child: content),
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: MouseRegion(
+                onEnter: wide && !slim
+                    ? (_) => setState(() => _hovering = true)
+                    : null,
+                onExit: wide && !slim
+                    ? (_) => setState(() {
+                        _hovering = false;
+                        if (!_pinned) _railSettled = false;
+                      })
+                    : null,
+                child: _AdminSidebar(
+                  user: widget.user,
+                  unreadMessages: unreadMessages,
+                  newIndices: newIndices,
+                  destinations: _destinations,
+                  selectedIndex: _index,
+                  railExpanded: railExpanded,
+                  expanded: showLabels,
+                  showPinControl: wide,
+                  pinned: _pinned,
+                  onSlideEnd: () {
+                    if (!mounted) return;
+                    if (_railSettled != railExpanded) {
+                      setState(() => _railSettled = railExpanded);
+                    }
+                  },
+                  onSelect: _select,
+                  onOpenProfile: _openProfile,
+                  onOpenSettings: _openSettings,
+                  onOpenHelp: _openHelp,
+                  onTogglePin: () {
+                    final wasSlim = widget.compactNav;
+                    setState(() {
+                      final wasExpanded =
+                          wide && !wasSlim && (_pinned || _hovering);
+                      _pinned = !_pinned;
+                      final willExpand =
+                          wide && !wasSlim && (_pinned || _hovering);
+                      _railSettled = willExpand == wasExpanded;
+                    });
+                    widget.onRailPinnedChanged?.call(_pinned);
+                    if (_pinned && wasSlim) {
+                      widget.onCompactNavChanged?.call(false);
+                      setState(() => _railSettled = false);
+                    }
+                  },
+                ),
+              ),
+            ),
           ],
         ),
       ),

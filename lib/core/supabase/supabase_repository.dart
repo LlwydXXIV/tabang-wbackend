@@ -438,6 +438,30 @@ class SupabaseRepository {
     );
   }
 
+  Future<AppUser> setDonorAvailabilityLive(bool isAvailable) async {
+    final result = await rpc.call(
+      'set_donor_availability',
+      params: {'p_is_available': isAvailable},
+    );
+    return RowMappers.appUserFromRow(
+      _singleRpcRow(result, 'set_donor_availability'),
+    );
+  }
+
+  Future<String> submitChapterFeedback({
+    required String category,
+    required String message,
+  }) async {
+    final result = await rpc.call(
+      'submit_chapter_feedback',
+      params: {'p_category': category, 'p_message': message},
+    );
+    if (result is String && result.isNotEmpty) return result;
+    throw const FormatException(
+      'Expected a conversation UUID from submit_chapter_feedback.',
+    );
+  }
+
   Map<String, dynamic> _singleRpcRow(Object? result, String functionName) {
     if (result is Map) return Map<String, dynamic>.from(result);
     if (result is List && result.isNotEmpty && result.first is Map) {
