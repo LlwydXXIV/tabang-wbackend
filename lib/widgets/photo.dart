@@ -45,7 +45,9 @@ class TabangPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isUploadedAvatar = asset?.startsWith('avatars/') ?? false;
+    // Uploaded avatars are stored inside the `avatars` bucket under
+    // `{user_id}/{filename}`. Bundled illustrations always use `assets/`.
+    final isUploadedAvatar = asset != null && !asset.startsWith('assets/');
     final credit = isUploadedAvatar
         ? null
         : creditForAsset(asset, label: creditLabel);
@@ -71,7 +73,7 @@ class TabangPhoto extends StatelessWidget {
                       _fallback(context),
                 )
         : Image.asset(
-            asset,
+            asset!,
             fit: fit,
             alignment: alignment,
             width: width,
