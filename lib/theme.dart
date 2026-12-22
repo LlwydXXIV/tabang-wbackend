@@ -28,10 +28,10 @@ class TabangColors {
   // slightly brighter than their own dark tint, so count badges and status
   // pills were hard to read. These match `scheme.primary` in dark and keep
   // at least AA contrast against the dark backgrounds in [TabangThemeX].
-  static const Color successOnDark = Color(0xFF7FD9A8);
-  static const Color warningOnDark = Color(0xFFF5C96F);
+  static const Color successOnDark = Color(0xFFD5D5D5);
+  static const Color warningOnDark = Color(0xFFBDBDBD);
   static const Color dangerOnDark = Color(0xFFE5E5E5);
-  static const Color infoOnDark = Color(0xFF9CCBFF);
+  static const Color infoOnDark = Color(0xFFC8C8C8);
   static const Color brandOnDark = Color(0xFFE5E5E5);
   static const Color gold = Color(0xFFB07A16);
   static const Color goldSoft = Color(0xFFF8E9C8);
