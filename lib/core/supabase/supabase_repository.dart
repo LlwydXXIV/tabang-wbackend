@@ -473,7 +473,10 @@ class SupabaseRepository {
     if (patch.isEmpty || patch.keys.any((key) => !allowed.contains(key))) {
       throw ArgumentError('The profile patch contains unsupported fields.');
     }
-    final result = await rpc.call('update_own_profile', params: patch);
+    final params = <String, dynamic>{
+      for (final entry in patch.entries) 'p_${entry.key}': entry.value,
+    };
+    final result = await rpc.call('update_own_profile', params: params);
     return RowMappers.appUserFromRow(
       _singleRpcRow(result, 'update_own_profile'),
     );
