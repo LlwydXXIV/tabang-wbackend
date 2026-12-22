@@ -184,7 +184,10 @@ class _ProfilePageState extends State<ProfilePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: TabangSpace.sm,
+                        runSpacing: TabangSpace.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             user.fullName,
@@ -195,7 +198,6 @@ class _ProfilePageState extends State<ProfilePage> {
                               color: context.textColor,
                             ),
                           ),
-                          const SizedBox(width: TabangSpace.sm),
                           StatusPill(
                             user.status.label,
                             tone: toneForAccount(user.status),
