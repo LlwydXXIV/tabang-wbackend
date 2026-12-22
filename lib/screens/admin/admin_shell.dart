@@ -240,7 +240,6 @@ class _AdminShellState extends State<AdminShell> {
   }
 
   @override
-  @override
   void didUpdateWidget(AdminShell oldWidget) {
     super.didUpdateWidget(oldWidget);
 
