@@ -138,7 +138,7 @@ class _AdminShellState extends State<AdminShell> {
       AboutHelpPage(
         user: widget.user,
         onOpenMessages: () => _openMessagesFromPushedPage(),
-        onOpenConversation: _openMessagesFromPushedPage,
+        onOpenConversation: _openConversationFromPushedPage,
       ),
     );
   }
@@ -152,7 +152,7 @@ class _AdminShellState extends State<AdminShell> {
     _openMessages();
   }
 
-  void _openMessagesFromPushedPage(String threadId) {
+  void _openConversationFromPushedPage(String threadId) {
     final navigator = Navigator.of(context);
     navigator.popUntil((route) => route.isFirst);
     _openMessages(threadId: threadId);
