@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -40,8 +41,12 @@ class InventoryManagementPage extends StatefulWidget {
     this.embedded = false,
     this.openRequestsToken = 0,
     this.focusRequestId,
+    this.liveRequests,
+    this.liveUnits,
+    this.liveUsers,
+    this.liveResponsesByRequestId = const {},
+    this.onRequestChanged,
   });
-
   final AppUser currentUser;
 
   /// Embedded inside [OperationsWorkspacePage]: keeps the same tabs and
@@ -55,6 +60,12 @@ class InventoryManagementPage extends StatefulWidget {
 
   /// The request to scroll to and highlight after [openRequestsToken] changes.
   final String? focusRequestId;
+
+  final List<BloodRequest>? liveRequests;
+  final List<BloodUnit>? liveUnits;
+  final List<AppUser>? liveUsers;
+  final Map<String, List<RequestResponse>> liveResponsesByRequestId;
+  final Future<void> Function()? onRequestChanged;
 
   @override
   State<InventoryManagementPage> createState() =>
@@ -142,18 +153,37 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     if (mounted) setState(() {});
   }
 
+  AppUser? _userById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    if (AppRepository.isLive) {
+      for (final user in widget.liveUsers ?? const <AppUser>[]) {
+        if (user.id == id) return user;
+      }
+      return null;
+    }
+    return _repo.userById(id);
+  }
+
+  List<RequestResponse> _responsesFor(String requestId) =>
+      AppRepository.isLive
+      ? (widget.liveResponsesByRequestId[requestId] ?? const [])
+      : _repo.responsesFor(requestId);
+
   List<BloodUnit> get _units {
     final now = DateTime.now();
-    final units = _repo.units.where((u) {
+    // Use live units if available, fallback to in-memory
+    final source = AppRepository.isLive
+        ? (widget.liveUnits ?? const <BloodUnit>[])
+        : _repo.units;
+
+    final units = source.where((u) {
       if (_typeFilter != null && u.bloodType != _typeFilter) return false;
       if (_statusFilter != null && u.effectiveStatus(now) != _statusFilter) {
         return false;
       }
       return true;
     }).toList();
-    // Most recent first: the ledger is a working queue, so the unit collected
-    // or registered last belongs at the top instead of at the end of the seed
-    // list. `collectedOn` is the only timestamp a unit carries.
+
     units.sort((a, b) => b.collectedOn.compareTo(a.collectedOn));
     return units;
   }
@@ -162,7 +192,10 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   /// facet, while the other active filter still applies.
   int _unitCount({BloodType? type, UnitStatus? status}) {
     final now = DateTime.now();
-    return _repo.units.where((u) {
+    final source = AppRepository.isLive
+        ? (widget.liveUnits ?? const <BloodUnit>[])
+        : _repo.units;
+    return source.where((u) {
       if (type != null && u.bloodType != type) return false;
       if (status != null && u.effectiveStatus(now) != status) return false;
       return true;
@@ -175,7 +208,10 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     RequestStatus? status,
     RequestUrgency? urgency,
   }) {
-    return _repo.staffRequestQueue.where((r) {
+    final source = AppRepository.isLive
+        ? (widget.liveRequests ?? const <BloodRequest>[])
+        : _repo.staffRequestQueue;
+    return source.where((r) {
       if (type != null && r.bloodType != type) return false;
       if (status != null && r.status != status) return false;
       if (urgency != null && r.urgency != urgency) return false;
@@ -200,7 +236,11 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   /// Faceted count for the Booked slots filters.
   int _slotCount({BloodType? type, required _SlotFilter state}) {
-    return _repo.scheduledRequests.where((r) {
+    final source = AppRepository.isLive
+        ? (widget.liveRequests ?? const <BloodRequest>[])
+              .where((request) => request.scheduledFor != null)
+        : _repo.scheduledRequests;
+    return source.where((r) {
       if (type != null && r.bloodType != type) return false;
       return _matchesSlotFilter(r, state);
     }).length;
@@ -273,27 +313,40 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   /// The Blood units / Requests / Booked slots / Removed units strip. Rendered
   /// on its own line on a full page, and beside "Add unit" when embedded.
   Widget _tabStrip(BuildContext context) {
+    final unitCount = AppRepository.isLive
+        ? (widget.liveUnits?.length ?? 0)
+        : _repo.units.length;
+    final reqCount = AppRepository.isLive
+        ? (widget.liveRequests?.length ?? 0)
+        : _repo.requests.length;
+    final liveSlots = (widget.liveRequests ?? const <BloodRequest>[])
+        .where((request) => request.scheduledFor != null && request.isAwaitingReview)
+        .length;
+
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _tabButton(context, 0, 'Blood units', _repo.units.length),
+          _tabButton(context, 0, 'Blood units', unitCount),
           const SizedBox(width: TabangSpace.sm),
-          _tabButton(context, 1, 'Requests', _repo.requests.length),
+          _tabButton(context, 1, 'Requests', reqCount),
+          // ... (leave the rest as-is)
           const SizedBox(width: TabangSpace.sm),
           _tabButton(
             context,
             2,
             'Booked slots',
-            _repo.pendingScheduledRequests.length,
+            AppRepository.isLive ? liveSlots : _repo.pendingScheduledRequests.length,
           ),
           const SizedBox(width: TabangSpace.sm),
           _tabButton(
             context,
             3,
             'Removed units',
-            _repo.removedUnits.where((record) => !record.restored).length,
+            AppRepository.isLive
+                ? 0
+                : _repo.removedUnits.where((record) => !record.restored).length,
           ),
         ],
       ),
@@ -486,7 +539,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final expiring = days >= 0 && days <= 5 && unit.isUsableAt(now);
     final holder = unit.reservedBy == null
         ? null
-        : _repo.userById(unit.reservedBy!);
+        : _userById(unit.reservedBy);
     final total = unit.expiresOn.difference(unit.collectedOn);
     final remaining = unit.expiresOn.difference(now);
     final remainingFraction = total.inMinutes <= 0
@@ -640,7 +693,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final effective = unit.effectiveStatus(now);
     final holder = unit.reservedBy == null
         ? null
-        : _repo.userById(unit.reservedBy!);
+        : _userById(unit.reservedBy);
 
     showDialog<void>(
       context: context,
@@ -800,9 +853,10 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   }
 
   Widget _buildRequestsTab(BuildContext context) {
-    // Same queue and order as the Operations map panel, so the two lists can
-    // never disagree about which requests are open.
-    final all = _repo.staffRequestQueue;
+    // Use live requests if available
+    final all = AppRepository.isLive
+        ? (widget.liveRequests ?? const <BloodRequest>[])
+        : _repo.staffRequestQueue;
     final requests = all
         .where((r) {
           if (_requestTypeFilter != null && r.bloodType != _requestTypeFilter) {
@@ -969,7 +1023,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     required bool canAct,
     bool highlighted = false,
   }) {
-    final requester = _repo.userById(request.requesterId);
+    final requester = _userById(request.requesterId);
     final textStyle = TextButton.styleFrom(
       minimumSize: const Size(0, 30),
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -993,6 +1047,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               context,
               request,
               actor: widget.currentUser,
+              onSuccess: widget.onRequestChanged,
             ),
             style: textStyle,
             child: const Text('Reject'),
@@ -1003,6 +1058,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 context,
                 request,
                 actor: widget.currentUser,
+                onSuccess: widget.onRequestChanged,
               ),
               style: filledStyle,
               child: const Text('Verify'),
@@ -1035,8 +1091,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   /// dialogs and action the Operations map uses, so the app keeps one flow.
   /// Both the Requests tab and the Booked-slots tab open this one dialog.
   void _showRequestDetails(BuildContext context, BloodRequest request) {
-    final responses = _repo.responsesFor(request.id);
-    final requester = _repo.userById(request.requesterId);
+    final responses = _responsesFor(request.id);
+    final requester = _userById(request.requesterId);
     final canAct = widget.currentUser.role.canFulfillRequests;
 
     showDialog<void>(
@@ -1264,6 +1320,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   context,
                   request,
                   actor: widget.currentUser,
+                  onSuccess: widget.onRequestChanged,
                 );
               },
               child: const Text('Reject'),
@@ -1276,6 +1333,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   context,
                   request,
                   actor: widget.currentUser,
+                  onSuccess: widget.onRequestChanged,
                 );
               },
               child: const Text('Verify and open'),
@@ -1295,22 +1353,44 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   /// Closes out a request once the donation is recorded — the same action the
   /// Operations map offers from its request card.
-  void _fulfilRequest(BuildContext context, BloodRequest request) {
-    final ok = _repo.markRequestFulfilled(
-      request.id,
-      actorId: widget.currentUser.id,
-    );
+  Future<void> _fulfilRequest(
+    BuildContext context,
+    BloodRequest request,
+  ) async {
+    var ok = false;
+    String? errorMessage;
+
+    try {
+      if (AppRepository.isLive) {
+        ok = await AppRepository.supabase!.markRequestFulfilled(
+          request.id,
+          actorId: widget.currentUser.id,
+        );
+        if (ok) await widget.onRequestChanged?.call();
+      } else {
+        ok = _repo.markRequestFulfilled(
+          request.id,
+          actorId: widget.currentUser.id,
+        );
+      }
+    } catch (error) {
+      errorMessage = error.toString();
+    }
+
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       TabangSnackBar(
         content: Text(
           ok
               ? 'Request ${request.id} marked fulfilled.'
+              : errorMessage != null
+              ? 'Could not mark request ${request.id} fulfilled: $errorMessage'
               : request.staffFulfilmentNote ??
                     'Request ${request.id} cannot be fulfilled in its current '
                         'state.',
         ),
         duration: const Duration(seconds: 6),
-        action: ok
+        action: ok && !AppRepository.isLive
             ? SnackBarAction(
                 label: 'Undo',
                 onPressed: () => _repo.reopenFulfilledRequest(
@@ -1325,6 +1405,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   /// The removed-units ledger: every deletion stays visible and reversible.
   Widget _buildRemovedUnitsTab(BuildContext context) {
+    if (AppRepository.isLive) {
+      return const EmptyState(
+        art: TabangArt.inventory,
+        title: 'Removed-unit history is not connected yet',
+        message: 'This ledger will appear after its Supabase workflow is implemented.',
+      );
+    }
     final all = _repo.removedUnits;
     final records = all
         .where((record) {
@@ -1481,7 +1568,11 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   /// described one scheduled blood need. This view reads the same requests and
   /// confirms a slot when staff verify its request.
   Widget _buildBookedSlotsTab(BuildContext context) {
-    final all = _repo.scheduledRequests;
+    final all = AppRepository.isLive
+        ? (widget.liveRequests ?? const <BloodRequest>[])
+              .where((request) => request.scheduledFor != null)
+              .toList(growable: false)
+        : _repo.scheduledRequests;
     final requests = all
         .where((r) {
           if (_slotTypeFilter != null && r.bloodType != _slotTypeFilter) {
@@ -1575,7 +1666,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   }
 
   Widget _buildBookedSlotCard(BuildContext context, BloodRequest request) {
-    final requester = _repo.userById(request.requesterId);
+    final requester = _userById(request.requesterId);
     final pending = request.isAwaitingReview;
     final fulfilled = request.status == RequestStatus.fulfilled;
     final canAct = widget.currentUser.role.canFulfillRequests;
@@ -1657,11 +1748,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
             Align(
               alignment: Alignment.centerLeft,
               child: fulfilled
-                  ? OutlinedButton.icon(
-                      onPressed: () => _reopenRequest(context, request),
-                      icon: const Icon(Icons.undo, size: 15),
-                      label: const Text('Reopen (undo fulfilled)'),
-                    )
+                  ? AppRepository.isLive
+                      ? const SizedBox.shrink()
+                      : OutlinedButton.icon(
+                          onPressed: () => _reopenRequest(context, request),
+                          icon: const Icon(Icons.undo, size: 15),
+                          label: const Text('Reopen (undo fulfilled)'),
+                        )
                   : pending
                   ? FilledButton(
                       onPressed: () => _showRequestDetails(context, request),

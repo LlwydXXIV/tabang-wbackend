@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
+
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -255,9 +257,9 @@ class _SettingsPageState extends State<SettingsPage> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(dialogContext);
-              _repo.signOut();
+              await AppRepository.supabase?.signOut();
             },
             child: const Text('Sign out'),
           ),

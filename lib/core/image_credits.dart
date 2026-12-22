@@ -94,14 +94,12 @@ const List<ImageCredit> kImageCredits = [
 
   // ---- announcement and story photographs -------------------------------
   ImageCredit(
-    asset:
-        "assets/images/Announcements & Stories/A stranger's donation saved my daughter's life.jpg",
+    asset: "assets/images/Announcements & Stories/A stranger's donation saved my daughter's life.jpg",
     title: "A stranger's donation saved my daughter's life",
     author: 'iStock',
     license: '© iStock — stock licence',
     kind: 'photo',
-    sourceUrl:
-        'https://media.istockphoto.com/id/1168842147/photo/japanese-mother-sitting-with-young-daughter-in-hospital-bed.jpg',
+    sourceUrl: 'https://media.istockphoto.com/id/1168842147/photo/japanese-mother-sitting-with-young-daughter-in-hospital-bed.jpg',
   ),
   ImageCredit(
     asset:
@@ -110,12 +108,10 @@ const List<ImageCredit> kImageCredits = [
     author: 'Australian Red Cross Lifeblood',
     license: '© Australian Red Cross Lifeblood — used with attribution',
     kind: 'photo',
-    sourceUrl:
-        'https://www.lifeblood.com.au/sites/default/files/inline-images/daniel-article-1000x800px.png',
+    sourceUrl: 'https://www.lifeblood.com.au/sites/default/files/inline-images/daniel-article-1000x800px.png',
   ),
   ImageCredit(
-    asset:
-        'assets/images/Announcements & Stories/How Donation Helps the Whole Community.jpg',
+    asset: 'assets/images/Announcements & Stories/How Donation Helps the Whole Community.jpg',
     title: 'How donation helps the whole community',
     author: 'Pexels',
     license: 'Pexels licence',
@@ -126,14 +122,12 @@ const List<ImageCredit> kImageCredits = [
 
   // ---- learn and prepare article photographs ----------------------------
   ImageCredit(
-    asset:
-        'assets/images/Learn & Prepare/Hydration First Before Donating.jpg',
+    asset: 'assets/images/Learn & Prepare/Hydration First Before Donating.jpg',
     title: 'Hydration first before donating',
     author: 'iStock',
     license: '© iStock — stock licence',
     kind: 'photo',
-    sourceUrl:
-        'https://media.istockphoto.com/id/454273399/photo/pouring-water-from-bottle-into-glass-on-blue-background.jpg',
+    sourceUrl: 'https://media.istockphoto.com/id/454273399/photo/pouring-water-from-bottle-into-glass-on-blue-background.jpg',
   ),
   ImageCredit(
     asset: 'assets/images/Learn & Prepare/Eat Iron-Rich Foods.jpg',
@@ -141,8 +135,7 @@ const List<ImageCredit> kImageCredits = [
     author: 'Pinterest',
     license: '© respective owner — source unverified',
     kind: 'photo',
-    sourceUrl:
-        'https://i.pinimg.com/1200x/a0/ba/c1/a0bac1179fce112e0c349d4cdca20d2c.jpg',
+    sourceUrl: 'https://i.pinimg.com/1200x/a0/ba/c1/a0bac1179fce112e0c349d4cdca20d2c.jpg',
   ),
   ImageCredit(
     asset: 'assets/images/Learn & Prepare/Post-Donation Rest & Recovery.jpg',
@@ -150,18 +143,15 @@ const List<ImageCredit> kImageCredits = [
     author: 'Pinterest',
     license: '© respective owner — source unverified',
     kind: 'photo',
-    sourceUrl:
-        'https://i.pinimg.com/736x/ce/9f/47/ce9f47cb6e0899bdd66b351c0805095b.jpg',
+    sourceUrl: 'https://i.pinimg.com/736x/ce/9f/47/ce9f47cb6e0899bdd66b351c0805095b.jpg',
   ),
   ImageCredit(
-    asset:
-        'assets/images/Learn & Prepare/Basic Requirements = Age, Weight & Health.jpg',
+    asset: 'assets/images/Learn & Prepare/Basic Requirements = Age, Weight & Health.jpg',
     title: 'Basic requirements: age, weight and health',
     author: 'metrobathandtile.com',
     license: '© metrobathandtile.com — replace, unrelated subject',
     kind: 'photo',
-    sourceUrl:
-        'https://metrobathandtile.com/wp-content/uploads/bathroom-remodel-checklist.jpg',
+    sourceUrl: 'https://metrobathandtile.com/wp-content/uploads/bathroom-remodel-checklist.jpg',
   ),
   ImageCredit(
     asset: 'assets/images/Learn & Prepare/Can I Donate If I Got a Tattoo.jpg',
@@ -169,8 +159,7 @@ const List<ImageCredit> kImageCredits = [
     author: 'ChronicleLive',
     license: '© ChronicleLive — used with attribution',
     kind: 'photo',
-    sourceUrl:
-        'https://i2-prod.chroniclelive.co.uk/article21904589.ece/ALTERNATES/s1200f/0_Coronavirus-Fri-Nov-27-2020.jpg',
+    sourceUrl: 'https://i2-prod.chroniclelive.co.uk/article21904589.ece/ALTERNATES/s1200f/0_Coronavirus-Fri-Nov-27-2020.jpg',
   ),
   ImageCredit(
     asset: 'assets/images/Learn & Prepare/How Often Can You Donate.jpg',
@@ -178,8 +167,7 @@ const List<ImageCredit> kImageCredits = [
     author: 'Pinterest',
     license: '© respective owner — source unverified',
     kind: 'photo',
-    sourceUrl:
-        'https://i.pinimg.com/1200x/82/f4/9d/82f49d97a91592c23d6416f490c1d2c8.jpg',
+    sourceUrl: 'https://i.pinimg.com/1200x/82/f4/9d/82f49d97a91592c23d6416f490c1d2c8.jpg',
   ),
   ImageCredit(
     asset:
@@ -188,18 +176,15 @@ const List<ImageCredit> kImageCredits = [
     author: 'Business Insider',
     license: '© Business Insider — used with attribution',
     kind: 'photo',
-    sourceUrl:
-        'https://i.insider.com/65f34ab9857f90b71522b4e4?width=1000&format=jpeg&auto=webp',
+    sourceUrl: 'https://i.insider.com/65f34ab9857f90b71522b4e4?width=1000&format=jpeg&auto=webp',
   ),
   ImageCredit(
-    asset:
-        'assets/images/Learn & Prepare/What to Bring on Donation Day.jpg',
+    asset: 'assets/images/Learn & Prepare/What to Bring on Donation Day.jpg',
     title: 'What to bring on donation day',
     author: 'Donate Plasma (Webflow CDN)',
     license: '© used with attribution',
     kind: 'photo',
-    sourceUrl:
-        'https://cdn.prod.website-files.com/5f854ebf1a80ea53fd7df5da/67a2fbb7a16262019f19626f_donate-life-saving-plasma_main.jpeg',
+    sourceUrl: 'https://cdn.prod.website-files.com/5f854ebf1a80ea53fd7df5da/67a2fbb7a16262019f19626f_donate-life-saving-plasma_main.jpeg',
   ),
   ImageCredit(
     asset:
@@ -208,8 +193,7 @@ const List<ImageCredit> kImageCredits = [
     author: 'Kajabi CDN',
     license: '© used with attribution',
     kind: 'photo',
-    sourceUrl:
-        'https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/blogs/30933/images/30dSVaBPR7mN2PqJpkDc_sleep-supports-holistic-healing.jpg',
+    sourceUrl: 'https://kajabi-storefronts-production.kajabi-cdn.com/kajabi-storefronts-production/blogs/30933/images/30dSVaBPR7mN2PqJpkDc_sleep-supports-holistic-healing.jpg',
   ),
   ImageCredit(
     asset: 'assets/images/content_drive.jpg',

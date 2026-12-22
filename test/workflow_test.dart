@@ -2144,12 +2144,36 @@ void main() {
         isFalse,
         reason: 'staff cannot cancel a scheduled drive',
       );
-      expect(repo.cancelBloodDrive(live.id, actorId: 'USR-011'), isTrue);
+      expect(
+        repo.cancelBloodDrive(
+          live.id,
+          actorId: 'USR-011',
+          reason: 'Weather warning',
+        ),
+        isTrue,
+      );
       expect(repo.drives.any((d) => d.id == live.id), isFalse);
       expect(repo.cancelledDrives.map((d) => d.id), contains(live.id));
+      expect(
+        repo.allDrives.firstWhere((d) => d.id == live.id).reviewNote,
+        'Weather warning',
+      );
 
       expect(repo.undoDriveCancellation(live.id, actorId: 'USR-011'), isTrue);
       expect(repo.drives.any((d) => d.id == live.id), isTrue);
+      expect(
+        repo.allDrives.firstWhere((d) => d.id == live.id).reviewNote,
+        isNull,
+      );
+    });
+
+    test('demo proposal withdrawal remains synchronous and guarded', () {
+      final repo = TabangRepository.instance;
+      final drive = propose(repo)!;
+
+      expect(repo.withdrawDriveProposal(drive.id, actorId: 'USR-001'), isFalse);
+      expect(repo.withdrawDriveProposal(drive.id, actorId: 'USR-010'), isTrue);
+      expect(repo.allDrives.any((item) => item.id == drive.id), isFalse);
     });
 
     test('unusable proposals are refused', () {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -52,10 +53,53 @@ class _BloodBankPageState extends State<BloodBankPage> {
   String _query = '';
   final Set<String> _selected = {};
 
+  List<BloodUnit> _liveUnits = [];
+  List<BloodUnit> _myLiveHolds = [];
+
+  bool _inventoryLoading = false;
+  Object? _inventoryError;
+
+  bool get _isLive => AppRepository.isLive;
+
+  bool get _canRequest => widget.user.role.canRequestBlood;
+
+  bool get _isOpenNow {
+    final now = DateTime.now();
+    final current = now.hour * 60 + now.minute;
+    final closing = now.weekday <= DateTime.friday ? 20 * 60 : 17 * 60;
+    return current >= 8 * 60 && current < closing;
+  }
+
+  List<BloodUnit> get _inventoryUnits => _isLive ? _liveUnits : _repo.units;
+
+  List<BloodUnit> get _myHolds =>
+      _isLive ? _myLiveHolds : _repo.reservedUnitsFor(widget.user.id);
+
+  List<BloodType> get _shortageTypes {
+    if (!_isLive) return _repo.criticalShortageTypes;
+
+    final now = DateTime.now();
+
+    return BloodType.values.where((type) {
+      return !_liveUnits.any(
+        (unit) => unit.bloodType == type && unit.isUsableAt(now),
+      );
+    }).toList();
+  }
+
+  bool _isOwnHold(BloodUnit unit) {
+    return _myHolds.any((hold) => hold.barcode == unit.barcode);
+  }
+
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+
+    if (_isLive) {
+      _loadLiveInventory();
+    } else {
+      _repo.addListener(_refresh);
+    }
   }
 
   @override
@@ -69,17 +113,40 @@ class _BloodBankPageState extends State<BloodBankPage> {
     if (mounted) setState(() {});
   }
 
-  /// Chapter hours: weekdays 8am-8pm, weekends 8am-5pm.
-  bool get _isOpenNow {
-    final now = DateTime.now();
-    final weekend =
-        now.weekday == DateTime.saturday || now.weekday == DateTime.sunday;
-    return weekend
-        ? now.hour >= 8 && now.hour < 17
-        : now.hour >= 8 && now.hour < 20;
-  }
+  Future<void> _loadLiveInventory({bool showLoading = true}) async {
+    final supabase = AppRepository.supabase;
+    if (supabase == null) return;
 
-  bool get _canRequest => widget.user.role.canRequestBlood;
+    if (showLoading && mounted) {
+      setState(() {
+        _inventoryLoading = true;
+        _inventoryError = null;
+      });
+    }
+
+    try {
+      final results = await Future.wait<List<BloodUnit>>([
+        supabase.bloodUnitsPublic(),
+        supabase.myReservedUnits(widget.user.id),
+      ]);
+
+      if (!mounted) return;
+
+      setState(() {
+        _liveUnits = results[0];
+        _myLiveHolds = results[1];
+        _inventoryError = null;
+        _inventoryLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _inventoryError = error;
+        _inventoryLoading = false;
+      });
+    }
+  }
 
   bool _matchesUnit(
     BloodUnit unit, {
@@ -89,30 +156,27 @@ class _BloodBankPageState extends State<BloodBankPage> {
     BloodComponent? component,
     UnitStatus? status,
   }) {
-    if (_query.isNotEmpty) {
-      final q = _query.toLowerCase();
-      final matches =
-          unit.barcode.toLowerCase().contains(q) ||
-          unit.product.toLowerCase().contains(q) ||
-          unit.storageBay.toLowerCase().contains(q);
-      if (!matches) return false;
-    }
     if (unitType != null && unit.bloodType != unitType) return false;
-    if (component != null && unit.component != component) return false;
-    if (status != null && unit.effectiveStatus(now) != status) return false;
+
     if (recipientType != null &&
-        !Compatibility.canDonateComponentTo(
-          unit.bloodType,
+        !Compatibility.donorsForComponent(
           recipientType,
           unit.component,
-        )) {
+        ).contains(unit.bloodType)) {
       return false;
     }
+
+    if (component != null && unit.component != component) return false;
+    if (status != null && unit.effectiveStatus(now) != status) return false;
+
+    final query = _query.trim().toLowerCase();
+    if (query.isNotEmpty && !unit.barcode.toLowerCase().contains(query)) {
+      return false;
+    }
+
     return true;
   }
 
-  /// Faceted count: the candidate replaces this dropdown's own filter while
-  /// the other filters and the search term stay applied.
   int _unitCount({
     BloodType? unitType,
     BloodType? recipientType,
@@ -120,7 +184,8 @@ class _BloodBankPageState extends State<BloodBankPage> {
     UnitStatus? status,
   }) {
     final now = DateTime.now();
-    return _repo.units
+
+    return _inventoryUnits
         .where(
           (unit) => _matchesUnit(
             unit,
@@ -136,7 +201,8 @@ class _BloodBankPageState extends State<BloodBankPage> {
 
   List<BloodUnit> get _filtered {
     final now = DateTime.now();
-    return _repo.units
+
+    return _inventoryUnits
         .where(
           (unit) => _matchesUnit(
             unit,
@@ -153,8 +219,11 @@ class _BloodBankPageState extends State<BloodBankPage> {
   @override
   Widget build(BuildContext context) {
     final units = _filtered;
-    final shortages = _repo.criticalShortageTypes;
-    final holds = _repo.reservedUnitsFor(widget.user.id);
+    final shortages = _inventoryLoading || _inventoryError != null
+        ? <BloodType>[]
+        : _shortageTypes;
+
+    final holds = _myHolds;
 
     return SingleChildScrollView(
       padding: context.pagePadding,
@@ -167,6 +236,14 @@ class _BloodBankPageState extends State<BloodBankPage> {
                 'Stock at the Davao del Sur chapter, unit holds and '
                 'booked request slots.',
             actions: [
+              if (_isLive)
+                IconButton(
+                  tooltip: 'Refresh inventory',
+                  onPressed: _inventoryLoading
+                      ? null
+                      : () => _loadLiveInventory(),
+                  icon: const Icon(Icons.refresh),
+                ),
               if (_canRequest)
                 FilledButton.icon(
                   onPressed: () => showBloodRequestDialog(context, widget.user),
@@ -196,7 +273,7 @@ class _BloodBankPageState extends State<BloodBankPage> {
           SectionLabel(
             'Inventory units',
             trailing: Text(
-              '${units.length} of ${_repo.units.length}',
+              '${units.length} of ${_inventoryUnits.length}',
               style: TextStyle(fontSize: 12, color: context.textMuted),
             ),
           ),
@@ -204,7 +281,11 @@ class _BloodBankPageState extends State<BloodBankPage> {
             _buildSelectionBar(context),
             const SizedBox(height: TabangSpace.sm),
           ],
-          if (units.isEmpty)
+          if (_isLive &&
+              (_inventoryError != null ||
+                  (_inventoryLoading && _liveUnits.isEmpty)))
+            const SizedBox.shrink()
+          else if (units.isEmpty)
             const EmptyState(
               art: TabangArt.inventory,
               title: 'No units match these filters',
@@ -465,13 +546,7 @@ class _BloodBankPageState extends State<BloodBankPage> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () {
-                      _repo.cancelReservation(
-                        barcode: unit.barcode,
-                        userId: widget.user.id,
-                      );
-                      _showSnack('Hold released for ${unit.barcode}.');
-                    },
+                    onPressed: () => _releaseHold(unit),
                     child: const Text(
                       'Release',
                       style: TextStyle(fontSize: 10.5),
@@ -490,7 +565,10 @@ class _BloodBankPageState extends State<BloodBankPage> {
   Widget _buildStockSummary(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final available = _repo.availableUnits;
+        final now = DateTime.now();
+        final available = _inventoryUnits
+            .where((unit) => unit.isUsableAt(now))
+            .toList();
         final maxCount = BloodType.values
             .map((type) => available.where((u) => u.bloodType == type).length)
             .fold(1, (a, b) => a > b ? a : b);
@@ -869,11 +947,20 @@ class _BloodBankPageState extends State<BloodBankPage> {
   void _requestSelected() {
     final selected = List<String>.of(_selected);
     if (selected.isEmpty) return;
-    final unit = _repo.units.firstWhere(
+
+    final matches = _inventoryUnits.where(
       (candidate) => candidate.barcode == selected.first,
-      orElse: () => _repo.units.first,
     );
+
+    if (matches.isEmpty) {
+      setState(_selected.clear);
+      _showSnack('That unit is no longer in the inventory.');
+      return;
+    }
+
+    final unit = matches.first;
     setState(_selected.clear);
+
     showBloodRequestDialog(
       context,
       widget.user,
@@ -896,6 +983,32 @@ class _BloodBankPageState extends State<BloodBankPage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(TabangSnackBar(content: Text(message)));
+  }
+
+  Future<void> _releaseHold(BloodUnit unit) async {
+    try {
+      if (_isLive) {
+        final released = await AppRepository.supabase!.releaseUnit(
+          unit.barcode,
+          actorId: widget.user.id,
+        );
+
+        if (!released) {
+          _showSnack('No active hold exists for ${unit.barcode}.');
+          await _loadLiveInventory(showLoading: false);
+          return;
+        }
+
+        _showSnack('Hold released for ${unit.barcode}.');
+        await _loadLiveInventory(showLoading: false);
+        return;
+      }
+
+      _repo.cancelReservation(barcode: unit.barcode, userId: widget.user.id);
+      _showSnack('Hold released for ${unit.barcode}.');
+    } catch (error) {
+      _showSnack('Could not release hold: $error');
+    }
   }
 
   // --------------------------------------------------------------- unit list
@@ -926,7 +1039,7 @@ class _BloodBankPageState extends State<BloodBankPage> {
                 width: cardWidth,
                 child: _UnitCard(
                   unit: unit,
-                  userId: widget.user.id,
+                  isMine: _isOwnHold(unit),
                   selected: _selected.contains(unit.barcode),
                   onToggleSelected: () {
                     setState(() {
@@ -937,13 +1050,7 @@ class _BloodBankPageState extends State<BloodBankPage> {
                   },
                   onOpen: () => _showUnitDialog(context, unit),
                   onReserve: () => _reserveOne(unit),
-                  onRelease: () {
-                    _repo.cancelReservation(
-                      barcode: unit.barcode,
-                      userId: widget.user.id,
-                    );
-                    _showSnack('Hold released for ${unit.barcode}.');
-                  },
+                  onRelease: () => _releaseHold(unit),
                 ),
               ),
           ],
@@ -955,7 +1062,13 @@ class _BloodBankPageState extends State<BloodBankPage> {
   void _showUnitDialog(BuildContext context, BloodUnit unit) {
     final now = DateTime.now();
     final effective = unit.effectiveStatus(now);
-    final mine = unit.reservedBy == widget.user.id;
+    final mine = _isOwnHold(unit);
+
+    final ownHold = mine
+        ? _myHolds.firstWhere((hold) => hold.barcode == unit.barcode)
+        : null;
+
+    final heldAt = ownHold?.reservedAt ?? unit.reservedAt;
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1036,12 +1149,8 @@ class _BloodBankPageState extends State<BloodBankPage> {
                         ? 'Held for you'
                         : 'Another member — identity kept private',
                   ),
-                if (unit.reservedAt != null)
-                  _detail(
-                    context,
-                    'Hold placed',
-                    formatDateTime(unit.reservedAt!),
-                  ),
+                if (heldAt != null)
+                  _detail(context, 'Hold placed', formatDateTime(heldAt)),
                 const SizedBox(height: TabangSpace.md),
                 const Divider(),
                 const SizedBox(height: TabangSpace.md),
@@ -1077,11 +1186,7 @@ class _BloodBankPageState extends State<BloodBankPage> {
             OutlinedButton.icon(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                _repo.cancelReservation(
-                  barcode: unit.barcode,
-                  userId: widget.user.id,
-                );
-                _showSnack('Hold released for ${unit.barcode}.');
+                _releaseHold(unit);
               },
               icon: const Icon(Icons.lock_open_outlined, size: 16),
               label: const Text('Release hold'),
@@ -1272,7 +1377,7 @@ class _BloodBankPageState extends State<BloodBankPage> {
 class _UnitCard extends StatefulWidget {
   const _UnitCard({
     required this.unit,
-    required this.userId,
+    required this.isMine,
     required this.selected,
     required this.onToggleSelected,
     required this.onOpen,
@@ -1281,7 +1386,7 @@ class _UnitCard extends StatefulWidget {
   });
 
   final BloodUnit unit;
-  final String userId;
+  final bool isMine;
   final bool selected;
   final VoidCallback onToggleSelected;
   final VoidCallback onOpen;
@@ -1303,7 +1408,7 @@ class _UnitCardState extends State<_UnitCard> {
     final effective = unit.effectiveStatus(now);
     final days = unit.daysUntilExpiry(now);
     final expiringSoon = days >= 0 && days <= 5 && unit.isUsableAt(now);
-    final mine = unit.reservedBy == widget.userId;
+    final mine = widget.isMine;
     final held = unit.reservedBy != null && !mine;
     final selectable = effective == UnitStatus.available || widget.selected;
 

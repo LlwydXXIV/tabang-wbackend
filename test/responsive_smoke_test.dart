@@ -14,11 +14,31 @@ import 'package:tabang/screens/donor/find_donor_page.dart';
 import 'package:tabang/screens/shared/settings_page.dart';
 import 'package:tabang/theme.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient;
+import 'package:tabang/core/app_repo.dart';
+import 'package:tabang/core/supabase/supabase_repository.dart';
+
 /// Narrow-screen smoke tests for the three densest surfaces.
 ///
 /// These do not try to reproduce a full device; they pin the logical viewport
 /// to a small phone and fail on the RenderFlex overflow that a desktop-first
 /// layout would otherwise hide until release.
+
+class _ResponsiveSmokeAuth extends Fake implements GoTrueClient {}
+
+class _ResponsiveSmokeRpc implements RpcExecutor {
+  @override
+  Future<dynamic> call(
+    String fn, {
+    Map<String, dynamic>? params,
+  }) async {
+    if (fn == 'get_request_stock_count') return 4;
+
+    throw UnimplementedError(
+      'Unexpected RPC during responsive smoke test: $fn',
+    );
+  }
+}
 void main() {
   final repo = TabangRepository.instance;
 
@@ -135,6 +155,17 @@ void main() {
 
     expect(find.text('1 unit selected'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    await AppRepository.initializeSupabaseForTesting(
+      SupabaseRepository(
+        auth: _ResponsiveSmokeAuth(),
+        rpc: _ResponsiveSmokeRpc(),
+      ),
+    );
+
+    addTearDown(() async {
+      await AppRepository.disposeSupabase();
+    });
 
     final request = find.text('Request blood').first;
     await tester.ensureVisible(request);

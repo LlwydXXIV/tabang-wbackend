@@ -3907,6 +3907,7 @@ class TabangRepository {
         barangay: 'Dawis',
         urgency: RequestUrgency.routine,
         createdAt: now.subtract(const Duration(days: 4)),
+        status: RequestStatus.open,
       ),
       // One example still waiting for chapter verification, so staff can see
       // the review queue on first sign-in.

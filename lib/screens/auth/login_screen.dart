@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/auth.dart';
+import '../../core/app_repo.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/photo.dart';
@@ -51,26 +51,27 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
 
-    // Small delay so the button state is visible and the check feels real.
-    await Future<void>.delayed(const Duration(milliseconds: 220));
+    try {
+      final repository = AppRepository.supabase;
 
-    final result = AuthService.instance.signIn(
-      email: _emailController.text,
-      password: _passwordController.text,
-    );
+      if (repository == null) {
+        throw StateError('Supabase is not initialized.');
+      }
 
-    if (!mounted) return;
+      await repository.signInWithPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
 
-    if (!result.ok) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = result.error;
+        _error = e.toString().replaceFirst('Exception: ', '');
       });
-      return;
     }
-
-    // The root widget listens to the repository and swaps in the dashboard.
-    setState(() => _busy = false);
   }
 
   void _fillDemo(String email, String password) {
@@ -212,7 +213,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               SizedBox(
                                 height: 46,
                                 child: OutlinedButton.icon(
-                                  onPressed: () => _showOAuthNotice(context),
+                                  onPressed: _busy ? null : _signInWithGoogle,
                                   icon: const Icon(
                                     Icons.g_mobiledata,
                                     size: 22,
@@ -429,30 +430,35 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  void _showOAuthNotice(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Google sign-in not configured'),
-        content: const Text(
-          'Google OAuth 2.0 requires a provisioned OAuth client for this '
-          'build. The credential flow above is fully functional. OAuth is '
-          'listed in the system requirements and remains a deployment '
-          'prerequisite rather than a shipped feature.',
-          style: TextStyle(fontSize: 13, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Understood'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _signInWithGoogle() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+
+    try {
+      final repository = AppRepository.supabase;
+
+      if (repository == null) {
+        throw StateError('Supabase is not initialized.');
+      }
+
+      await repository.signInWithGoogle();
+
+      if (!mounted) return;
+      setState(() => _busy = false);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _busy = false;
+        _error = 'Google sign-in could not be started. Please try again.';
+      });
+    }
   }
 }
 
-/// Suppresses the persistent Material scrollbar for the login form.
+/// Suppresses the persistent Material scrollbar
 ///
 /// The form still scrolls normally (wheel, drag and the transient [Scrollbar]
 /// around the view), but desktop-web builds no longer reserve a visible rail

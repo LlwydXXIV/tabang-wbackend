@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -34,6 +35,11 @@ class DonorHubPage extends StatefulWidget {
 
 class _DonorHubPageState extends State<DonorHubPage> {
   final TabangRepository _repo = TabangRepository.instance;
+  bool _liveMode = false;
+  bool _liveLoading = false;
+  String? _liveError;
+  AppUser? _liveUser;
+  DonorApplication? _liveApplication;
 
   /// Eligibility is component-specific (whole blood/RBC 84 days, platelets
   /// 14 days, plasma 28 days). The donor can select several components at once
@@ -44,13 +50,54 @@ class _DonorHubPageState extends State<DonorHubPage> {
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    _liveMode = AppRepository.isLive;
+    if (_liveMode) {
+      _liveLoading = true;
+      _loadLiveState();
+    } else {
+      _repo.addListener(_refresh);
+    }
+  }
+
+  @override
+  void didUpdateWidget(DonorHubPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_liveMode && oldWidget.user.id != widget.user.id) {
+      _loadLiveState();
+    }
   }
 
   @override
   void dispose() {
-    _repo.removeListener(_refresh);
+    if (!_liveMode) _repo.removeListener(_refresh);
     super.dispose();
+  }
+
+  Future<void> _loadLiveState() async {
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    if (mounted)
+      setState(() {
+        _liveLoading = true;
+        _liveError = null;
+      });
+    try {
+      final profile = await backend.currentUser();
+      final application = await backend.donorApplicationForUser(widget.user.id);
+      if (!mounted) return;
+      setState(() {
+        _liveUser = profile ?? widget.user;
+        _liveApplication = application;
+        _liveLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _liveLoading = false;
+        _liveError =
+            'Donor information could not be loaded. Check your connection.';
+      });
+    }
   }
 
   void _refresh() {
@@ -58,8 +105,13 @@ class _DonorHubPageState extends State<DonorHubPage> {
   }
 
   Future<void> _registerAsDonor() async {
-    final submitted = await showDonorRegistrationDialog(context, widget.user);
+    final submitted = await showDonorRegistrationDialog(
+      context,
+      _liveUser ?? widget.user,
+    );
     if (!mounted || !submitted) return;
+    if (_liveMode) await _loadLiveState();
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -88,9 +140,65 @@ class _DonorHubPageState extends State<DonorHubPage> {
 
   @override
   Widget build(BuildContext context) {
-    final user = _repo.userById(widget.user.id) ?? widget.user;
-    if (user.role == UserRole.donor) return _buildDonor(context, user);
-    return _buildJoin(context, user);
+    if (_liveMode && _liveLoading && _liveUser == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final user = _liveMode
+        ? (_liveUser ?? widget.user)
+        : (_repo.userById(widget.user.id) ?? widget.user);
+    final content = user.role == UserRole.donor
+        ? _buildDonor(context, user)
+        : _buildJoin(context, user);
+    if (_liveError == null) return content;
+    return Column(
+      children: [
+        MaterialBanner(
+          content: Text(_liveError!),
+          actions: [
+            TextButton(onPressed: _loadLiveState, child: const Text('Retry')),
+          ],
+        ),
+        Expanded(child: content),
+      ],
+    );
+  }
+
+  Future<void> _setAvailability(AppUser user, bool value) async {
+    if (!_liveMode) {
+      _repo.setDonorAvailability(user.id, value);
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final updated = await AppRepository.supabase!.setDonorAvailabilityLive(
+        value,
+      );
+      if (!mounted) return;
+      setState(() => _liveUser = updated);
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not update donor availability.')),
+      );
+    }
+  }
+
+  Future<void> _markActive(AppUser user) async {
+    if (!_liveMode) {
+      _repo.markActive(user.id);
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final updated = await AppRepository.supabase!.markDonorActiveLive();
+      if (!mounted) return;
+      setState(() => _liveUser = updated);
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not update your activity status.')),
+      );
+    }
   }
 
   Widget _buildJoin(BuildContext context, AppUser user) {
@@ -554,7 +662,9 @@ class _DonorHubPageState extends State<DonorHubPage> {
   Widget _buildDonor(BuildContext context, AppUser user) {
     final eligibility = EligibilityEngine.evaluate(user);
     final nextDate = eligibility.eligibleFrom;
-    final application = _repo.donorApplicationFor(user.id);
+    final application = _liveMode
+        ? _liveApplication
+        : _repo.donorApplicationFor(user.id);
     return SingleChildScrollView(
       padding: context.pagePadding,
       child: Column(
@@ -824,9 +934,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
             children: [
               for (final component in BloodComponent.values)
                 Tooltip(
-                  message: offered(component)
-                      ? ''
-                      : 'Limited by chapter staff — not offered for this donor.',
+                  message: offered(component) ? '' : 'Limited by chapter staff — not offered for this donor.',
                   child: FilterChip(
                     label: Text(component.label),
                     selected: selected.contains(component),
@@ -1042,8 +1150,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
               ),
               Switch(
                 value: user.isAvailable,
-                onChanged: (value) =>
-                    _repo.setDonorAvailability(user.id, value),
+                onChanged: (value) => _setAvailability(user, value),
               ),
             ],
           ),
@@ -1075,7 +1182,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => _repo.markActive(user.id),
+                    onPressed: () => _markActive(user),
                     child: const Text("I'm active"),
                   ),
                 ],

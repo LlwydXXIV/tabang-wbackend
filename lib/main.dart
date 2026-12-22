@@ -1,9 +1,16 @@
+import 'dart:async';
+
+import 'core/supabase/supabase_repository.dart';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'core/app_repo.dart';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 
-import 'core/auth.dart';
 import 'core/models.dart';
 import 'core/repository.dart';
 import 'screens/auth/login_screen.dart';
@@ -15,7 +22,15 @@ import 'widgets/layout.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  AuthService.instance.bootstrap();
+
+  await Supabase.initialize(
+    url: 'https://wjmjicuoeazjpjjkrnmt.supabase.co',
+    publishableKey: 'sb_publishable_VFqpJpbN0HAmZwBMXQYCOw_vbloxTa2',
+  );
+
+  final client = Supabase.instance.client;
+  await AppRepository.initializeSupabase(client);
+
   runApp(const TabangApp());
 }
 
@@ -33,36 +48,114 @@ class TabangApp extends StatefulWidget {
 }
 
 class _TabangAppState extends State<TabangApp> {
-  final TabangRepository _repo = TabangRepository.instance;
+  AppUser? _user;
+  bool _sessionLoading = true;
+  String? _sessionError;
 
-  /// Light is the default. Dark remains an explicit choice in Settings; the
-  /// operating-system theme is deliberately not followed so the community
-  /// surfaces keep their warm, high-contrast presentation.
+  StreamSubscription? _authSubscription;
+  int _authStateRevision = 0;
+
   ThemeMode _themeMode = ThemeMode.light;
-
-  /// Slim rails: hide the bottom-bar labels and keep the side rail at icon
-  /// width. Chosen in Settings; off by default so the first run shows the
-  /// labelled navigation, and the sidebar pin stays in charge of the rail.
   bool _compactNav = false;
-
-  /// Whether desktop sidebars stay pinned open. Chosen in Settings and shared
-  /// by both shells so the preference survives role changes.
   bool _railPinned = true;
 
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_onRepoChanged);
+
+    final repository = AppRepository.supabase;
+
+    if (repository == null) {
+      _sessionLoading = false;
+      _sessionError = 'Supabase is not initialized.';
+      return;
+    }
+
+    // Listen for login, logout, and restored-session events.
+    _authSubscription = repository.onAuthStateChange.listen(
+      (event) async {
+        final revision = ++_authStateRevision;
+
+        try {
+          if (event.userId == null) {
+            if (!mounted) return;
+            setState(() {
+              _user = null;
+              _sessionLoading = false;
+              _sessionError = null;
+            });
+            return;
+          }
+
+          // Hide the previous account while the new auth id's profile is
+          // loading. In particular, this disposes account-scoped request
+          // snapshots before a second user's shell can be shown.
+          if (_user?.id != event.userId) {
+            if (!mounted) return;
+            setState(() {
+              _user = null;
+              _sessionLoading = true;
+              _sessionError = null;
+            });
+          }
+
+          final user = await repository.currentUser();
+
+          if (!mounted || revision != _authStateRevision) return;
+
+          setState(() {
+            _user = user;
+            _sessionLoading = false;
+            _sessionError = null;
+          });
+        } catch (e) {
+          if (!mounted || revision != _authStateRevision) return;
+          setState(() {
+            _sessionLoading = false;
+            _sessionError = e.toString();
+          });
+        }
+      },
+      onError: (Object error) {
+        if (!mounted) return;
+        setState(() {
+          _sessionLoading = false;
+          _sessionError = error.toString();
+        });
+      },
+    );
+
+    // Restore the existing Supabase session on application startup.
+    _restoreSession(repository);
+  }
+
+  Future<void> _restoreSession(SupabaseRepository repository) async {
+    final revision = _authStateRevision;
+
+    try {
+      final user = await repository.currentUser();
+
+      if (!mounted || revision != _authStateRevision) return;
+
+      setState(() {
+        _user = user;
+        _sessionLoading = false;
+        _sessionError = null;
+      });
+    } catch (e) {
+      if (!mounted || revision != _authStateRevision) return;
+
+      setState(() {
+        _sessionLoading = false;
+        _sessionError = e.toString();
+      });
+    }
   }
 
   @override
   void dispose() {
-    _repo.removeListener(_onRepoChanged);
+    _authSubscription?.cancel();
     super.dispose();
-  }
-
-  void _onRepoChanged() {
-    if (mounted) setState(() {});
   }
 
   void _setThemeMode(ThemeMode mode) {
@@ -79,31 +172,58 @@ class _TabangAppState extends State<TabangApp> {
 
   @override
   Widget build(BuildContext context) {
-    final user = _repo.currentUser;
-
     return MaterialApp(
       title: 'TABANG',
       debugShowCheckedModeBanner: false,
       theme: TabangTheme.light,
       darkTheme: TabangTheme.dark,
       themeMode: _themeMode,
-      // Flutter's default web scroll behaviour only accepts touch drags. That
-      // left every horizontal rail impossible to move with a mouse, which is
-      // the "can't scroll" failure users hit on desktop.
       scrollBehavior: const TabangScrollBehavior(),
-      // Non-edge-to-edge by design: reserve the system status and gesture/nav
-      // insets around the whole navigator. Text never sits under the clock,
-      // and the bottom bar never collides with gesture navigation.
       builder: (context, child) => DecoratedBox(
-        // A barely-there wash keeps large empty pages from reading as flat
-        // sheets of grey without competing with cards and the map.
         decoration: BoxDecoration(
           gradient: TabangGradients.page(context),
           color: Theme.of(context).scaffoldBackgroundColor,
         ),
         child: SafeArea(child: child ?? const SizedBox.shrink()),
       ),
-      home: _buildHome(user),
+      home: _sessionLoading
+          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          : _sessionError != null
+          ? Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cloud_off_outlined, size: 42),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Unable to load your account.',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(_sessionError!, textAlign: TextAlign.center),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: () {
+                          final repository = AppRepository.supabase;
+                          if (repository != null) {
+                            setState(() {
+                              _sessionLoading = true;
+                              _sessionError = null;
+                            });
+                            _restoreSession(repository);
+                          }
+                        },
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : _buildHome(_user),
     );
   }
 
@@ -115,8 +235,6 @@ class _TabangAppState extends State<TabangApp> {
       );
     }
 
-    // Staff and admins share the administrative shell; donors and recipients
-    // share the community shell. This is the only place role routing happens.
     if (user.role.isAdminSide) {
       return _guardExit(
         AdminShell(
@@ -144,18 +262,17 @@ class _TabangAppState extends State<TabangApp> {
     );
   }
 
-  /// On a phone the system back gesture would otherwise drop the user straight
-  /// out of the app, so ask first. Web and desktop keep the default behaviour:
-  /// the browser back button has to keep working on the web build.
   Widget _guardExit(Widget shell) {
     if (kIsWeb ||
         MediaQuery.sizeOf(context).width >= TabangBreakpoints.navigationRail) {
       return shell;
     }
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
+
         final leave = await confirmAction(
           context,
           title: 'Exit app?',
@@ -164,12 +281,15 @@ class _TabangAppState extends State<TabangApp> {
               'device and can pick up where you left off.',
           confirmLabel: 'Leave',
         );
+
         if (leave) await SystemNavigator.pop();
       },
       child: shell,
     );
   }
 }
+
+/// Allows click-and-drag scrolling with a mouse or trackpad on every
 
 /// Allows click-and-drag scrolling with a mouse or trackpad on every
 /// scrollable, including the horizontal Discover rails. Flutter only enables

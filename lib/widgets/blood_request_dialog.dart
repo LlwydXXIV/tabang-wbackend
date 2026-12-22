@@ -1,6 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../core/app_repo.dart';
+
 import '../core/models.dart';
 import '../core/repository.dart';
 import '../theme.dart';
@@ -40,6 +42,17 @@ Future<void> showBloodRequestDialog(
   BloodType? initialBloodType,
 }) async {
   final repo = TabangRepository.instance;
+  final liveRepo = AppRepository.supabase;
+
+  if (liveRepo == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const TabangSnackBar(
+        content: Text('The live backend is not available. Please try again.'),
+      ),
+    );
+    return;
+  }
+
   final formKey = GlobalKey<FormState>();
   final patientController = TextEditingController();
   final unitsController = TextEditingController(text: '1');
@@ -56,20 +69,45 @@ Future<void> showBloodRequestDialog(
   // is pre-ticked: a checkbox is not evidence, so every required document
   // starts empty and submission waits for the real upload.
   final documents = <String, RequestDocument>{};
+
+  late int initialAvailableUnits;
+
+  try {
+    initialAvailableUnits = await liveRepo.compatibleAvailableUnitCount(
+      recipientType: bloodType,
+      component: component,
+    );
+  } catch (_) {
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const TabangSnackBar(
+        content: Text('Could not check blood-bank inventory. Try again.'),
+      ),
+    );
+    return;
+  }
+
+  var availableUnits = initialAvailableUnits;
+  var checkingStock = false;
+  var stockCheckError = false;
+  var submitting = false;
+  var stockCheckGeneration = 0;
+
   var postToDonors = true;
 
   final slots = repo.bloodBankSlots(days: 14);
   DateTime? scheduledFor = slots.isEmpty ? null : slots.first;
+
+  if (!context.mounted) return;
 
   await showDialog<void>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
         final unitsNeeded = int.tryParse(unitsController.text.trim()) ?? 1;
-        final availableUnits = repo
-            .compatibleUnitsFor(recipientType: bloodType, component: component)
-            .length;
-        final hasStock = availableUnits > 0;
+        final hasStock = availableUnits >= unitsNeeded;
+        final hasAnyStock = availableUnits > 0;
 
         final slotDays = <DateTime>[];
         for (final slot in slots) {
@@ -108,7 +146,47 @@ Future<void> showBloodRequestDialog(
         final canSubmit =
             hasRequiredDocuments &&
             scheduledFor != null &&
-            (!needsDonorNetwork || postToDonors);
+            !checkingStock &&
+            !stockCheckError &&
+            (!needsDonorNetwork || postToDonors) &&
+            !submitting;
+
+        Future<void> refreshStock() async {
+          final generation = ++stockCheckGeneration;
+          final selectedBloodType = bloodType;
+          final selectedComponent = component;
+
+          setDialogState(() {
+            checkingStock = true;
+            stockCheckError = false;
+          });
+
+          try {
+            final count = await liveRepo.compatibleAvailableUnitCount(
+              recipientType: selectedBloodType,
+              component: selectedComponent,
+            );
+
+            if (!dialogContext.mounted || generation != stockCheckGeneration) {
+              return;
+            }
+
+            setDialogState(() {
+              availableUnits = count;
+              checkingStock = false;
+              stockCheckError = false;
+            });
+          } catch (_) {
+            if (!dialogContext.mounted || generation != stockCheckGeneration) {
+              return;
+            }
+
+            setDialogState(() {
+              checkingStock = false;
+              stockCheckError = true;
+            });
+          }
+        }
 
         /// Opens the platform file picker and stores the chosen file for
         /// [kind]. Kept inside the builder so it can call [setDialogState].
@@ -151,48 +229,75 @@ Future<void> showBloodRequestDialog(
           }
         }
 
-        void submit() {
-          if (!formKey.currentState!.validate()) return;
+        Future<void> submit() async {
+          if (submitting || !formKey.currentState!.validate()) return;
           if (!canSubmit) return;
-          final created = repo.addRequest(
-            requesterId: user.id,
-            patientAlias: patientController.text.trim(),
-            bloodType: bloodType,
-            component: component,
-            unitsNeeded: int.parse(unitsController.text.trim()),
-            hospital: hospital,
-            barangay: barangay,
-            urgency: urgency,
-            source: hasStock
-                ? RequestSource.bloodBank
-                : RequestSource.donorNetwork,
-            note: noteController.text.trim().isEmpty
-                ? null
-                : noteController.text.trim(),
-            documents: documents.values.toList(growable: false),
-            scheduledFor: scheduledFor,
-            postToDonorNetwork: postToDonors,
-          );
-          if (created == null) {
+
+          setDialogState(() => submitting = true);
+
+          try {
+            final created = await liveRepo.submitBloodRequest(
+              patientAlias: patientController.text.trim(),
+              bloodType: bloodType,
+              component: component,
+              unitsNeeded: int.parse(unitsController.text.trim()),
+              hospital: hospital,
+              barangay: barangay,
+              urgency: urgency,
+              note: noteController.text.trim().isEmpty
+                  ? null
+                  : noteController.text.trim(),
+              documents: documents.values.toList(growable: false),
+              scheduledFor: scheduledFor!,
+              postToDonorNetwork: postToDonors,
+            );
+
+            if (!dialogContext.mounted) return;
+
+            Navigator.pop(dialogContext);
+
             ScaffoldMessenger.of(context).showSnackBar(
-              const TabangSnackBar(
+              TabangSnackBar(
                 content: Text(
-                  'That submission is incomplete. Check the documents and the '
-                  'blood-bank slot.',
+                  'Request ${created.id} submitted. Chapter staff will '
+                  'verify the documents before it is posted.',
                 ),
               ),
             );
-            return;
+          } catch (error) {
+            if (!dialogContext.mounted) return;
+
+            setDialogState(() => submitting = false);
+
+            final raw = error.toString();
+            final message =
+                raw.contains('insufficient_stock_donor_network_required')
+                ? 'There are not enough compatible units. Enable donor '
+                      'network posting to continue.'
+                : raw.contains('outside_blood_bank_schedule') ||
+                      raw.contains('invalid_schedule')
+                ? 'That appointment slot is no longer valid. Choose '
+                      'another slot.'
+                : raw.contains('document_upload_missing')
+                ? 'A document upload could not be verified. Attach the '
+                      'documents again.'
+                : raw.contains('not_authenticated') ||
+                      raw.contains('authentication_required')
+                ? 'Your session has expired. Sign in again.'
+                : raw.contains('request_not_allowed')
+                ? 'Your account is not allowed to submit blood requests.'
+                : raw.contains('invalid_request_location')
+                ? 'The selected hospital or barangay is no longer available.'
+                : raw.contains('required_documents_missing')
+                ? 'Attach all three required documents before submitting.'
+                : raw.contains('invalid_request_details')
+                ? 'Some request details are invalid. Review the form and try again.'
+                : 'The request could not be submitted. Please check your '
+                      'connection and try again.';
+
+            ScaffoldMessenger.of(dialogContext)
+                .showSnackBar(TabangSnackBar(content: Text(message)));
           }
-          Navigator.pop(dialogContext);
-          ScaffoldMessenger.of(context).showSnackBar(
-            TabangSnackBar(
-              content: Text(
-                'Request ${created.id} submitted. Chapter staff will verify '
-                'the documents before it is posted.',
-              ),
-            ),
-          );
         }
 
         return AlertDialog(
@@ -252,9 +357,11 @@ Future<void> showBloodRequestDialog(
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) => setDialogState(
-                              () => bloodType = v ?? bloodType,
-                            ),
+                            onChanged: (v) {
+                              if (v == null || submitting) return;
+                              setDialogState(() => bloodType = v);
+                              refreshStock();
+                            },
                           ),
                         ),
                         const SizedBox(width: TabangSpace.md),
@@ -297,9 +404,11 @@ Future<void> showBloodRequestDialog(
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) => setDialogState(
-                              () => component = v ?? component,
-                            ),
+                            onChanged: (v) {
+                              if (v == null || submitting) return;
+                              setDialogState(() => component = v);
+                              refreshStock();
+                            },
                           ),
                         ),
                         const SizedBox(width: TabangSpace.md),
@@ -502,7 +611,9 @@ Future<void> showBloodRequestDialog(
                     Container(
                       padding: const EdgeInsets.all(TabangSpace.sm),
                       decoration: BoxDecoration(
-                        color: hasStock
+                        color: stockCheckError
+                            ? TabangColors.warning.withValues(alpha: 0.10)
+                            : hasStock
                             ? TabangColors.success.withValues(alpha: 0.08)
                             : TabangColors.warning.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(TabangRadius.xs),
@@ -511,27 +622,38 @@ Future<void> showBloodRequestDialog(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
-                            hasStock
+                            stockCheckError
+                                ? Icons.warning_amber_outlined
+                                : checkingStock
+                                ? Icons.sync
+                                : hasStock
                                 ? Icons.inventory_2_outlined
                                 : Icons.people_outline,
                             size: 15,
-                            color: hasStock
+                            color: hasStock && !stockCheckError
                                 ? TabangColors.success
                                 : TabangColors.warning,
                           ),
                           const SizedBox(width: TabangSpace.sm),
                           Expanded(
                             child: Text(
-                              hasStock
+                              stockCheckError
+                                  ? 'Could not check inventory. Please try changing the '
+                                        'blood type or component to retry.'
+                                  : checkingStock
+                                  ? 'Checking compatible blood-bank inventory...'
+                                  : hasStock
                                   ? '$availableUnits compatible '
-                                        '${component.label.toLowerCase()} unit'
-                                        '${availableUnits == 1 ? '' : 's'} '
-                                        'in stock. The blood bank can process '
-                                        'this request after verification.'
+                                        '${component.label.toLowerCase()} units in stock. '
+                                        'The blood bank can process this request after verification.'
+                                  : hasAnyStock
+                                  ? 'Only $availableUnits compatible '
+                                        '${component.label.toLowerCase()} units are available, '
+                                        'but $unitsNeeded are needed. Enable donor network posting '
+                                        'to cover the shortage.'
                                   : 'No compatible '
-                                        '${component.label.toLowerCase()} stock '
-                                        'right now. The request must be posted '
-                                        'to the donor network.',
+                                        '${component.label.toLowerCase()} stock right now. '
+                                        'The request must be posted to the donor network.',
                               style: const TextStyle(
                                 fontSize: 11.5,
                                 height: 1.5,
@@ -541,17 +663,7 @@ Future<void> showBloodRequestDialog(
                         ],
                       ),
                     ),
-                    if (hasStock && availableUnits < unitsNeeded) ...[
-                      const SizedBox(height: TabangSpace.xs),
-                      Text(
-                        'Only $availableUnits of $unitsNeeded requested units '
-                        'are in stock; the donor network can cover the rest.',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: dialogContext.textMuted,
-                        ),
-                      ),
-                    ],
+
                     const SizedBox(height: TabangSpace.sm),
                     CheckboxListTile(
                       dense: true,
@@ -586,7 +698,7 @@ Future<void> showBloodRequestDialog(
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
+              onPressed: submitting ? null : () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
             ),
             ElevatedButton.icon(

@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
+import '../../core/supabase/public_table_change_hub.dart';
+import '../../core/supabase/supabase_repository.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/digos_vector_map.dart';
@@ -36,21 +41,94 @@ class DriveManagementPage extends StatefulWidget {
 
 class _DriveManagementPageState extends State<DriveManagementPage> {
   final TabangRepository _repo = TabangRepository.instance;
+  late final bool _liveMode;
+  final Set<String> _busyDriveIds = {};
+  List<BloodDrive> _liveDrives = const [];
+  bool _liveLoadInProgress = false;
+  bool _refreshAfterLoad = false;
+  bool _submittingProposal = false;
+  String? _liveLoadError;
+  Timer? _liveRefreshTimer;
+  PublicTableChangeSubscription? _driveSubscription;
 
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    _liveMode = AppRepository.isLive;
+    if (_liveMode) {
+      _driveSubscription = AppRepository.supabase?.listenToPublicTables({
+        'blood_drives_public',
+      }, _scheduleLiveRefresh);
+      unawaited(_loadLiveDrives());
+    } else {
+      _repo.addListener(_refresh);
+    }
   }
 
   @override
   void dispose() {
+    _driveSubscription?.cancel();
+    _liveRefreshTimer?.cancel();
     _repo.removeListener(_refresh);
     super.dispose();
   }
 
   void _refresh() {
     if (mounted) setState(() {});
+  }
+
+  List<BloodDrive> get _allDrives => _liveMode ? _liveDrives : _repo.allDrives;
+
+  void _scheduleLiveRefresh(String _) {
+    _liveRefreshTimer?.cancel();
+    _liveRefreshTimer = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) unawaited(_loadLiveDrives(showLoading: false));
+    });
+  }
+
+  Future<void> _loadLiveDrives({bool showLoading = true}) async {
+    final supabase = AppRepository.supabase;
+    if (!mounted) return;
+    if (supabase == null) {
+      setState(() {
+        _liveLoadError = 'Supabase is unavailable. Reconnect and retry.';
+      });
+      return;
+    }
+    if (_liveLoadInProgress) {
+      _refreshAfterLoad = true;
+      return;
+    }
+
+    _liveLoadInProgress = true;
+    if (showLoading) {
+      setState(() {
+        _liveLoadError = null;
+      });
+    }
+
+    try {
+      final drives = await supabase.allDrives();
+      if (!mounted) return;
+      setState(() {
+        _liveDrives = drives;
+        _liveLoadError = null;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load staff blood drives: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        setState(() {
+          _liveLoadError = 'Could not load the drive list. Please retry.';
+        });
+      }
+    } finally {
+      _liveLoadInProgress = false;
+      if (_refreshAfterLoad && mounted) {
+        _refreshAfterLoad = false;
+        unawaited(_loadLiveDrives(showLoading: false));
+      }
+    }
   }
 
   /// Only an admin approves, rejects or cancels; staff can propose.
@@ -62,14 +140,17 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   @override
   Widget build(BuildContext context) {
     final pad = context.pagePadding;
-    final pending = _repo.pendingDrives;
+    final allDrives = _allDrives;
+    final pending = allDrives
+        .where((d) => d.approval == DriveApproval.pending)
+        .toList();
     final scheduled =
-        _repo.allDrives
-            .where((d) => d.approval == DriveApproval.approved)
-            .toList()
+        allDrives.where((d) => d.approval == DriveApproval.approved).toList()
           ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-    final cancelled = _repo.cancelledDrives;
-    final rejected = _repo.allDrives
+    final cancelled = allDrives
+        .where((d) => d.approval == DriveApproval.cancelled)
+        .toList();
+    final rejected = allDrives
         .where((d) => d.approval == DriveApproval.rejected)
         .toList();
 
@@ -80,6 +161,23 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_liveMode && _liveLoadInProgress) const LinearProgressIndicator(),
+          if (_liveLoadError != null) ...[
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_liveLoadError!),
+                  TextButton.icon(
+                    onPressed: () => unawaited(_loadLiveDrives()),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: TabangSpace.md),
+          ],
           if (!widget.embedded)
             PageHeader(
               title: 'Blood drives',
@@ -89,7 +187,9 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               actions: [
                 if (_canPropose)
                   FilledButton.icon(
-                    onPressed: () => _openAddDrive(),
+                    onPressed: _submittingProposal
+                        ? null
+                        : () => _openAddDrive(),
                     icon: const Icon(Icons.add, size: 15),
                     label: const Text('Add drive'),
                   ),
@@ -117,7 +217,9 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                 ),
                 if (_canPropose)
                   FilledButton.icon(
-                    onPressed: () => _openAddDrive(),
+                    onPressed: _submittingProposal
+                        ? null
+                        : () => _openAddDrive(),
                     icon: const Icon(Icons.add, size: 15),
                     label: const Text('Add drive'),
                   ),
@@ -180,6 +282,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
   Widget _pendingCard(BuildContext context, BloodDrive drive) {
     final proposer = _repo.userById(drive.proposedById ?? '');
+    final busy = _busyDriveIds.contains(drive.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: TabangSpace.sm),
       child: SurfaceCard(
@@ -215,11 +318,11 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               children: [
                 if (_isAdmin) ...[
                   FilledButton(
-                    onPressed: () => _approve(drive),
+                    onPressed: busy ? null : () => _approve(drive),
                     child: const Text('Approve'),
                   ),
                   TextButton(
-                    onPressed: () => _reject(drive),
+                    onPressed: busy ? null : () => _reject(drive),
                     child: const Text('Reject'),
                   ),
                 ] else
@@ -227,9 +330,9 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                     'An admin must approve this before it is published.',
                     style: TextStyle(fontSize: 11.5, color: context.textMuted),
                   ),
-                if (_isAdmin || drive.proposedById == widget.currentUser.id)
+                if (_canPropose || drive.proposedById == widget.currentUser.id)
                   TextButton(
-                    onPressed: () => _withdraw(drive),
+                    onPressed: busy ? null : () => _withdraw(drive),
                     child: const Text('Withdraw'),
                   ),
               ],
@@ -241,6 +344,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   }
 
   Widget _scheduledCard(BuildContext context, BloodDrive drive) {
+    final busy = _busyDriveIds.contains(drive.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: TabangSpace.sm),
       child: SurfaceCard(
@@ -264,7 +368,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  onPressed: () => _cancel(drive),
+                  onPressed: busy ? null : () => _cancel(drive),
                   icon: const Icon(Icons.event_busy_outlined, size: 16),
                   label: const Text('Cancel drive'),
                 ),
@@ -277,6 +381,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   }
 
   Widget _rejectedCard(BuildContext context, BloodDrive drive) {
+    final busy = _busyDriveIds.contains(drive.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: TabangSpace.sm),
       child: SurfaceCard(
@@ -300,7 +405,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: () => _undoRejection(drive),
+                  onPressed: busy ? null : () => _undoRejection(drive),
                   child: const Text('Back to the queue'),
                 ),
               ),
@@ -312,6 +417,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   }
 
   Widget _cancelledCard(BuildContext context, BloodDrive drive) {
+    final busy = _busyDriveIds.contains(drive.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: TabangSpace.sm),
       child: SurfaceCard(
@@ -331,7 +437,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: () => _restore(drive),
+                  onPressed: busy ? null : () => _restore(drive),
                   child: const Text('Restore drive'),
                 ),
               ),
@@ -378,19 +484,28 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       confirmLabel: 'Approve',
     );
     if (!ok || !mounted) return;
-    final approved = _repo.approveDrive(
-      drive.id,
-      actorId: widget.currentUser.id,
+    final approved = await _runDriveAction(
+      drive: drive,
+      operation: 'approve this drive',
+      liveAction: (supabase) => supabase.approveDrive(drive.id),
+      demoAction: () =>
+          _repo.approveDrive(drive.id, actorId: widget.currentUser.id),
     );
+    if (approved == null || !mounted) return;
     _report(
       context,
       approved
           ? '${drive.title} is scheduled.'
           : 'That drive is no longer pending.',
       undo: approved
-          ? () => _repo.undoDriveApproval(
-              drive.id,
-              actorId: widget.currentUser.id,
+          ? () => _runDriveAction(
+              drive: drive,
+              operation: 'undo this approval',
+              liveAction: (supabase) => supabase.undoDriveApproval(drive.id),
+              demoAction: () => _repo.undoDriveApproval(
+                drive.id,
+                actorId: widget.currentUser.id,
+              ),
             )
           : null,
       undone: 'Approval undone; the drive is back in the queue.',
@@ -435,21 +550,38 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
-    final rejected = _repo.rejectDriveProposal(
-      drive.id,
-      actorId: widget.currentUser.id,
-      reason: reason.text,
+    if (confirmed != true || !mounted) {
+      reason.dispose();
+      return;
+    }
+    final reasonText = reason.text;
+    reason.dispose();
+    final rejected = await _runDriveAction(
+      drive: drive,
+      operation: 'reject this drive',
+      liveAction: (supabase) =>
+          supabase.rejectDriveProposal(drive.id, reason: reasonText),
+      demoAction: () => _repo.rejectDriveProposal(
+        drive.id,
+        actorId: widget.currentUser.id,
+        reason: reasonText,
+      ),
     );
+    if (rejected == null || !mounted) return;
     _report(
       context,
       rejected
           ? '${drive.title} was rejected.'
           : 'That drive is no longer pending.',
       undo: rejected
-          ? () => _repo.undoDriveRejection(
-              drive.id,
-              actorId: widget.currentUser.id,
+          ? () => _runDriveAction(
+              drive: drive,
+              operation: 'undo this rejection',
+              liveAction: (supabase) => supabase.undoDriveRejection(drive.id),
+              demoAction: () => _repo.undoDriveRejection(
+                drive.id,
+                actorId: widget.currentUser.id,
+              ),
             )
           : null,
       undone: 'Rejection undone; the drive is back in the queue.',
@@ -457,29 +589,77 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   }
 
   Future<void> _cancel(BloodDrive drive) async {
-    final ok = await confirmAction(
-      context,
-      title: 'Cancel this drive?',
-      message:
-          '${drive.title} will be removed from the donor Home page and the map. '
-          'You can restore it from here, or with Undo.',
-      confirmLabel: 'Cancel drive',
-      destructive: true,
+    final reason = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancel this drive?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${drive.title} will be removed from donor listings. You can '
+              'restore it later.',
+              style: TextStyle(fontSize: 12.5, color: dialogContext.textMuted),
+            ),
+            const SizedBox(height: TabangSpace.sm),
+            TextField(
+              controller: reason,
+              autofocus: true,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Reason (optional)',
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep drive'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Cancel drive'),
+          ),
+        ],
+      ),
     );
-    if (!ok || !mounted) return;
-    final cancelled = _repo.cancelBloodDrive(
-      drive.id,
-      actorId: widget.currentUser.id,
+    if (confirmed != true || !mounted) {
+      reason.dispose();
+      return;
+    }
+    final reasonText = reason.text;
+    reason.dispose();
+    final cancelled = await _runDriveAction(
+      drive: drive,
+      operation: 'cancel this drive',
+      liveAction: (supabase) =>
+          supabase.cancelBloodDrive(drive.id, reason: reasonText),
+      demoAction: () => _repo.cancelBloodDrive(
+        drive.id,
+        actorId: widget.currentUser.id,
+        reason: reasonText,
+      ),
     );
+    if (cancelled == null || !mounted) return;
     _report(
       context,
       cancelled
           ? '${drive.title} was cancelled.'
           : 'That drive is not scheduled.',
       undo: cancelled
-          ? () => _repo.undoDriveCancellation(
-              drive.id,
-              actorId: widget.currentUser.id,
+          ? () => _runDriveAction(
+              drive: drive,
+              operation: 'undo this cancellation',
+              liveAction: (supabase) =>
+                  supabase.undoDriveCancellation(drive.id),
+              demoAction: () => _repo.undoDriveCancellation(
+                drive.id,
+                actorId: widget.currentUser.id,
+              ),
             )
           : null,
       undone: 'Cancellation undone; the drive is scheduled again.',
@@ -495,37 +675,85 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       destructive: true,
     );
     if (!ok || !mounted) return;
-    final withdrawn = _repo.withdrawDriveProposal(
-      drive.id,
-      actorId: widget.currentUser.id,
+    final withdrawn = await _runDriveAction(
+      drive: drive,
+      operation: 'withdraw this proposal',
+      liveAction: (supabase) => supabase.withdrawDriveProposal(drive.id),
+      demoAction: () =>
+          _repo.withdrawDriveProposal(drive.id, actorId: widget.currentUser.id),
     );
+    if (withdrawn == null || !mounted) return;
     _report(
       context,
       withdrawn ? 'Proposal withdrawn.' : 'That proposal cannot be withdrawn.',
     );
   }
 
-  void _undoRejection(BloodDrive drive) {
-    final restored = _repo.undoDriveRejection(
-      drive.id,
-      actorId: widget.currentUser.id,
+  Future<void> _undoRejection(BloodDrive drive) async {
+    final restored = await _runDriveAction(
+      drive: drive,
+      operation: 'reopen this drive',
+      liveAction: (supabase) => supabase.undoDriveRejection(drive.id),
+      demoAction: () =>
+          _repo.undoDriveRejection(drive.id, actorId: widget.currentUser.id),
     );
-    if (restored) setState(() {});
+    if (restored == false && mounted) {
+      _showDriveError('That drive is no longer rejected. Refresh and retry.');
+    }
   }
 
-  void _restore(BloodDrive drive) {
-    final restored = _repo.undoDriveCancellation(
-      drive.id,
-      actorId: widget.currentUser.id,
+  Future<void> _restore(BloodDrive drive) async {
+    final restored = await _runDriveAction(
+      drive: drive,
+      operation: 'restore this drive',
+      liveAction: (supabase) => supabase.undoDriveCancellation(drive.id),
+      demoAction: () =>
+          _repo.undoDriveCancellation(drive.id, actorId: widget.currentUser.id),
     );
-    if (restored) setState(() {});
+    if (restored == false && mounted) {
+      _showDriveError('That drive is no longer cancelled. Refresh and retry.');
+    }
+  }
+
+  Future<bool?> _runDriveAction({
+    required BloodDrive drive,
+    required String operation,
+    required Future<BloodDrive> Function(SupabaseRepository) liveAction,
+    required bool Function() demoAction,
+  }) async {
+    if (!mounted || _busyDriveIds.contains(drive.id)) return null;
+    setState(() => _busyDriveIds.add(drive.id));
+    try {
+      if (_liveMode) {
+        final supabase = AppRepository.supabase;
+        if (supabase == null) throw StateError('Supabase is unavailable.');
+        await liveAction(supabase);
+        await _loadLiveDrives(showLoading: false);
+        return true;
+      }
+      return demoAction();
+    } catch (error, stackTrace) {
+      debugPrint('Failed to $operation: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        _showDriveError('Could not $operation. Refresh and try again.');
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _busyDriveIds.remove(drive.id));
+    }
+  }
+
+  void _showDriveError(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(TabangSnackBar(content: Text(message)));
   }
 
   /// Reports the outcome of a decision and, when it worked, offers Undo.
   void _report(
     BuildContext context,
     String message, {
-    VoidCallback? undo,
+    Future<bool?> Function()? undo,
     String? undone,
   }) {
     final messenger = ScaffoldMessenger.of(context);
@@ -537,15 +765,27 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
             ? null
             : SnackBarAction(
                 label: 'Undo',
-                onPressed: () {
-                  undo();
-                  if (undone != null) {
-                    messenger.showSnackBar(
-                      TabangSnackBar(content: Text(undone)),
-                    );
-                  }
-                },
+                onPressed: () =>
+                    unawaited(_completeUndo(undo, undone, messenger)),
               ),
+      ),
+    );
+  }
+
+  Future<void> _completeUndo(
+    Future<bool?> Function() undo,
+    String? undone,
+    ScaffoldMessengerState messenger,
+  ) async {
+    final result = await undo();
+    if (!mounted || !messenger.mounted || result == null) return;
+    messenger.showSnackBar(
+      TabangSnackBar(
+        content: Text(
+          result
+              ? (undone ?? 'Drive action undone.')
+              : 'That action is no longer available.',
+        ),
       ),
     );
   }
@@ -553,34 +793,74 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   Future<void> _openAddDrive() {
     return showDialog<void>(
       context: context,
-      builder: (dialogContext) => _AddDriveDialog(
-        onSubmit: (draft) {
-          final drive = _repo.proposeBloodDrive(
-            actorId: widget.currentUser.id,
-            title: draft.title,
-            venue: draft.venue,
-            barangay: draft.barangay,
-            startsAt: draft.startsAt,
-            endsAt: draft.endsAt,
-            expectedDonors: draft.expectedDonors,
-            lat: draft.lat,
-            lng: draft.lng,
-            note: draft.note,
-          );
-          if (drive == null) return false;
-          _report(
-            context,
-            '${drive.title} was sent for approval.',
-            undo: () => _repo.withdrawDriveProposal(
-              drive.id,
-              actorId: widget.currentUser.id,
-            ),
-            undone: 'Proposal withdrawn.',
-          );
-          return true;
-        },
-      ),
+      builder: (dialogContext) => _AddDriveDialog(onSubmit: _submitDriveDraft),
     );
+  }
+
+  Future<bool> _submitDriveDraft(_DriveDraft draft) async {
+    if (!mounted || _submittingProposal) return false;
+    setState(() => _submittingProposal = true);
+    try {
+      final BloodDrive? drive;
+      if (_liveMode) {
+        final supabase = AppRepository.supabase;
+        if (supabase == null) throw StateError('Supabase is unavailable.');
+        drive = await supabase.proposeBloodDrive(
+          title: draft.title,
+          venue: draft.venue,
+          barangay: draft.barangay,
+          startsAt: draft.startsAt,
+          endsAt: draft.endsAt,
+          expectedDonors: draft.expectedDonors,
+          lat: draft.lat,
+          lng: draft.lng,
+          note: draft.note,
+        );
+      } else {
+        drive = _repo.proposeBloodDrive(
+          actorId: widget.currentUser.id,
+          title: draft.title,
+          venue: draft.venue,
+          barangay: draft.barangay,
+          startsAt: draft.startsAt,
+          endsAt: draft.endsAt,
+          expectedDonors: draft.expectedDonors,
+          lat: draft.lat,
+          lng: draft.lng,
+          note: draft.note,
+        );
+      }
+      final submittedDrive = drive;
+      if (submittedDrive == null || !mounted) return false;
+
+      if (_liveMode) {
+        await _loadLiveDrives(showLoading: false);
+      }
+      if (!mounted) return false;
+
+      _report(
+        context,
+        '${submittedDrive.title} was sent for approval.',
+        undo: () => _runDriveAction(
+          drive: submittedDrive,
+          operation: 'withdraw this proposal',
+          liveAction: (supabase) =>
+              supabase.withdrawDriveProposal(submittedDrive.id),
+          demoAction: () => _repo.withdrawDriveProposal(
+            submittedDrive.id,
+            actorId: widget.currentUser.id,
+          ),
+        ),
+        undone: 'Proposal withdrawn.',
+      );
+      return true;
+    } catch (error, stackTrace) {
+      debugPrint('Failed to propose a blood drive: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _submittingProposal = false);
+    }
   }
 }
 
@@ -617,7 +897,7 @@ class _AddDriveDialog extends StatefulWidget {
   const _AddDriveDialog({required this.onSubmit});
 
   /// Returns true when the drive was accepted, so the dialog can close.
-  final bool Function(_DriveDraft draft) onSubmit;
+  final Future<bool> Function(_DriveDraft draft) onSubmit;
 
   @override
   State<_AddDriveDialog> createState() => _AddDriveDialogState();
@@ -629,6 +909,8 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
   final _venue = TextEditingController();
   final _donors = TextEditingController(text: '60');
   final _note = TextEditingController();
+  bool _submitting = false;
+  String? _submitError;
 
   String? _barangay;
 
@@ -842,6 +1124,13 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                     isDense: true,
                   ),
                 ),
+                if (_submitError != null) ...[
+                  const SizedBox(height: TabangSpace.sm),
+                  Text(
+                    _submitError!,
+                    style: const TextStyle(color: TabangColors.danger),
+                  ),
+                ],
               ],
             ),
           ),
@@ -849,41 +1138,63 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _submitting ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            if (_formKey.currentState?.validate() != true) return;
-            final accepted = widget.onSubmit(
-              _DriveDraft(
-                title: _title.text,
-                venue: _venue.text,
-                barangay: _barangay!,
-                startsAt: _startsAt,
-                endsAt: _endsAt,
-                expectedDonors: int.parse(_donors.text.trim()),
-                lat: _pin == null
-                    ? null
-                    : DigosVectorMap.fromMapFrame(_pin!).latitude,
-                lng: _pin == null
-                    ? null
-                    : DigosVectorMap.fromMapFrame(_pin!).longitude,
-                note: _note.text,
-              ),
-            );
-            if (!accepted) {
-              // The window is the only thing the form cannot validate inline.
-              ScaffoldMessenger.of(context).showSnackBar(
-                const TabangSnackBar(
-                  content: Text('The drive must end after it starts.'),
-                ),
-              );
-              return;
-            }
-            Navigator.pop(context);
-          },
-          child: const Text('Send for approval'),
+          onPressed: _submitting
+              ? null
+              : () async {
+                  if (_formKey.currentState?.validate() != true) return;
+                  setState(() {
+                    _submitting = true;
+                    _submitError = null;
+                  });
+                  try {
+                    final accepted = await widget.onSubmit(
+                      _DriveDraft(
+                        title: _title.text,
+                        venue: _venue.text,
+                        barangay: _barangay!,
+                        startsAt: _startsAt,
+                        endsAt: _endsAt,
+                        expectedDonors: int.parse(_donors.text.trim()),
+                        lat: _pin == null
+                            ? null
+                            : DigosVectorMap.fromMapFrame(_pin!).latitude,
+                        lng: _pin == null
+                            ? null
+                            : DigosVectorMap.fromMapFrame(_pin!).longitude,
+                        note: _note.text,
+                      ),
+                    );
+                    if (!mounted || !context.mounted) return;
+                    if (!accepted) {
+                      setState(() {
+                        _submitError = 'The drive must end after it starts.';
+                      });
+                      return;
+                    }
+                    Navigator.pop(context);
+                  } catch (_) {
+                    if (mounted) {
+                      setState(() {
+                        _submitError =
+                            'Could not submit the proposal. Check your connection '
+                            'and try again.';
+                      });
+                    }
+                  } finally {
+                    if (mounted) setState(() => _submitting = false);
+                  }
+                },
+          child: _submitting
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Send for approval'),
         ),
       ],
     );

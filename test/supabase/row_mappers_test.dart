@@ -1,0 +1,279 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tabang/core/models.dart';
+import 'package:tabang/core/supabase/row_mappers.dart';
+
+void main() {
+  group('RowMappers', () {
+    test('appUserFromRow reads a full profiles row', () {
+      final row = <String, dynamic>{
+        'id': '11111111-1111-1111-1111-111111111111',
+        'first_name': 'Juan',
+        'middle_name': null,
+        'last_name': 'Dela Cruz',
+        'alias': 'JuanDC',
+        'email': 'juan.delacruz@tabang.app',
+        'phone': '+63 912 345 6789',
+        'barangay': 'Zone 1',
+        'role': 'donor',
+        'photo_path': null,
+        'created_at': '2025-01-01T00:00:00Z',
+        'blood_type': 'O_POS',
+        'birth_date': '2004-03-12',
+        'weight_kg': 68,
+        'status': 'verified',
+        'warning_count': 0,
+        'suspension_reason': null,
+        'last_donation_date': '2025-06-01',
+        'last_donation_component': 'PACKED_RBC',
+        'total_donations': 4,
+        'is_available': true,
+        'last_active_at': '2025-11-01T00:00:00Z',
+        'blood_card_verified': true,
+        'share_barangay': true,
+        'notify_requests': true,
+        'notify_chat': true,
+        'notify_news': true,
+        'onboarding_completed': true,
+        'allowed_components': ['PACKED_RBC', 'PLASMA'],
+      };
+
+      final u = RowMappers.appUserFromRow(row);
+
+      expect(u.bloodType, BloodType.oPos);
+      expect(u.status, AccountStatus.verified);
+      expect(u.lastDonationComponent, BloodComponent.packedRbc);
+      expect(u.allowedComponents, [
+        BloodComponent.packedRbc,
+        BloodComponent.plasma,
+      ]);
+    });
+
+    test('appUserFromRow keeps middle_name null when absent', () {
+      final row = <String, dynamic>{
+        'id': 'x',
+        'first_name': 'A',
+        'middle_name': null,
+        'last_name': 'B',
+        'alias': 'a',
+        'email': 'a@b.c',
+        'phone': '',
+        'barangay': 'Zone 1',
+        'role': 'user',
+        'created_at': '2025-01-01T00:00:00Z',
+        'status': 'unverified',
+        'warning_count': 0,
+        'total_donations': 0,
+        'is_available': true,
+        'blood_card_verified': false,
+        'share_barangay': true,
+        'notify_requests': true,
+        'notify_chat': true,
+        'notify_news': true,
+        'onboarding_completed': false,
+      };
+      final u = RowMappers.appUserFromRow(row);
+      expect(u.middleName, isNull);
+      expect(u.fullName, 'A B');
+    });
+
+    test('appUserToInsert never sends role, status or full_name', () {
+      final user = AppUser(
+        id: 'x',
+        firstName: 'A',
+        lastName: 'B',
+        alias: 'a',
+        email: 'a@b.c',
+        phone: '',
+        barangay: 'Zone 1',
+        role: UserRole.admin,
+        registeredOn: DateTime(2025),
+        status: AccountStatus.verified,
+        bloodCardVerified: true,
+      );
+      final payload = RowMappers.appUserToInsert(user);
+      expect(payload.containsKey('role'), isFalse);
+      expect(payload.containsKey('status'), isFalse);
+      expect(payload.containsKey('full_name'), isFalse);
+    });
+
+    test('public donor row carries only eligible map data', () {
+      final donor = RowMappers.donorFromPublicDirectoryRow({
+        'user_id': '11111111-1111-1111-1111-111111111111',
+        'blood_type': 'O_POS',
+        'barangay': null,
+      });
+
+      expect(donor.directoryIsEligible, isTrue);
+      expect(donor.mapHandle, 'Donor #11111111111111111111111111111111');
+      expect(donor.bloodType, BloodType.oPos);
+      expect(donor.shareBarangay, isFalse);
+      expect(donor.barangay, isEmpty);
+      expect(donor.totalDonations, 0);
+      expect(donor.donationHistoryAvailable, isFalse);
+      expect(donor.lastDonationDate, isNull);
+      expect(donor.directoryEligibilityBlocker, isNull);
+      expect(donor.directoryEligibleFrom, isNull);
+    });
+
+    test('staff donor row keeps internal eligibility and history', () {
+      final donor = RowMappers.donorFromInternalDirectoryRow({
+        'user_id': '11111111-1111-1111-1111-111111111111',
+        'public_handle': 'Donor #11111111',
+        'blood_type': 'O_POS',
+        'barangay': 'Zone 1',
+        'account_status': 'verified',
+        'blood_card_verified': true,
+        'is_available': true,
+        'last_donation_date': '2025-06-01',
+        'last_donation_component': 'PACKED_RBC',
+        'total_donations': 4,
+        'last_active_at': '2025-11-01T00:00:00Z',
+        'is_eligible': false,
+        'eligibility_blocker': 'underweight',
+        'eligible_from': null,
+        'days_remaining': 0,
+      });
+
+      expect(donor.directoryIsEligible, isFalse);
+      expect(donor.directoryEligibilityBlocker, 'underweight');
+      expect(donor.totalDonations, 4);
+      expect(donor.lastDonationDate, DateTime(2025, 6, 1));
+      expect(donor.donationHistoryAvailable, isTrue);
+    });
+
+    test('bloodUnitFromRow handles a reserved bag', () {
+      final row = <String, dynamic>{
+        'barcode': 'RBC-9014-AB-',
+        'blood_type': 'AB_NEG',
+        'component': 'PACKED_RBC',
+        'storage_bay': 'Bay 03',
+        'status': 'reserved',
+        'collected_on': '2025-10-01',
+        'expires_on': '2025-11-12T00:00:00Z',
+        'reserved_by': 'USR-009',
+        'reservation_note': 'Held',
+        'reserved_at': '2025-11-01T00:00:00Z',
+      };
+      final u = RowMappers.bloodUnitFromRow(row);
+      expect(u.bloodType, BloodType.abNeg);
+      expect(u.component, BloodComponent.packedRbc);
+      expect(u.status, UnitStatus.reserved);
+      expect(u.reservedBy, 'USR-009');
+    });
+
+    test('bloodRequestFromRow reads request columns', () {
+      final row = <String, dynamic>{
+        'id': 'REQ-001',
+        'requester_id': '11111111-1111-4111-8111-111111111111',
+        'patient_alias': 'Patient 209',
+        'blood_type': 'O_NEG',
+        'component': 'PACKED_RBC',
+        'units_needed': 3,
+        'hospital': 'Digos Provincial Hospital',
+        'barangay': 'Zone 2',
+        'urgency': 'critical',
+        'created_at': '2025-11-01T00:00:00Z',
+        'status': 'open',
+        'units_fulfilled': 0,
+        'source': 'donor_network',
+        'note': 'x',
+        'scheduled_for': null,
+        'post_to_donor_network': true,
+        'review_note': null,
+        'reviewed_by': null,
+      };
+      final r = RowMappers.bloodRequestFromRow(row);
+      expect(r.requesterId, '11111111-1111-4111-8111-111111111111');
+      expect(r.requesterId, isNot(r.patientAlias));
+      expect(r.bloodType, BloodType.oNeg);
+      expect(r.component, BloodComponent.packedRbc);
+      expect(r.urgency, RequestUrgency.critical);
+      expect(r.status, RequestStatus.open);
+      expect(r.source, RequestSource.donorNetwork);
+    });
+
+    test('bloodRequestFromPublicRow leaves requesterId empty', () {
+      final row = <String, dynamic>{
+        'id': 'REQ-001',
+        'patient_alias': 'Patient 209',
+        'blood_type': 'O_NEG',
+        'component': 'PACKED_RBC',
+        'units_needed': 3,
+        'hospital': 'Digos Provincial Hospital',
+        'barangay': 'Zone 2',
+        'urgency': 'critical',
+        'created_at': '2025-11-01T00:00:00Z',
+        'status': 'open',
+        'units_fulfilled': 0,
+        'source': 'donor_network',
+        'post_to_donor_network': true,
+      };
+      final r = RowMappers.bloodRequestFromPublicRow(row);
+      expect(r.requesterId, isEmpty);
+    });
+
+    test('chatThreadFromRows assembles a direct thread', () {
+      final threadRow = <String, dynamic>{
+        'id': 'ROOM-101',
+        'kind': 'direct',
+        'group_name': null,
+        'identity_revealed': false,
+        'identity_reveal_requested_by': null,
+        'is_muted': false,
+      };
+      final members = <Map<String, dynamic>>[
+        {
+          'user_id': 'a',
+          'alias_snapshot': 'A',
+          'last_read_at': '2025-11-01T00:00:00Z',
+        },
+        {'user_id': 'b', 'alias_snapshot': 'B', 'last_read_at': null},
+      ];
+      final messages = <Map<String, dynamic>>[
+        {
+          'id': 'MSG-1',
+          'sender_id': 'a',
+          'sender_alias_snapshot': 'A',
+          'text': 'hi',
+          'sent_at': '2025-11-01T00:00:00Z',
+          'flag': 'clean',
+          'flag_reason': null,
+          'sent_as_chapter': false,
+        },
+      ];
+      final t = RowMappers.chatThreadFromRows(
+        threadRow: threadRow,
+        members: members,
+        messages: messages,
+      );
+      expect(t.isGroup, isFalse);
+      expect(t.participantAId, 'a');
+      expect(t.participantBId, 'b');
+      expect(t.messages.single.text, 'hi');
+      expect(t.unreadCountFor('b'), 1);
+    });
+
+    test('chatThreadFromRows assembles a group thread', () {
+      final threadRow = <String, dynamic>{
+        'id': 'STAFF-ROOM',
+        'kind': 'group',
+        'group_name': 'Staff room',
+        'identity_revealed': false,
+        'is_muted': false,
+      };
+      final members = <Map<String, dynamic>>[
+        {'user_id': 's1', 'alias_snapshot': 'Marco', 'last_read_at': null},
+        {'user_id': 's2', 'alias_snapshot': 'Admin', 'last_read_at': null},
+        {'user_id': 's3', 'alias_snapshot': 'Other', 'last_read_at': null},
+      ];
+      final t = RowMappers.chatThreadFromRows(
+        threadRow: threadRow,
+        members: members,
+        messages: const [],
+      );
+      expect(t.isGroup, isTrue);
+      expect(t.groupName, 'Staff room');
+      expect(t.memberIds.length, 3);
+    });
+  });
+}

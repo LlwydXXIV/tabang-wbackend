@@ -348,9 +348,14 @@ class AppUser {
     this.lastDonationDate,
     this.lastDonationComponent,
     this.totalDonations = 0,
+    this.donationHistoryAvailable = true,
     this.isAvailable = true,
     this.lastActiveAt,
     this.bloodCardVerified = false,
+    this.directoryIsEligible,
+    this.directoryEligibilityBlocker,
+    this.directoryEligibleFrom,
+    this.directoryDaysRemaining = 0,
     this.shareBarangay = true,
     this.notifyRequests = true,
     this.notifyChat = true,
@@ -399,6 +404,12 @@ class AppUser {
   final BloodComponent? lastDonationComponent;
 
   final int totalDonations;
+
+  /// False when the data source intentionally omitted donation history.
+  /// Consumers must not interpret the model's default count/date values as
+  /// proof that this donor has never donated.
+  final bool donationHistoryAvailable;
+
   final bool isAvailable;
 
   /// Last time the donor was active in TABANG (sign-in or a directory action).
@@ -408,6 +419,12 @@ class AppUser {
   final DateTime? lastActiveAt;
 
   final bool bloodCardVerified;
+
+  /// Eligibility calculated by the public donor-directory projection.
+  final bool? directoryIsEligible;
+  final String? directoryEligibilityBlocker;
+  final DateTime? directoryEligibleFrom;
+  final int directoryDaysRemaining;
 
   /// Whether the donor's barangay may be shown to other community users.
   /// Exact addresses are never stored or displayed.
@@ -489,11 +506,18 @@ class AppUser {
     bool? isAvailable,
     DateTime? lastActiveAt,
     bool? bloodCardVerified,
+    bool? directoryIsEligible,
+    String? directoryEligibilityBlocker,
+    DateTime? directoryEligibleFrom,
+    int? directoryDaysRemaining,
     DateTime? lastDonationDate,
     BloodComponent? lastDonationComponent,
     int? totalDonations,
+    bool? donationHistoryAvailable,
     BloodType? bloodType,
+    bool clearBloodType = false,
     double? weightKg,
+    bool clearWeightKg = false,
     String? alias,
     String? phone,
     String? barangay,
@@ -505,6 +529,7 @@ class AppUser {
     String? photoAsset,
     UserRole? role,
     DateTime? birthDate,
+    bool clearBirthDate = false,
     bool? shareBarangay,
     bool? notifyRequests,
     bool? notifyChat,
@@ -524,9 +549,9 @@ class AppUser {
       barangay: barangay ?? this.barangay,
       role: role ?? this.role,
       registeredOn: registeredOn,
-      bloodType: bloodType ?? this.bloodType,
-      birthDate: birthDate ?? this.birthDate,
-      weightKg: weightKg ?? this.weightKg,
+      bloodType: clearBloodType ? null : (bloodType ?? this.bloodType),
+      birthDate: clearBirthDate ? null : (birthDate ?? this.birthDate),
+      weightKg: clearWeightKg ? null : (weightKg ?? this.weightKg),
       photoAsset: photoAsset ?? this.photoAsset,
       status: status ?? this.status,
       warningCount: warningCount ?? this.warningCount,
@@ -537,9 +562,18 @@ class AppUser {
       lastDonationComponent:
           lastDonationComponent ?? this.lastDonationComponent,
       totalDonations: totalDonations ?? this.totalDonations,
+      donationHistoryAvailable:
+          donationHistoryAvailable ?? this.donationHistoryAvailable,
       isAvailable: isAvailable ?? this.isAvailable,
       lastActiveAt: lastActiveAt ?? this.lastActiveAt,
       bloodCardVerified: bloodCardVerified ?? this.bloodCardVerified,
+      directoryIsEligible: directoryIsEligible ?? this.directoryIsEligible,
+      directoryEligibilityBlocker:
+          directoryEligibilityBlocker ?? this.directoryEligibilityBlocker,
+      directoryEligibleFrom:
+          directoryEligibleFrom ?? this.directoryEligibleFrom,
+      directoryDaysRemaining:
+          directoryDaysRemaining ?? this.directoryDaysRemaining,
       shareBarangay: shareBarangay ?? this.shareBarangay,
       notifyRequests: notifyRequests ?? this.notifyRequests,
       notifyChat: notifyChat ?? this.notifyChat,
@@ -619,6 +653,7 @@ class RequestDocument {
     this.bytes,
     this.previewAsset,
     this.sizeBytes = 0,
+    this.storagePath,
   });
 
   /// One of the [RequestDocuments] constants, so the checklist and the file
@@ -635,10 +670,18 @@ class RequestDocument {
   final String? previewAsset;
   final int sizeBytes;
 
-  bool get hasFile => bytes != null;
+  /// Storage object path in the private `request-documents` bucket, when the
+  /// document came from Supabase. Null for seeded documents that only carry a
+  /// bundled [previewAsset]. Never a signed URL — generate those on demand.
+  final String? storagePath;
+
+  bool get hasFile => bytes != null || (storagePath?.isNotEmpty ?? false);
 
   /// Whether the row can open a first-page preview.
-  bool get hasPreview => bytes != null || previewAsset != null;
+  bool get hasPreview =>
+      bytes != null ||
+      previewAsset != null ||
+      (storagePath?.isNotEmpty ?? false);
 
   String get sizeLabel {
     if (sizeBytes <= 0) return '';

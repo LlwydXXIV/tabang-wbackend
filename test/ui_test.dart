@@ -1218,6 +1218,117 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Mine uses requester ids and resets when accounts switch', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final maria = repo.userById('USR-009')!;
+    final juan = repo.userById('USR-001')!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TabangTheme.light,
+        home: Scaffold(
+          body: RequestsPage(key: const ValueKey('request-board'), user: maria),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Patient 209 belongs to Maria, so its card must show the own-request label.
+    expect(find.text('Patient 209'), findsOneWidget);
+
+    final patient209Card = find.ancestor(
+      of: find.text('Patient 209'),
+      matching: find.byType(SurfaceCard),
+    );
+
+    expect(patient209Card, findsOneWidget);
+    expect(
+      find.descendant(
+        of: patient209Card,
+        matching: find.text('· your request'),
+      ),
+      findsOneWidget,
+    );
+
+    // Reuse the same board State as the shell does when its account changes.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TabangTheme.light,
+        home: Scaffold(
+          body: RequestsPage(key: const ValueKey('request-board'), user: juan),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Juan can see the verified community need, but it is not his and must
+    // not receive the own-request label.
+    expect(find.text('Patient 209'), findsOneWidget);
+    expect(find.text('· your request'), findsNothing);
+
+    await tester.tap(find.text('Mine'));
+    await tester.pumpAndSettle();
+    expect(find.text('Patient 209'), findsNothing);
+    expect(find.text('· your request'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Mine marks a request created by Juan as his own', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final juan = repo.userById('USR-001')!;
+    repo.addRequest(
+      requesterId: juan.id,
+      patientAlias: 'Juan’s request',
+      bloodType: BloodType.oNeg,
+      component: BloodComponent.packedRbc,
+      unitsNeeded: 1,
+      hospital: DigosFacilities.names.first,
+      barangay: 'Zone 1',
+      urgency: RequestUrgency.urgent,
+      documents: [
+        RequestDocument(
+          kind: RequestDocuments.doctorsForm,
+          fileName: 'doctor.pdf',
+          bytes: Uint8List.fromList(const [1]),
+        ),
+        RequestDocument(
+          kind: RequestDocuments.transfusionSlip,
+          fileName: 'slip.pdf',
+          bytes: Uint8List.fromList(const [2]),
+        ),
+        RequestDocument(
+          kind: RequestDocuments.patientId,
+          fileName: 'patient-id.pdf',
+          bytes: Uint8List.fromList(const [3]),
+        ),
+      ],
+      scheduledFor: repo.bloodBankSlots(days: 7).first,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TabangTheme.light,
+        home: Scaffold(body: RequestsPage(user: juan)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mine'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Juan’s request'), findsOneWidget);
+    expect(find.text('· your request'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('request cards put status and urgency at the top right', (
     tester,
   ) async {

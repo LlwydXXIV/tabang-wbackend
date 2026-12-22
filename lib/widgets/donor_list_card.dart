@@ -8,10 +8,10 @@ import 'photo.dart';
 
 /// One donor row, shared by Find Donor and the staff Operations map.
 ///
-/// Both surfaces show the same facts — photo, blood type, alias, barangay,
-/// eligibility and donation history — so a donor reads identically to a
-/// community user and to chapter staff. Only the trailing [actions] and what
-/// tapping the card does differ, which the caller supplies.
+/// Both surfaces show shared profile and eligibility facts. Donation history
+/// appears only when the data source explicitly includes it; the community
+/// projection omits that private history. The trailing [actions] and tap
+/// behavior are supplied by the caller.
 class DonorListCard extends StatelessWidget {
   const DonorListCard({
     super.key,
@@ -114,29 +114,31 @@ class DonorListCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: TabangSpace.sm),
-          Row(
-            children: [
-              Icon(Icons.favorite_border, size: 14, color: context.textMuted),
-              const SizedBox(width: 4),
-              Text(
-                '${donor.totalDonations} donations',
-                style: TextStyle(fontSize: 12.5, color: context.textMuted),
-              ),
-              const SizedBox(width: TabangSpace.md),
-              Icon(Icons.schedule, size: 14, color: context.textMuted),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  donor.lastDonationDate == null
-                      ? 'First-time donor'
-                      : 'Last ${formatDate(donor.lastDonationDate!)}',
+          if (donor.donationHistoryAvailable) ...[
+            const SizedBox(height: TabangSpace.sm),
+            Row(
+              children: [
+                Icon(Icons.favorite_border, size: 14, color: context.textMuted),
+                const SizedBox(width: 4),
+                Text(
+                  '${donor.totalDonations} donations',
                   style: TextStyle(fontSize: 12.5, color: context.textMuted),
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(width: TabangSpace.md),
+                Icon(Icons.schedule, size: 14, color: context.textMuted),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    donor.lastDonationDate == null
+                        ? 'First-time donor'
+                        : 'Last ${formatDate(donor.lastDonationDate!)}',
+                    style: TextStyle(fontSize: 12.5, color: context.textMuted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (actions.isNotEmpty) ...[
             const SizedBox(height: TabangSpace.sm),
             Wrap(

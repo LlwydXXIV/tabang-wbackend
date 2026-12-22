@@ -2,9 +2,8 @@
 -- Companion to docs/backend/TABANG_Backend_Guide.xlsx and BACKEND_GUIDE.md
 --
 -- REVIEW BEFORE RUNNING. This is a starter, not a production migration.
--- Recommended next step: split into versioned migrations
---   supabase migration new tabang_core
--- and run against a clean project first.
+-- Production changes are tracked under supabase/migrations. Apply those files
+-- in timestamp order; this reference schema describes their final design.
 --
 -- Design notes
 -- * auth.users is the credential store; profiles is the application identity.
@@ -35,7 +34,7 @@ do $$ begin create type public.activity_kind as enum ('donation','donation_windo
 do $$ begin create type public.thread_kind as enum ('direct','chapter','group'); exception when duplicate_object then null; end $$;
 do $$ begin create type public.notification_kind as enum ('request','response','message','warning','drive','application','system'); exception when duplicate_object then null; end $$;
 do $$ begin create type public.document_kind as enum ('doctors_form','transfusion_slip','patient_id','typing_result'); exception when duplicate_object then null; end $$;
-do $$ begin create type public.eligibility_blocker as enum ('none','cooldown','underage','overage','underweight','weight_missing','suspended','unverified','unavailable','away','no_blood_type','restricted'); exception when duplicate_object then null; end $$;
+do $$ begin create type public.eligibility_blocker as enum ('none','cooldown','underage','overage','underweight','weight_missing','suspended','unverified','unavailable','away','no_blood_type','age_missing','restricted'); exception when duplicate_object then null; end $$;
 do $$ begin create type public.facility_kind as enum ('chapter','hospital'); exception when duplicate_object then null; end $$;
 
 -- ============================================================ reference data
@@ -185,6 +184,14 @@ create unique index if not exists donor_directory_handle_uidx on public.donor_di
 create index if not exists donor_directory_barangay_idx on public.donor_directory (barangay);
 create index if not exists donor_directory_eligible_idx on public.donor_directory (is_eligible);
 
+-- Authenticated community projection. Eligibility is an inclusion rule, so
+-- ineligible donors and their detailed reasons/dates never appear in this table.
+create table if not exists public.donor_directory_public (
+  user_id uuid primary key references public.profiles(id) on delete cascade,
+  blood_type public.blood_type not null,
+  barangay text
+);
+
 -- ============================================================ inventory
 create table if not exists public.blood_units (
   barcode text primary key,
@@ -283,7 +290,10 @@ create table if not exists public.request_public (
   scheduled_for timestamptz,
   post_to_donor_network boolean not null default true,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  -- Guard the public projection: only verified donor-network requests that are
+  -- open or matched may appear here. A buggy trigger must not leak anything else.
+  check (source = 'donor_network' and status in ('open','matched'))
 );
 create index if not exists request_public_status_idx on public.request_public (status);
 
@@ -298,7 +308,8 @@ create table if not exists public.request_documents (
   size_bytes bigint not null check (size_bytes between 1 and 8388608),
   uploaded_by uuid not null references public.profiles(id) on delete restrict,
   created_at timestamptz not null default now(),
-  unique (request_id, kind)
+  unique (request_id, kind),
+  check (mime_type in ('application/pdf','image/jpeg','image/png'))
 );
 create index if not exists request_documents_request_idx on public.request_documents (request_id);
 
@@ -388,6 +399,10 @@ create table if not exists public.donations (
 );
 create index if not exists donations_donor_idx on public.donations (donor_id, donated_at desc);
 create index if not exists donations_month_idx on public.donations (donated_at);
+-- One donation record per (request, donor) so a re-entrant fulfil cannot double count.
+create unique index if not exists donations_request_donor_uidx
+  on public.donations (request_id, donor_id)
+  where request_id is not null;
 
 -- ============================================================ drives and content
 create table if not exists public.blood_drives (
@@ -412,6 +427,133 @@ create table if not exists public.blood_drives (
   check (ends_at > starts_at)
 );
 create index if not exists blood_drives_approval_idx on public.blood_drives (approval, starts_at);
+
+-- Anonymous and authenticated drive listings omit proposer/reviewer identifiers
+-- and review notes. Only approved rows are synchronized into this projection.
+create table if not exists public.blood_drives_public (
+  id uuid primary key,
+  legacy_id text,
+  title text not null,
+  venue text not null,
+  barangay text not null,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  expected_donors integer not null,
+  is_open_for_registration boolean not null default true,
+  photo_path text,
+  lat numeric(9,6),
+  lng numeric(9,6),
+  approval public.drive_approval not null
+);
+
+create or replace function public.staff_blood_drives(
+  p_approval public.drive_approval default null
+)
+returns setof public.blood_drives
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  return query
+  select d.*
+  from public.blood_drives d
+  where p_approval is null or d.approval = p_approval
+  order by d.starts_at asc;
+end;
+$$;
+
+create or replace function public.sync_blood_drives_public()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if tg_op = 'DELETE' then
+    delete from public.blood_drives_public where id = old.id;
+    return old;
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if new.id is distinct from old.id then
+      delete from public.blood_drives_public where id = old.id;
+    end if;
+  end if;
+
+  if new.approval = 'approved'::public.drive_approval then
+    insert into public.blood_drives_public as existing (
+      id, legacy_id, title, venue, barangay, starts_at, ends_at,
+      expected_donors, is_open_for_registration, photo_path, lat, lng,
+      approval
+    )
+    values (
+      new.id, new.legacy_id, new.title, new.venue, new.barangay,
+      new.starts_at, new.ends_at, new.expected_donors,
+      new.is_open_for_registration, new.photo_path, new.lat, new.lng,
+      new.approval
+    )
+    on conflict (id) do update set
+      legacy_id = excluded.legacy_id,
+      title = excluded.title,
+      venue = excluded.venue,
+      barangay = excluded.barangay,
+      starts_at = excluded.starts_at,
+      ends_at = excluded.ends_at,
+      expected_donors = excluded.expected_donors,
+      is_open_for_registration = excluded.is_open_for_registration,
+      photo_path = excluded.photo_path,
+      lat = excluded.lat,
+      lng = excluded.lng,
+      approval = excluded.approval
+    where (
+      existing.legacy_id, existing.title, existing.venue, existing.barangay,
+      existing.starts_at, existing.ends_at, existing.expected_donors,
+      existing.is_open_for_registration, existing.photo_path, existing.lat,
+      existing.lng, existing.approval
+    ) is distinct from (
+      excluded.legacy_id, excluded.title, excluded.venue, excluded.barangay,
+      excluded.starts_at, excluded.ends_at, excluded.expected_donors,
+      excluded.is_open_for_registration, excluded.photo_path, excluded.lat,
+      excluded.lng, excluded.approval
+    );
+  else
+    delete from public.blood_drives_public where id = new.id;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists sync_blood_drives_public on public.blood_drives;
+create trigger sync_blood_drives_public
+after insert or update or delete on public.blood_drives
+for each row execute function public.sync_blood_drives_public();
+
+delete from public.blood_drives_public p
+where not exists (
+  select 1 from public.blood_drives d
+  where d.id = p.id and d.approval = 'approved'::public.drive_approval
+);
+insert into public.blood_drives_public as existing (
+  id, legacy_id, title, venue, barangay, starts_at, ends_at,
+  expected_donors, is_open_for_registration, photo_path, lat, lng, approval
+)
+select
+  id, legacy_id, title, venue, barangay, starts_at, ends_at,
+  expected_donors, is_open_for_registration, photo_path, lat, lng, approval
+from public.blood_drives
+where approval = 'approved'::public.drive_approval
+on conflict (id) do update set
+  legacy_id = excluded.legacy_id,
+  title = excluded.title,
+  venue = excluded.venue,
+  barangay = excluded.barangay,
+  starts_at = excluded.starts_at,
+  ends_at = excluded.ends_at,
+  expected_donors = excluded.expected_donors,
+  is_open_for_registration = excluded.is_open_for_registration,
+  photo_path = excluded.photo_path,
+  lat = excluded.lat,
+  lng = excluded.lng,
+  approval = excluded.approval;
 
 create table if not exists public.drive_interests (
   drive_id uuid not null references public.blood_drives(id) on delete cascade,
@@ -747,6 +889,9 @@ returns boolean language sql stable security definer set search_path = public, p
   );
 $$;
 
+-- ABO/Rh compatibility. Red cells and platelets use the red-cell matrix
+-- (platelets per prototype baseline). Plasma uses the reverse ABO rule:
+-- AB plasma is universal plasma donor; O plasma goes only to O.
 create or replace function public.can_donate_component(
   p_donor public.blood_type,
   p_recipient public.blood_type,
@@ -756,7 +901,7 @@ returns boolean
 language sql immutable
 as $$
   select case
-    when p_component = 'plasma' then
+    when p_component = 'PLASMA' then
       case
         when p_donor in ('AB_NEG','AB_POS') then true
         when p_donor in ('A_NEG','A_POS') then p_recipient in ('A_NEG','A_POS','O_NEG','O_POS')
@@ -764,6 +909,7 @@ as $$
         else p_recipient in ('O_NEG','O_POS')
       end
     else
+      -- WHOLE_BLOOD, PACKED_RBC, PLATELETS all use the red-cell baseline.
       case p_recipient
         when 'O_NEG' then p_donor = 'O_NEG'
         when 'O_POS' then p_donor in ('O_NEG','O_POS')
@@ -782,49 +928,34 @@ create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   fallback text := split_part(new.email, '@', 1) || '-' || right(new.id::text, 4);
+  v_first text := nullif(btrim(coalesce(new.raw_user_meta_data->>'first_name','')), '');
+  v_middle text := nullif(btrim(coalesce(new.raw_user_meta_data->>'middle_name','')), '');
+  v_last text := nullif(btrim(coalesce(new.raw_user_meta_data->>'last_name','')), '');
+  v_full text := nullif(btrim(coalesce(new.raw_user_meta_data->>'full_name','')), '');
 begin
+  -- Preferred path: the client sends the name parts separately.
+  -- Fallback for older clients: put the whole full_name into first_name and
+  -- leave last_name empty. Do not try to split a compound name by spaces.
+  if v_first is null and v_last is null and v_full is not null then
+    v_first := v_full;
+  end if;
+
   insert into public.profiles (
     id, email, first_name, middle_name, last_name, alias, phone, barangay,
     role, status, public_handle
-  )
-  select
+  ) values (
     new.id,
     new.email,
-    coalesce(
-      nullif(btrim(meta.first_name), ''),
-      split_part(meta.raw_name, ' ', 1)
-    ),
-    nullif(btrim(meta.middle_name), ''),
-    coalesce(
-      nullif(btrim(meta.last_name), ''),
-      nullif(
-        btrim(
-          substr(
-            meta.raw_name,
-            length(split_part(meta.raw_name, ' ', 1)) + 1
-          )
-        ),
-        ''
-      ),
-      ''
-    ),
+    coalesce(v_first, ''),
+    v_middle,
+    coalesce(v_last, ''),
     coalesce(new.raw_user_meta_data->>'alias', fallback),
     coalesce(new.raw_user_meta_data->>'phone', ''),
     coalesce(new.raw_user_meta_data->>'barangay', 'Zone 1'),
     'user',
     'unverified',
     'Donor #' || upper(substr(replace(new.id::text, '-', ''), 1, 8))
-  from (
-    select
-      coalesce(new.raw_user_meta_data->>'first_name', '') as first_name,
-      coalesce(new.raw_user_meta_data->>'middle_name', '') as middle_name,
-      coalesce(new.raw_user_meta_data->>'last_name', '') as last_name,
-      -- Older clients sent one full_name field; split it only as a fallback.
-      coalesce(
-        nullif(new.raw_user_meta_data->>'full_name', ''),
-        fallback
-      ) as raw_name
-  ) meta;
+  );
   return new;
 end;
 $$;
@@ -839,14 +970,66 @@ create or replace function public.refresh_donor_directory(p_user uuid default nu
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   delete from public.donor_directory d
-  where d.user_id = coalesce(p_user, d.user_id)
+  where (p_user is null or d.user_id = p_user)
     and not exists (
-      select 1 from public.profiles p
+      select 1
+      from public.profiles p
       where p.id = d.user_id
         and p.role = 'donor'
         and p.deleted_at is null
     );
 
+  with settings as (
+    select
+      coalesce((select min_age from public.chapter_settings where id = 1), 18) as min_age,
+      coalesce((select max_age from public.chapter_settings where id = 1), 65) as max_age,
+      coalesce((select min_weight_kg from public.chapter_settings where id = 1), 50) as min_weight_kg,
+      coalesce((select away_after_days from public.chapter_settings where id = 1), 30) as away_after_days,
+      coalesce((select default_cooldown_days from public.chapter_settings where id = 1), 84) as default_cooldown_days
+  ),
+  source_rows as (
+    select
+      p.*,
+      coalesce(bc.cooldown_days, s.default_cooldown_days) as cooldown_days,
+      s.min_age,
+      s.max_age,
+      s.min_weight_kg,
+      s.away_after_days
+    from public.profiles p
+    cross join settings s
+    left join public.blood_components bc on bc.code = p.last_donation_component
+    where p.role = 'donor'
+      and p.deleted_at is null
+      and (p_user is null or p.id = p_user)
+  ),
+  evaluated as (
+    select
+      source_rows.*,
+      case
+        when status = 'suspended'::public.account_status then 'suspended'::public.eligibility_blocker
+        when status = 'warned'::public.account_status then 'restricted'::public.eligibility_blocker
+        when status <> 'verified'::public.account_status or not blood_card_verified then 'unverified'::public.eligibility_blocker
+        when blood_type is null then 'no_blood_type'::public.eligibility_blocker
+        when birth_date is null then 'age_missing'::public.eligibility_blocker
+        when birth_date > current_date - make_interval(years => min_age) then 'underage'::public.eligibility_blocker
+        when birth_date < current_date - make_interval(years => max_age) then 'overage'::public.eligibility_blocker
+        when weight_kg is null then 'weight_missing'::public.eligibility_blocker
+        when weight_kg < min_weight_kg then 'underweight'::public.eligibility_blocker
+        when not is_available then 'unavailable'::public.eligibility_blocker
+        when last_active_at is not null
+          and last_active_at <= now() - make_interval(days => away_after_days)
+          then 'away'::public.eligibility_blocker
+        when last_donation_date is not null
+          and (last_donation_date + make_interval(days => cooldown_days))::date > current_date
+          then 'cooldown'::public.eligibility_blocker
+        else 'none'::public.eligibility_blocker
+      end as blocker,
+      case
+        when last_donation_date is null then null
+        else (last_donation_date + make_interval(days => cooldown_days))::date
+      end as next_eligible_date
+    from source_rows
+  )
   insert into public.donor_directory (
     user_id, public_handle, blood_type, barangay, account_status,
     blood_card_verified, is_available, last_donation_date,
@@ -855,71 +1038,38 @@ begin
     eligibility_reason, updated_at
   )
   select
-    p.id,
-    p.public_handle,
-    p.blood_type,
-    case when p.share_barangay then p.barangay else null end,
-    p.status,
-    p.blood_card_verified,
-    p.is_available,
-    p.last_donation_date,
-    p.last_donation_component,
-    p.total_donations,
-    p.last_active_at,
-    (
-      p.role = 'donor'
-      and p.deleted_at is null
-      and p.status = 'verified'
-      and p.blood_card_verified
-      and p.blood_type is not null
-      and p.weight_kg is not null and p.weight_kg >= 50
-      and p.is_available
-      and (p.last_active_at is null or p.last_active_at > now() - interval '30 days')
-      and (p.last_donation_date is null or p.last_donation_date + interval '84 days' <= current_date)
-    ),
-    (
-      case
-        when p.status = 'suspended' then 'suspended'
-        when p.status = 'unverified' then 'unverified'
-        when p.blood_type is null then 'no_blood_type'
-        when p.birth_date is not null and p.birth_date > current_date - interval '18 years' then 'underage'
-        when p.birth_date is not null and p.birth_date < current_date - interval '65 years' then 'overage'
-        when p.weight_kg is null then 'weight_missing'
-        when p.weight_kg < 50 then 'underweight'
-        when not p.is_available then 'unavailable'
-        when p.last_active_at is not null and p.last_active_at <= now() - interval '30 days' then 'away'
-        when p.last_donation_date is not null and p.last_donation_date + interval '84 days' > current_date then 'cooldown'
-        else 'none'
-      end
-    )::public.eligibility_blocker,
-    case
-      when p.last_donation_date is not null
-      then (p.last_donation_date + interval '84 days')::date
-      else null
-    end,
-    case
-      when p.last_donation_date is not null
-        and p.last_donation_date + interval '84 days' > current_date
-      then (p.last_donation_date + interval '84 days' - current_date)::integer
-      else 0
-    end,
-    case
-      when p.role <> 'donor' then 'Not a donor'
-      when p.status = 'suspended' then 'Account suspended'
-      when p.status = 'unverified' then 'Blood card not verified'
-      when p.blood_type is null then 'Blood type not recorded'
-      when p.weight_kg is null then 'Weight not recorded'
-      when p.weight_kg < 50 then 'Below minimum weight'
-      when not p.is_available then 'Marked unavailable'
-      when p.last_active_at is not null and p.last_active_at <= now() - interval '30 days' then 'Away - no app activity for 30+ days'
-      when p.last_donation_date is not null and p.last_donation_date + interval '84 days' > current_date then 'Within donation cooldown'
-      else 'Eligible'
+    id,
+    public_handle,
+    blood_type,
+    case when share_barangay then barangay else null end,
+    status,
+    blood_card_verified,
+    is_available,
+    last_donation_date,
+    last_donation_component,
+    total_donations,
+    last_active_at,
+    blocker = 'none'::public.eligibility_blocker,
+    blocker,
+    next_eligible_date,
+    greatest(coalesce(next_eligible_date - current_date, 0), 0),
+    case blocker
+      when 'none'::public.eligibility_blocker then 'Eligible'
+      when 'cooldown'::public.eligibility_blocker then 'Within donation cooldown'
+      when 'underage'::public.eligibility_blocker then 'Below minimum age'
+      when 'overage'::public.eligibility_blocker then 'Above maximum age'
+      when 'underweight'::public.eligibility_blocker then 'Below minimum weight'
+      when 'weight_missing'::public.eligibility_blocker then 'Weight not recorded'
+      when 'suspended'::public.eligibility_blocker then 'Account suspended'
+      when 'unverified'::public.eligibility_blocker then 'Blood card not verified'
+      when 'unavailable'::public.eligibility_blocker then 'Marked unavailable'
+      when 'away'::public.eligibility_blocker then 'Away from the app'
+      when 'no_blood_type'::public.eligibility_blocker then 'Blood type not recorded'
+      when 'age_missing'::public.eligibility_blocker then 'Birth date not recorded'
+      when 'restricted'::public.eligibility_blocker then 'Account restricted'
     end,
     now()
-  from public.profiles p
-  where p.role = 'donor'
-    and p.deleted_at is null
-    and (p_user is null or p.id = p_user)
+  from evaluated
   on conflict (user_id) do update set
     public_handle = excluded.public_handle,
     blood_type = excluded.blood_type,
@@ -937,8 +1087,32 @@ begin
     days_remaining = excluded.days_remaining,
     eligibility_reason = excluded.eligibility_reason,
     updated_at = now();
+
+  delete from public.donor_directory_public d
+  where (p_user is null or d.user_id = p_user)
+    and not exists (
+      select 1
+      from public.donor_directory internal
+      where internal.user_id = d.user_id
+        and internal.is_eligible
+    );
+
+  insert into public.donor_directory_public as existing (
+    user_id, blood_type, barangay
+  )
+  select user_id, blood_type, barangay
+  from public.donor_directory
+  where is_eligible
+    and (p_user is null or user_id = p_user)
+  on conflict (user_id) do update set
+    blood_type = excluded.blood_type,
+    barangay = excluded.barangay
+  where (existing.blood_type, existing.barangay)
+    is distinct from (excluded.blood_type, excluded.barangay);
 end;
 $$;
+
+select public.refresh_donor_directory(null);
 
 create or replace function public.refresh_request_public(p_request uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
@@ -1198,6 +1372,8 @@ for each row execute function public.trg_enrich_report_aliases();
 
 -- Lightweight metrics refresh. For a busy deployment, replace these triggers
 -- with a pg_cron job every 15–30 seconds.
+-- Note: donor_directory is intentionally excluded — it is derived from profiles,
+-- and profiles is already in the list. Including both caused duplicate refreshes.
 create or replace function public.trg_refresh_metrics()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
@@ -1208,9 +1384,9 @@ $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','blood_units','requests','donations','blood_drives','donor_directory'] loop
-    execute format('drop trigger if exists refresh_metrics_%I on public.%I', t, t);
-    execute format('create trigger refresh_metrics_%I after insert or update or delete on public.%I for each statement execute function public.trg_refresh_metrics()', t, t);
+  foreach t in array array['profiles','blood_units','requests','donations','blood_drives'] loop
+    execute format('drop trigger if exists refresh_metrics_%I on public.%I', 'refresh_metrics_' || t, t);
+    execute format('create trigger %I after insert or update or delete on public.%I for each statement execute function public.trg_refresh_metrics()', 'refresh_metrics_' || t, t);
   end loop;
 end $$;
 
@@ -1248,6 +1424,12 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare p public.profiles;
 begin
   if auth.uid() is null then raise exception 'not_authenticated'; end if;
+
+  -- photo_path must live under the caller's own folder in the avatars bucket.
+  if p_photo_path is not null
+     and p_photo_path not like auth.uid()::text || '/%' then
+    raise exception 'invalid_photo_path';
+  end if;
 
   update public.profiles
   set first_name = coalesce(nullif(btrim(p_first_name), ''), first_name),
@@ -1347,15 +1529,25 @@ begin
     raise exception 'required_documents_missing';
   end if;
 
+  -- Inventory holds are only meaningful for blood-bank requests. Donor-network
+  -- requests are fulfilled by donor responses, not by held bags.
+  if r.source <> 'blood_bank' and coalesce(array_length(p_unit_ids, 1), 0) > 0 then
+    raise exception 'unit_holds_only_for_blood_bank';
+  end if;
+
   foreach b in array coalesce(p_unit_ids, '{}') loop
     select * into u from public.blood_units where barcode = b for update;
     if u.barcode is null then raise exception 'unit_not_found:%', b; end if;
     if u.status <> 'available' or u.reserved_by is not null or u.expires_on <= now() then
       raise exception 'unit_unavailable:%', b;
     end if;
+    -- Component-aware compatibility: the bag must be usable for this patient.
+    if not public.can_donate_component(u.blood_type, r.blood_type, r.component) then
+      raise exception 'incompatible_unit:%', b;
+    end if;
     update public.blood_units
     set status = 'reserved', reserved_by = r.requester_id, reserved_at = now(),
-        reservation_note = 'Blood-bank hold for ' || r.legacy_id
+        reservation_note = 'Blood-bank hold for ' || coalesce(r.legacy_id, r.id::text)
     where barcode = b;
     insert into public.request_units (request_id, barcode) values (p_request_id, b)
     on conflict do nothing;
@@ -1390,13 +1582,17 @@ begin
   if r.id is null then raise exception 'request_not_found'; end if;
   if r.status not in ('pending_review','open','matched') then raise exception 'cannot_reject'; end if;
 
-  update public.request_units
-  set released_at = now(), released_by = auth.uid()
-  where request_id = p_request_id and released_at is null;
-
+  -- Release holds first, then clear the unit rows, using the same CTE so we
+  -- never depend on matching now() values across statements.
+  with released as (
+    update public.request_units
+    set released_at = now(), released_by = auth.uid()
+    where request_id = p_request_id and released_at is null
+    returning barcode
+  )
   update public.blood_units u
   set status = 'available', reserved_by = null, reservation_note = null, reserved_at = null
-  where u.barcode in (select barcode from public.request_units where request_id = p_request_id and released_at = now());
+  where u.barcode in (select barcode from released);
 
   update public.request_responses
   set status = 'declined', updated_at = now()
@@ -1438,6 +1634,9 @@ begin
     select donor_id into d from public.request_responses
     where request_id = p_request_id and status = 'selected'
     limit 1;
+    -- A donor-network request cannot be fulfilled without a selected donor:
+    -- otherwise the request closes with no donation record and totals never update.
+    if d is null then raise exception 'no_selected_donor'; end if;
   end if;
 
   update public.requests
@@ -1446,7 +1645,8 @@ begin
 
   if d is not null then
     insert into public.donations (donor_id, component, donated_at, request_id, recorded_by)
-    values (d, r.component, now(), p_request_id, auth.uid());
+    values (d, r.component, now(), p_request_id, auth.uid())
+    on conflict do nothing;
   end if;
 
   insert into public.request_status_history (request_id, from_status, to_status, actor_id)
@@ -1598,7 +1798,7 @@ left join (
 ) d on d.barangay = b.name
 left join (
   select barangay, count(*)::integer as donor_count
-  from public.donor_directory
+  from public.donor_directory_public
   where barangay is not null
   group by barangay
 ) c on c.barangay = b.name
@@ -1607,8 +1807,8 @@ where coalesce(c.donor_count, 0) > 0;
 create or replace view public.donor_counts_by_barangay
 with (security_invoker = true) as
 select barangay, count(*)::integer as donor_count
-from public.donor_directory
-where is_eligible and barangay is not null
+from public.donor_directory_public
+where barangay is not null
 group by barangay;
 
 create or replace view public.open_requests_by_barangay
@@ -1686,6 +1886,7 @@ where not exists (
 -- ============================================================ RLS
 alter table public.profiles enable row level security;
 alter table public.donor_directory enable row level security;
+alter table public.donor_directory_public enable row level security;
 alter table public.blood_units enable row level security;
 alter table public.blood_units_public enable row level security;
 alter table public.inventory_removals enable row level security;
@@ -1699,6 +1900,7 @@ alter table public.account_warnings enable row level security;
 alter table public.donor_applications enable row level security;
 alter table public.donations enable row level security;
 alter table public.blood_drives enable row level security;
+alter table public.blood_drives_public enable row level security;
 alter table public.drive_interests enable row level security;
 alter table public.content_items enable row level security;
 alter table public.chat_threads enable row level security;
@@ -1727,7 +1929,10 @@ alter table public.tab_activity_rules enable row level security;
 create policy profiles_select_own on public.profiles for select using (id = auth.uid() or public.is_staff());
 
 -- public projections
-create policy donor_directory_read on public.donor_directory for select using (auth.uid() is not null);
+create policy donor_directory_staff_read on public.donor_directory
+  for select to authenticated using (public.is_staff());
+create policy donor_directory_public_read on public.donor_directory_public
+  for select to authenticated using (auth.uid() is not null);
 create policy blood_units_public_read on public.blood_units_public for select using (auth.uid() is not null);
 create policy request_public_read on public.request_public for select using (auth.uid() is not null);
 
@@ -1770,6 +1975,9 @@ create policy donations_select on public.donations for select using (donor_id = 
 
 -- drives and content
 create policy blood_drives_select on public.blood_drives for select using (approval = 'approved' or public.is_staff());
+create policy blood_drives_public_read on public.blood_drives_public
+  for select to anon, authenticated
+  using (approval = 'approved'::public.drive_approval);
 create policy drive_interests_select on public.drive_interests for select using (user_id = auth.uid() or public.is_staff());
 create policy drive_interests_write on public.drive_interests for insert with check (user_id = auth.uid());
 create policy drive_interests_delete on public.drive_interests for delete using (user_id = auth.uid());
@@ -1816,6 +2024,63 @@ create policy chapter_settings_admin_write on public.chapter_settings for update
 create policy role_capabilities_read on public.role_capabilities for select using (auth.uid() is not null);
 create policy tab_activity_rules_read on public.tab_activity_rules for select using (auth.uid() is not null);
 
+-- Targeted client privileges for the protected directory and drive source.
+-- Other public-schema table grants and RLS-scoped workflows are preserved.
+revoke all privileges on table public.donor_directory
+  from public, anon, authenticated;
+revoke select (
+  user_id, public_handle, blood_type, barangay, account_status,
+  blood_card_verified, is_available, last_donation_date,
+  last_donation_component, total_donations, last_active_at,
+  is_eligible, eligibility_blocker, eligible_from, days_remaining,
+  eligibility_reason, updated_at
+) on table public.donor_directory from public, anon, authenticated;
+grant select on table public.donor_directory to authenticated;
+
+revoke all privileges on table public.blood_drives
+  from public, anon, authenticated;
+revoke select (
+  id, legacy_id, title, venue, barangay, starts_at, ends_at,
+  expected_donors, is_open_for_registration, photo_path, lat, lng,
+  approval, proposed_by, reviewed_by, review_note, created_at, updated_at
+) on table public.blood_drives from public, anon, authenticated;
+
+revoke all privileges on table public.donor_directory_public
+  from public, anon, authenticated, service_role;
+grant select on table public.donor_directory_public to authenticated, service_role;
+revoke all privileges on table public.blood_drives_public
+  from public, anon, authenticated, service_role;
+grant select on table public.blood_drives_public to anon, authenticated, service_role;
+
+revoke all privileges on function public.staff_blood_drives(public.drive_approval)
+  from public, anon, authenticated, service_role;
+grant execute on function public.staff_blood_drives(public.drive_approval)
+  to authenticated;
+revoke all privileges on function public.refresh_donor_directory(uuid)
+  from public, anon, authenticated;
+revoke all privileges on function public.sync_blood_drives_public()
+  from public, anon, authenticated, service_role;
+
+-- `refresh_donor_directory` runs as the function owner from profile/donation
+-- triggers and this daily schedule, keeping date-based eligibility current.
+create extension if not exists pg_cron with schema pg_catalog;
+do $$
+declare existing_job_id bigint;
+begin
+  for existing_job_id in
+    select jobid from cron.job
+    where jobname = 'tabang-refresh-donor-directory-daily'
+      and username = current_user
+  loop
+    perform cron.unschedule(existing_job_id);
+  end loop;
+  perform cron.schedule(
+    'tabang-refresh-donor-directory-daily',
+    '5 0 * * *',
+    'select public.refresh_donor_directory(null);'
+  );
+end $$;
+
 -- ============================================================ storage
 insert into storage.buckets (id, name, public)
 values ('request-documents', 'request-documents', false)
@@ -1837,40 +2102,17 @@ using (
   )
 );
 
+-- Migration 20261127000100 adds an additional owner-only DELETE policy for
+-- unreferenced uploads, while preserving this staff policy.
 create policy request_documents_delete on storage.objects for delete
 using (bucket_id = 'request-documents' and public.is_staff());
 
 -- ============================================================ realtime
-alter publication supabase_realtime add table
-  public.profiles,
-  public.donor_directory,
-  public.blood_units,
-  public.blood_units_public,
-  public.requests,
+alter publication supabase_realtime set table
   public.request_public,
-  public.request_documents,
   public.request_responses,
-  public.request_units,
-  public.blood_drives,
-  public.drive_interests,
-  public.chat_threads,
-  public.chat_thread_members,
-  public.chat_messages,
-  public.user_blocks,
-  public.user_reports,
-  public.account_warnings,
-  public.donor_applications,
-  public.activity_events,
-  public.readiness_targets,
-  public.chapter_metrics,
-  public.notifications,
-  public.content_items,
-  public.chapter_settings,
-  public.barangays,
-  public.facilities,
-  public.blood_components,
-  public.role_capabilities,
-  public.tab_activity_rules;
+  public.donor_directory_public,
+  public.blood_drives_public;
 
 alter table public.requests replica identity full;
 alter table public.chat_messages replica identity full;
@@ -1894,21 +2136,31 @@ alter table public.chat_messages replica identity full;
 --   where id = 1;
 
 -- ============================================================ TODO before production
--- 1. Replace direct profile UPDATE with update_own_profile RPC that whitelists
---    fields and prevents role/status/total_donations/blood_card_verified edits.
--- 2. Add submit_request, respond_to_request, select_donor_response,
---    submit_donor_application, decide_donor_application, propose_drive,
+-- Request submission, cancellation, donor responses, and the stock-count RPC
+-- are versioned in supabase/migrations/20261127000100_request_lifecycle_rpcs.sql.
+-- Their public signatures are:
+--   get_request_stock_count(public.blood_type, public.blood_component) -> integer
+--   submit_request(uuid, text, public.blood_type, public.blood_component,
+--     smallint, text, text, public.request_urgency, text, timestamptz,
+--     boolean, jsonb) -> public.requests
+--   cancel_request(uuid) -> boolean
+--   respond_to_request(uuid, text) -> public.request_responses
+--
+-- 1. Add select_donor_response, submit_donor_application,
+--    decide_donor_application, propose_drive,
 --    decide_drive, block_user, submit_report, resolve_report, send_message,
---    request/accept/decline identity reveal.
--- 3. Add request transition trigger validating every from->to state.
--- 4. Add component-specific eligibility (84/84/14/28 days) and plasma
---    compatibility to the projection/job.
--- 5. Add storage cleanup job and document MIME validation.
--- 6. Add tests in a Supabase branch: two concurrent holds, two concurrent
+--    request/accept/decline identity reveal, get_or_create_thread.
+-- 2. Add request transition trigger validating every from->to state.
+-- 3. The request response RPC enforces allowed_components and component
+--    cooldowns; align directory lookups with component-specific eligibility
+--    where a screen needs to show it before a response attempt.
+-- 4. Add a storage cleanup job and deeper content-level document inspection.
+-- 5. Add tests in a Supabase branch: two concurrent holds, two concurrent
 --    selections, reject-while-response, fulfilled twice, expired bag.
--- 7. Split this file into versioned migrations and run on a clean project.
--- 8. Never put the service_role key in Flutter, web JS or a public repo.
--- 9. Enforce direct-thread/group/chapter member cardinality in get_or_create_thread.
--- 10. Add the one-active-commitment check to select_donor_response.
--- 11. Add the derived views/RLS review for per-role column exposure.
--- 12. Seed the chapter account + staff room + chapter_settings foreign keys.
+-- 6. Keep versioned migrations aligned with this reference and validate them on a clean project.
+-- 7. Never put the service_role key in Flutter, web JS or a public repo.
+-- 8. Enforce direct-thread/group/chapter member cardinality in get_or_create_thread.
+-- 9. Add the one-active-commitment check to select_donor_response.
+-- 10. Re-review views/RLS whenever new public columns or client read paths are added.
+-- 11. Seed the chapter account + staff room + chapter_settings foreign keys.
+-- 12. Decide whether staff or admin should manage moderation_keywords.

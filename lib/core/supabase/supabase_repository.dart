@@ -1,0 +1,1526 @@
+/// Supabase-backed implementation of the TABANG data layer.
+///
+/// Mirrors the public API of `TabangRepository` but talks to Postgres via
+/// Supabase. Lives alongside the in-memory repository so the 2.2.0 demo keeps
+/// working unchanged: callers pick a repository once, and `SupabaseConfig`
+/// decides whether a live backend is available.
+///
+/// Implemented RPCs are tracked in versioned migrations and mirrored by the
+/// backend schema reference. Other methods throw [UnimplementedError] with the
+/// missing RPC name so an unmigrated screen fails loudly.
+library;
+
+import 'dart:typed_data';
+
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show
+        FileOptions,
+        GoTrueClient,
+        GoTrueClientSignInProvider,
+        OAuthProvider,
+        PostgresChangeEvent,
+        SupabaseClient;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'dart:math';
+
+import '../models.dart';
+import 'public_table_change_hub.dart';
+import 'enum_maps.dart';
+import 'row_mappers.dart';
+
+/// One-method seam over `client.rpc(...)`. The default implementation calls
+/// PostgREST; tests pass a fake that records calls.
+abstract class RpcExecutor {
+  Future<dynamic> call(String fn, {Map<String, dynamic>? params});
+}
+
+class LiveRpcExecutor implements RpcExecutor {
+  LiveRpcExecutor(this._client);
+  final SupabaseClient _client;
+
+  @override
+  Future<dynamic> call(String fn, {Map<String, dynamic>? params}) {
+    return _client.rpc(fn, params: params);
+  }
+}
+
+/// One-method seam over `client.from(table).select(...)`. Lets the read
+/// methods be tested without a live Supabase project.
+abstract class PostgrestReader {
+  Future<List<Map<String, dynamic>>> select(
+    String table, {
+    Map<String, dynamic>? eq,
+    String? orderBy,
+    bool ascending = false,
+    int? limit,
+  });
+}
+
+/// Private Storage operations used while submitting request documents.
+/// Exposed as a seam so repository tests can exercise the RPC workflow without
+/// uploading files to a Supabase project.
+abstract class RequestDocumentStorage {
+  Future<void> uploadBinary(
+    String path,
+    List<int> bytes, {
+    required String contentType,
+  });
+
+  Future<void> remove(List<String> paths);
+}
+
+class _SupabaseRequestDocumentStorage implements RequestDocumentStorage {
+  _SupabaseRequestDocumentStorage(this._client);
+  final SupabaseClient _client;
+
+  @override
+  Future<void> uploadBinary(
+    String path,
+    List<int> bytes, {
+    required String contentType,
+  }) async {
+    await _client.storage
+        .from('request-documents')
+        .uploadBinary(
+          path,
+          Uint8List.fromList(bytes),
+          fileOptions: FileOptions(contentType: contentType, upsert: false),
+        );
+  }
+
+  @override
+  Future<void> remove(List<String> paths) async {
+    await _client.storage.from('request-documents').remove(paths);
+  }
+}
+
+/// Auth events surfaced to the app.
+class AppAuthEvent {
+  const AppAuthEvent({required this.event, this.userId});
+  final String event;
+  final String? userId;
+}
+
+class _LivePostgrestReader implements PostgrestReader {
+  _LivePostgrestReader(this._client);
+  final SupabaseClient _client;
+
+  @override
+  Future<List<Map<String, dynamic>>> select(
+    String table, {
+    Map<String, dynamic>? eq,
+    String? orderBy,
+    bool ascending = false,
+    int? limit,
+  }) async {
+    dynamic q = _client.from(table).select();
+    if (eq != null) {
+      for (final entry in eq.entries) {
+        q = q.eq(entry.key, entry.value);
+      }
+    }
+    if (orderBy != null) {
+      q = q.order(orderBy, ascending: ascending);
+    }
+    if (limit != null) {
+      q = q.limit(limit);
+    }
+    final rows = await q as List;
+    return rows.map((r) => Map<String, dynamic>.from(r as Map)).toList();
+  }
+}
+
+class SupabaseRepository {
+  SupabaseRepository({
+    required this.auth,
+    required this.rpc,
+    this.client,
+    this.reader,
+    this.requestDocumentStorage,
+    this.publicChangeHub,
+  });
+
+  factory SupabaseRepository.fromClient(SupabaseClient client) {
+    return SupabaseRepository(
+      auth: client.auth,
+      rpc: LiveRpcExecutor(client),
+      client: client,
+      publicChangeHub: PublicTableChangeHub(
+        attach: (table, onChange) {
+          final channel = client
+              .channel('tabang:public:$table')
+              .onPostgresChanges(
+                event: PostgresChangeEvent.all,
+                schema: 'public',
+                table: table,
+                callback: (_) => onChange(),
+              )
+              .subscribe();
+          return () async {
+            await client.removeChannel(channel);
+          };
+        },
+      ),
+    );
+  }
+
+  final GoTrueClient auth;
+  final RpcExecutor rpc;
+  final SupabaseClient? client;
+  final PostgrestReader? reader;
+  final RequestDocumentStorage? requestDocumentStorage;
+  final PublicTableChangeHub? publicChangeHub;
+
+  PublicTableChangeSubscription listenToPublicTables(
+    Iterable<String> tables,
+    PublicTableChangeCallback onChange,
+  ) {
+    final hub = publicChangeHub;
+    if (hub == null) {
+      throw StateError(
+        'Realtime subscriptions require a repository created from a '
+        'SupabaseClient.',
+      );
+    }
+    return hub.listen(tables, onChange);
+  }
+
+  Future<void> Function() listenToProfiles(void Function() onChange) {
+    final c = client;
+    if (c == null) {
+      throw StateError(
+        'Profile Realtime subscription requires a SupabaseClient.',
+      );
+    }
+
+    final channel = c
+        .channel('tabang:admin:profiles')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'profiles',
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+
+    return () async {
+      await c.removeChannel(channel);
+    };
+  }
+
+  PostgrestReader get _resolvedReader {
+    final r = reader;
+    if (r != null) return r;
+    final c = client;
+    if (c != null) return _LivePostgrestReader(c);
+    throw StateError(
+      'This repository has no PostgrestReader and no SupabaseClient. Pass one '
+      'of them when you need read access.',
+    );
+  }
+
+  RequestDocumentStorage get _resolvedRequestDocumentStorage {
+    final storage = requestDocumentStorage;
+    if (storage != null) return storage;
+    final supabase = client;
+    if (supabase != null) return _SupabaseRequestDocumentStorage(supabase);
+    throw StateError(
+      'Request document uploads require a SupabaseClient or a '
+      'RequestDocumentStorage.',
+    );
+  }
+
+  // -------------------------------------------------------------- auth
+
+  Future<AppUser> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final res = await auth.signInWithPassword(email: email, password: password);
+    final uid = res.user?.id;
+    if (uid == null) {
+      throw StateError('signInWithPassword returned no user id');
+    }
+    final user = await fetchProfile();
+    if (user == null) {
+      throw StateError('No profiles row for auth user $uid');
+    }
+    return user;
+  }
+
+  Future<void> signInWithGoogle() async {
+    final launched = await auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: kIsWeb ? null : 'ph.edu.cjc.tabang://login-callback',
+    );
+
+    if (!launched) {
+      throw StateError('Could not open Google sign-in.');
+    }
+  }
+
+  Future<bool> signUpWithPassword({
+    required String email,
+    required String password,
+    required String firstName,
+    String? middleName,
+    required String lastName,
+    required String alias,
+    required String phone,
+    required String barangay,
+  }) async {
+    final response = await auth.signUp(
+      email: email.trim(),
+      password: password,
+      data: {
+        'first_name': firstName.trim(),
+        'middle_name': middleName?.trim(),
+        'last_name': lastName.trim(),
+        'alias': alias.trim(),
+        'phone': phone.trim(),
+        'barangay': barangay,
+      },
+    );
+
+    return response.session != null;
+  }
+
+  Future<void> signOut() => auth.signOut();
+
+  Future<AppUser?> currentUser() async {
+    if (auth.currentUser == null) return null;
+    return fetchProfile();
+  }
+
+  Stream<AppAuthEvent> get onAuthStateChange {
+    return auth.onAuthStateChange.map((state) {
+      final event = state.event.name;
+      return AppAuthEvent(event: event, userId: state.session?.user.id);
+    });
+  }
+
+  // ------------------------------------------------------------ profile
+
+  Future<bool> isAliasAvailable(String alias) async {
+    final result = await rpc(
+      'is_alias_available',
+      params: {'p_alias': alias.trim()},
+    );
+
+    return result == true;
+  }
+
+  Future<AppUser?> fetchProfile() async {
+    final c = client;
+    if (c == null) {
+      throw StateError(
+        'fetchProfile requires the full SupabaseClient; pass it to the '
+        'constructor when you need PostgREST reads.',
+      );
+    }
+    final uid = auth.currentUser?.id;
+    if (uid == null) return null;
+    final row = await c.from('profiles').select().eq('id', uid).maybeSingle();
+    if (row == null) return null;
+    return RowMappers.appUserFromRow(row);
+  }
+
+  Future<AppUser> updateOwnProfile(AppUser user) async {
+    final result = await rpc(
+      'update_own_profile',
+      params: RowMappers.appUserToSelfUpdate(user),
+    );
+    return RowMappers.appUserFromRow(
+      (result as List).single as Map<String, dynamic>,
+    );
+  }
+
+  Map<String, dynamic> _singleRpcRow(Object? result, String functionName) {
+    if (result is Map) return Map<String, dynamic>.from(result);
+    if (result is List && result.isNotEmpty && result.first is Map) {
+      return Map<String, dynamic>.from(result.first as Map);
+    }
+    throw FormatException('Expected one row from $functionName.');
+  }
+
+  /// Reads only the authenticated user's own donor application.
+  Future<DonorApplication?> donorApplicationForUser(String userId) async {
+    final uid = auth.currentUser?.id;
+    if (uid == null || uid != userId) {
+      throw StateError(
+        'Only the signed-in user can read this donor application.',
+      );
+    }
+    final rows = await _resolvedReader.select(
+      'donor_applications',
+      eq: {'user_id': uid},
+      orderBy: 'submitted_at',
+      ascending: false,
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return RowMappers.donorApplicationFromRow(rows.first);
+  }
+
+  /// Submits donor registration through a SECURITY DEFINER RPC. Role changes
+  /// and donor-application writes are never performed directly by the client.
+  Future<DonorApplication> submitDonorApplicationLive({
+    required bool hasExistingCard,
+    String? cardNumber,
+    BloodType? bloodType,
+    required DateTime birthDate,
+    required double weightKg,
+    DateTime? preferredVisit,
+    String? note,
+  }) async {
+    if (auth.currentUser?.id == null) {
+      throw StateError('Sign in before submitting donor registration.');
+    }
+    final result = await rpc.call(
+      'submit_donor_application',
+      params: {
+        'p_has_existing_card': hasExistingCard,
+        'p_card_number': hasExistingCard ? cardNumber?.trim() : null,
+        'p_blood_type': bloodType == null
+            ? null
+            : EnumMaps.bloodTypeToDb[bloodType],
+        'p_birth_date': birthDate.toIso8601String().split('T').first,
+        'p_weight_kg': weightKg,
+        'p_preferred_visit': preferredVisit?.toIso8601String().split('T').first,
+        'p_note': note?.trim(),
+      },
+    );
+    return RowMappers.donorApplicationFromRow(
+      _singleRpcRow(result, 'submit_donor_application'),
+    );
+  }
+
+  /// Changes the signed-in donor's directory availability and refreshes the
+  /// protected donor projection on the server.
+  Future<AppUser> setDonorAvailabilityLive(bool isAvailable) async {
+    final result = await rpc.call(
+      'set_donor_availability',
+      params: {'p_is_available': isAvailable},
+    );
+    return RowMappers.appUserFromRow(
+      _singleRpcRow(result, 'set_donor_availability'),
+    );
+  }
+
+  /// Resets the donor's inactivity timer without changing availability.
+  Future<AppUser> markDonorActiveLive() async {
+    final result = await rpc.call('touch_last_active');
+    return RowMappers.appUserFromRow(
+      _singleRpcRow(result, 'touch_last_active'),
+    );
+  }
+
+  // ------------------------------------------------ RPC wrappers (existing schema)
+
+  Future<bool> verifyRequest(
+    String requestId, {
+    required String actorId,
+    List<String> unitIds = const [],
+  }) async {
+    final result = await rpc(
+      'verify_request',
+      params: {'p_request_id': requestId, 'p_unit_ids': unitIds},
+    );
+    return result == true;
+  }
+
+  Future<bool> rejectRequest(
+    String requestId, {
+    required String actorId,
+    required String reason,
+  }) async {
+    final result = await rpc(
+      'reject_request',
+      params: {'p_request_id': requestId, 'p_reason': reason},
+    );
+    return result == true;
+  }
+
+  Future<bool> markRequestFulfilled(
+    String requestId, {
+    required String actorId,
+  }) async {
+    final result = await rpc(
+      'mark_request_fulfilled',
+      params: {'p_request_id': requestId},
+    );
+    return result == true;
+  }
+
+  Future<BloodUnit> reserveUnit({
+    required String barcode,
+    required String userId,
+    String? note,
+  }) async {
+    final result = await rpc(
+      'reserve_unit',
+      params: {'p_barcode': barcode, 'p_note': note},
+    );
+    return RowMappers.bloodUnitFromRow(
+      (result as List).single as Map<String, dynamic>,
+    );
+  }
+
+  Future<bool> releaseUnit(String barcode, {required String actorId}) async {
+    final result = await rpc('release_unit', params: {'p_barcode': barcode});
+    return result == true;
+  }
+
+  Future<AccountWarning> warnUser(
+    String userId, {
+    String? reason,
+    String? actorId,
+  }) async {
+    final result = await rpc(
+      'warn_user',
+      params: {'p_user_id': userId, 'p_reason': reason},
+    );
+    return RowMappers.accountWarningFromRow(
+      (result as List).single as Map<String, dynamic>,
+    );
+  }
+
+  Future<bool> markThreadRead(String threadId, String userId) async {
+    final result = await rpc(
+      'mark_thread_read',
+      params: {'p_thread_id': threadId},
+    );
+    return result == true;
+  }
+
+  /// Opens an existing direct conversation or creates one with [otherUserId].
+  /// The database derives the initiating user from auth.uid(); callers cannot
+  /// create a thread on behalf of another account.
+  Future<String> getOrCreateChatThread({
+    required String otherUserId,
+    String? firstMessage,
+  }) async {
+    final result = await rpc.call(
+      'get_or_create_thread',
+      params: {'p_other_user_id': otherUserId, 'p_first_message': firstMessage},
+    );
+    if (result is String && result.isNotEmpty) return result;
+    throw const FormatException(
+      'Expected a thread UUID from get_or_create_thread.',
+    );
+  }
+
+  /// Sends a message through the membership-checked database RPC.
+  Future<String> sendChatMessage({
+    required String threadId,
+    required String text,
+    bool asChapter = false,
+  }) async {
+    final result = await rpc.call(
+      'send_message',
+      params: {
+        'p_thread_id': threadId,
+        'p_text': text,
+        'p_as_chapter': asChapter,
+      },
+    );
+
+    if (result is String && result.isNotEmpty) return result;
+
+    throw const FormatException('Expected a message UUID from send_message.');
+  }
+
+  Future<int> acknowledgeWarnings(String userId) async {
+    final result = await rpc('acknowledge_warnings');
+    return (result as num).toInt();
+  }
+
+  // ------------------------------------------------- projection reads (3b)
+
+  Future<List<AppUser>> donorDirectory() async {
+    final rows = await _resolvedReader.select('donor_directory_public');
+    return rows
+        .map(RowMappers.donorFromPublicDirectoryRow)
+        .toList(growable: false);
+  }
+
+  /// Full donor eligibility and history, protected by the database's staff
+  /// SELECT policy on `donor_directory`.
+  Future<List<AppUser>> staffDonorDirectory() async {
+    final rows = await _resolvedReader.select('donor_directory');
+    return rows
+        .map(RowMappers.donorFromInternalDirectoryRow)
+        .toList(growable: false);
+  }
+
+  Future<List<BloodUnit>> bloodUnitsPublic() async {
+    final rows = await _resolvedReader.select('blood_units_public');
+    return rows.map(RowMappers.bloodUnitFromPublicRow).toList(growable: false);
+  }
+
+  Future<List<BloodUnit>> myReservedUnits(String userId) async {
+    final rows = await _resolvedReader.select(
+      'blood_units',
+      eq: {'reserved_by': userId},
+      orderBy: 'reserved_at',
+      ascending: false,
+    );
+
+    return rows.map(RowMappers.bloodUnitFromRow).toList(growable: false);
+  }
+
+  Future<List<BloodRequest>> requestPublic() async {
+    return getPublicRequests();
+  }
+
+  Future<List<BloodRequest>> myRequests() async {
+    return getMyRequests();
+  }
+
+  Future<List<AppUser>> getAllUsers() async {
+    final rows = await _resolvedReader.select(
+      'profiles',
+      orderBy: 'first_name',
+    );
+    return rows.map(RowMappers.appUserFromRow).toList(growable: false);
+  }
+
+  Future<List<BloodRequest>> getPublicRequests() async {
+    final rows = await _resolvedReader.select(
+      'request_public',
+      orderBy: 'created_at',
+    );
+    return rows
+        .map(RowMappers.bloodRequestFromPublicRow)
+        .toList(growable: false);
+  }
+
+  Future<List<BloodRequest>> getMyRequests({
+    String? authenticatedUserId,
+  }) async {
+    final uid = authenticatedUserId ?? auth.currentUser?.id;
+    if (uid == null || uid.isEmpty || auth.currentUser?.id != uid) {
+      return const [];
+    }
+
+    final rows = await _resolvedReader.select(
+      'requests',
+      eq: {'requester_id': uid},
+      orderBy: 'created_at',
+    );
+
+    // The server query and RLS are authoritative. Keep this exact-ID check as
+    // a guard against a misconfigured reader or an account change while the
+    // request was in flight; never infer ownership from profile labels.
+    if (auth.currentUser?.id != uid) return const [];
+    final ownedRows = rows
+        .where((row) => row['requester_id'] == uid)
+        .toList(growable: false);
+
+    final requests = await Future.wait(
+      ownedRows.map((row) async {
+        final requestId = row['id'] as String;
+        final documents = await requestDocuments(requestId);
+        return RowMappers.bloodRequestFromRow(row, documents: documents);
+      }),
+    );
+
+    if (auth.currentUser?.id != uid) return const [];
+    return requests;
+  }
+
+  Future<List<RequestDocument>> requestDocuments(String requestId) async {
+    final rows = await _resolvedReader.select(
+      'request_documents',
+      eq: {'request_id': requestId},
+    );
+    return rows.map(RowMappers.requestDocumentFromRow).toList(growable: false);
+  }
+
+  Future<List<RequestResponse>> requestResponses(String requestId) async {
+    final rows = await _resolvedReader.select(
+      'request_responses',
+      eq: {'request_id': requestId},
+      orderBy: 'created_at',
+    );
+    return rows.map(RowMappers.requestResponseFromRow).toList(growable: false);
+  }
+
+  /// Returns only responses created by the current authenticated donor.
+  Future<List<RequestResponse>> myRequestResponses({
+    String? authenticatedUserId,
+  }) async {
+    final uid = authenticatedUserId ?? auth.currentUser?.id;
+    if (uid == null || uid.isEmpty || auth.currentUser?.id != uid) {
+      return const [];
+    }
+
+    final rows = await _resolvedReader.select(
+      'request_responses',
+      eq: {'donor_id': uid},
+      orderBy: 'created_at',
+    );
+    if (auth.currentUser?.id != uid) return const [];
+
+    return rows
+        .where((row) => row['donor_id'] == uid)
+        .map(RowMappers.requestResponseFromRow)
+        .toList(growable: false);
+  }
+
+  Future<List<BloodRequest>> getAllRequests() async {
+    final rows = await _resolvedReader.select(
+      'requests',
+      orderBy: 'created_at',
+    );
+
+    return Future.wait(
+      rows.map((row) async {
+        final requestId = row['id'] as String;
+        final documents = await requestDocuments(requestId);
+
+        return RowMappers.bloodRequestFromRow(row, documents: documents);
+      }),
+    );
+  }
+
+  Future<String> createRequestDocumentSignedUrl(String storagePath) async {
+    final supabaseClient = client;
+
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+
+    return supabaseClient.storage
+        .from('request-documents')
+        .createSignedUrl(storagePath, 300);
+  }
+
+  Future<List<BloodUnit>> getAllUnits() async {
+    final rows = await _resolvedReader.select(
+      'blood_units',
+      orderBy: 'barcode',
+    );
+    return rows.map(RowMappers.bloodUnitFromRow).toList(growable: false);
+  }
+
+  // --------------------------------------------------- seed getters (3c)
+
+  Future<List<RequestResponse>> responses() async {
+    final rows = await _resolvedReader.select('request_responses');
+    return rows.map(RowMappers.requestResponseFromRow).toList(growable: false);
+  }
+
+  /// Opens or reuses a direct conversation for the authenticated account.
+  /// The database derives the actor from auth.uid(); caller-supplied IDs are
+  /// never trusted for authorization.
+  Future<String> getOrCreateThread({
+    required String otherUserId,
+    String? firstMessage,
+  }) async {
+    final result = await rpc(
+      'get_or_create_thread',
+      params: {'p_other_user_id': otherUserId, 'p_first_message': firstMessage},
+    );
+    return result.toString();
+  }
+
+  Future<List<ChatThread>> threadsFor(String userId) async {
+    final memberships = await _resolvedReader.select(
+      'chat_thread_members',
+      eq: {'user_id': userId},
+    );
+    final threadIds = memberships.map((m) => m['thread_id'] as String).toList();
+    if (threadIds.isEmpty) return const [];
+    final result = <ChatThread>[];
+    for (final id in threadIds) {
+      final headerRows = await _resolvedReader.select(
+        'chat_threads',
+        eq: {'id': id},
+      );
+      if (headerRows.isEmpty) continue;
+      final memberRows = await _resolvedReader.select(
+        'chat_thread_members',
+        eq: {'thread_id': id},
+      );
+      final messageRows = await _resolvedReader.select(
+        'chat_messages',
+        eq: {'thread_id': id},
+        orderBy: 'sent_at',
+        ascending: true,
+      );
+      result.add(
+        RowMappers.chatThreadFromRows(
+          threadRow: headerRows.single,
+          members: memberRows,
+          messages: messageRows,
+        ),
+      );
+    }
+    return result;
+  }
+
+  Future<ChatThread?> staffRoom() async {
+    final headerRows = await _resolvedReader.select(
+      'chat_threads',
+      eq: {'legacy_id': 'STAFF-ROOM'},
+    );
+    if (headerRows.isEmpty) return null;
+    final id = headerRows.single['id'] as String;
+    final memberRows = await _resolvedReader.select(
+      'chat_thread_members',
+      eq: {'thread_id': id},
+    );
+    final messageRows = await _resolvedReader.select(
+      'chat_messages',
+      eq: {'thread_id': id},
+      orderBy: 'sent_at',
+      ascending: true,
+    );
+    return RowMappers.chatThreadFromRows(
+      threadRow: headerRows.single,
+      members: memberRows,
+      messages: messageRows,
+    );
+  }
+
+  Future<List<BloodDrive>> drives() async {
+    final rows = await _resolvedReader.select(
+      'blood_drives_public',
+      orderBy: 'starts_at',
+      ascending: true,
+    );
+    return rows.map(RowMappers.bloodDriveFromRow).toList(growable: false);
+  }
+
+  /// Returns public drive-interest counts and the signed-in user's own state.
+  /// Counts are exposed as an aggregate; individual donor identities remain
+  /// protected by the drive_interests RLS policy.
+  Future<List<Map<String, dynamic>>> driveInterestSummary() async {
+    final result = await rpc.call('drive_interest_summary');
+    if (result is! List) {
+      throw const FormatException(
+        'Expected a list from drive_interest_summary.',
+      );
+    }
+    return result
+        .map((row) {
+          if (row is! Map) {
+            throw const FormatException(
+              'Invalid row from drive_interest_summary.',
+            );
+          }
+          return Map<String, dynamic>.from(row);
+        })
+        .toList(growable: false);
+  }
+
+  /// Atomically joins or leaves a public blood drive through an authenticated
+  /// RPC. Returns true when joined and false when the interest was removed.
+  Future<bool> toggleDriveInterestLive(String driveId) async {
+    final result = await rpc.call(
+      'toggle_drive_interest',
+      params: {'p_drive_id': driveId},
+    );
+    if (result is bool) return result;
+    throw const FormatException(
+      'Expected a boolean from toggle_drive_interest.',
+    );
+  }
+
+  Future<List<BloodDrive>> allDrives() async {
+    return _staffDrives(null);
+  }
+
+  Future<List<BloodDrive>> pendingDrives() async {
+    return _staffDrives('pending');
+  }
+
+  Future<List<BloodDrive>> cancelledDrives() async {
+    return _staffDrives('cancelled');
+  }
+
+  Future<List<BloodDrive>> _staffDrives(String? approval) async {
+    final result = await rpc(
+      'staff_blood_drives',
+      params: {'p_approval': approval},
+    );
+    if (result is! List) {
+      throw const FormatException('Expected rows from staff_blood_drives.');
+    }
+    return result
+        .map(
+          (row) => RowMappers.bloodDriveFromRow(
+            Map<String, dynamic>.from(row as Map),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<List<ContentItem>> content() async {
+    final rows = await _resolvedReader.select(
+      'content_items',
+      eq: {'is_published': true},
+    );
+    return rows.map(RowMappers.contentItemFromRow).toList(growable: false);
+  }
+
+  Future<List<ActivityEvent>> activityLog() async {
+    final rows = await _resolvedReader.select(
+      'activity_events',
+      orderBy: 'created_at',
+    );
+    return rows.map(RowMappers.activityEventFromRow).toList(growable: false);
+  }
+
+  Future<List<ActivityEvent>> recentActivity({int limit = 12}) async {
+    final rows = await _resolvedReader.select(
+      'activity_events',
+      orderBy: 'created_at',
+      limit: limit,
+    );
+    return rows.map(RowMappers.activityEventFromRow).toList(growable: false);
+  }
+
+  Future<AnalyticsSummary?> summary() async {
+    final rows = await _resolvedReader.select('chapter_metrics', eq: {'id': 1});
+    if (rows.isEmpty) return null;
+    return RowMappers.analyticsSummaryFromRow(rows.single);
+  }
+
+  Future<List<BloodTypeStat>> bloodTypeStats() async {
+    final rows = await _resolvedReader.select('blood_type_stats');
+    return rows.map(RowMappers.bloodTypeStatFromRow).toList(growable: false);
+  }
+
+  Future<List<BarangayStat>> barangayStats() async {
+    final rows = await _resolvedReader.select(
+      'barangay_stats',
+      orderBy: 'donation_count',
+    );
+    return rows.map(RowMappers.barangayStatFromRow).toList(growable: false);
+  }
+
+  Future<List<BloodUnit>> expiringSoon({int days = 7}) async {
+    final rows = await _resolvedReader.select('expiring_soon');
+    return rows.map(RowMappers.bloodUnitFromPublicRow).toList(growable: false);
+  }
+
+  Future<List<BloodType>> criticalShortageTypes() async {
+    final rows = await _resolvedReader.select('critical_shortage_types');
+    return rows
+        .map((r) => RowMappers.bloodTypeFromCode(r['blood_type'] as String))
+        .whereType<BloodType>()
+        .toList(growable: false);
+  }
+
+  // ----------------------------- not yet in schema — throws loudly
+
+  Never _missing(String rpcName) => throw UnimplementedError(
+    'TODO: RPC "$rpcName" not yet in docs/backend/supabase_schema.sql — '
+    'see docs/backend/TABANG_Backend_Guide.xlsx',
+  );
+
+  List<AppUser> get users => _missing('profiles (list)');
+  List<BloodUnit> get units => _missing('blood_units (list)');
+  List<BloodRequest> get requests => _missing('requests (list)');
+  List<ChatThread> get threads => _missing('chat_threads (list)');
+  List<UserReport> get reports => _missing('user_reports (list)');
+  List<DonorApplication> get donorApplications =>
+      _missing('donor_applications (list)');
+  List<DonorApplication> get openDonorApplications =>
+      _missing('donor_applications (open)');
+  List<RemovedUnitRecord> get removedUnits =>
+      _missing('inventory_removals (list)');
+  ReadinessTargets get readinessTargets => _missing('readiness_targets');
+
+  List<BloodRequest> get openRequests => _missing('requests (open)');
+  List<BloodRequest> get donorNetworkRequests =>
+      _missing('requests (donor_network)');
+  List<BloodRequest> get communityRequests => _missing('request_public');
+  List<BloodRequest> get staffRequestQueue => _missing('requests (staff)');
+  List<BloodRequest> get scheduledRequests => _missing('requests (scheduled)');
+  List<BloodRequest> get pendingScheduledRequests =>
+      _missing('requests (pending slot)');
+  List<BloodUnit> get availableUnits => _missing('blood_units_public');
+  List<AppUser> get eligibleDonors => _missing('donor_directory');
+  List<AppUser> get donors => _missing('profiles (donors)');
+  AppUser? userById(String id) => _missing('profiles (by id)');
+  AppUser? userByEmail(String email) => _missing('profiles (by email)');
+
+  List<AppUser> eligibleDonorsFor({BloodComponent? component}) =>
+      _missing('donor_directory');
+  List<AppUser> findDonors({
+    BloodType? bloodType,
+    String? barangay,
+    bool onlyEligible = true,
+    BloodComponent? component,
+    BloodType? compatibleWith,
+  }) => _missing('donor_directory');
+  Map<String, int> donorCountsByBarangay({
+    BloodType? bloodType,
+    BloodComponent? component,
+  }) => _missing('donor_counts_by_barangay view');
+  Map<String, int> openRequestsByBarangay() =>
+      _missing('open_requests_by_barangay view');
+  Map<String, int> pendingApplicationsByBarangay() =>
+      _missing('pending_applications_by_barangay view');
+  List<BloodRequest> openRequestsIn(String barangay) => _missing('requests');
+  int unitsOfType(BloodType type) => _missing('blood_units_public');
+  List<BloodUnit> compatibleUnitsFor({
+    required BloodType recipientType,
+    required BloodComponent component,
+    DateTime? now,
+  }) => _missing('blood_units_public');
+  List<AppUser> compatibleDonorsForRequest(BloodRequest request) =>
+      _missing('donor_directory');
+  List<BloodRequest> prioritizedRequests(Iterable<BloodRequest> requests) =>
+      _missing('request_public (sort)');
+  List<RequestResponse> responsesFor(String requestId) =>
+      _missing('request_responses (by request)');
+  RequestResponse? responseForDonor(String requestId, String donorId) =>
+      _missing('request_responses (by donor)');
+  ChatThread? threadBetween(String a, String b) => _missing('chat_threads');
+  List<BloodUnit> reservedUnitsFor(String userId) => _missing('blood_units');
+  bool isBlocked(String blockerId, String blockedId) => _missing('user_blocks');
+  bool isBlockedBetween(String a, String b) => _missing('user_blocks');
+  bool canBlock(String blockerId, String blockedId) => _missing('user_blocks');
+
+  void addListener(void Function() fn) => _missing('realtime subscriptions');
+  void removeListener(void Function() fn) => _missing('realtime subscriptions');
+
+  void signIn(AppUser user) => _missing('signInWithPassword');
+  void signOutSync() => _missing('signOut (sync)');
+  void markActive(String userId) => _missing('touch_last_active');
+  AppUser register({
+    required String firstName,
+    String? middleName,
+    required String lastName,
+    required String alias,
+    required String email,
+    required String phone,
+    required String barangay,
+    required UserRole role,
+    BloodType? bloodType,
+    DateTime? birthDate,
+    double? weightKg,
+  }) => _missing('create_profile (trigger)');
+  bool isAliasTaken(String alias, {String? exceptUserId}) =>
+      _missing('profiles (alias)');
+  void completeOnboarding(String userId) => _missing('update_own_profile');
+  void updateUser(AppUser updated) => _missing('update_own_profile');
+  bool upgradeToDonor({
+    required String userId,
+    required BloodType? bloodType,
+    required DateTime birthDate,
+    required double weightKg,
+  }) => _missing('submit_donor_application');
+  void setDonorAvailability(String userId, bool isAvailable) =>
+      _missing('update_own_profile');
+  bool setDonorComponents(
+    String userId, {
+    required List<BloodComponent> components,
+    required String actorId,
+  }) => _missing('set_donor_components');
+  void recordDonation(
+    String userId, {
+    DateTime? at,
+    BloodComponent? component,
+  }) => _missing('record_donation');
+  void updateDonationWindow(
+    String userId, {
+    required DateTime lastDonationDate,
+    BloodComponent? component,
+  }) => _missing('record_donation (correction)');
+  void setUserStatus(String userId, AccountStatus status, {String? reason}) =>
+      _missing('set_account_status');
+
+  Future<bool> adminUpdateProfile(AppUser user) async {
+    final result = await rpc(
+      'admin_update_profile',
+      params: {
+        'p_user_id': user.id,
+        'p_first_name': user.firstName,
+        'p_middle_name': user.middleName,
+        'p_last_name': user.lastName,
+        'p_alias': user.alias,
+        'p_phone': user.phone,
+        'p_barangay': user.barangay,
+        'p_blood_type': user.bloodType == null
+            ? null
+            : EnumMaps.bloodTypeToDb[user.bloodType],
+        'p_birth_date': user.birthDate?.toIso8601String().split('T').first,
+        'p_weight_kg': user.weightKg,
+      },
+    );
+
+    return result == true;
+  }
+
+  Future<bool> verifyDonorCard(String userId) async {
+    final result = await rpc(
+      'verify_donor_card',
+      params: {'p_user_id': userId},
+    );
+    if (result is! bool) {
+      throw const FormatException('Expected boolean from verify_donor_card.');
+    }
+    return result;
+  }
+
+  Future<bool> unverifyDonorCard(String userId) async {
+    final result = await rpc(
+      'unverify_donor_card',
+      params: {'p_user_id': userId},
+    );
+    if (result is! bool) {
+      throw const FormatException('Expected boolean from unverify_donor_card.');
+    }
+    return result;
+  }
+
+  void verifyUser(String userId) => _missing('verify_donor_card');
+  bool unverifyUser(String userId) => _missing('unverify_donor_card');
+  DonorApplication? submitDonorApplication({
+    required String userId,
+    required bool hasExistingCard,
+    String? cardNumber,
+    BloodType? bloodType,
+    DateTime? birthDate,
+    double? weightKg,
+    DateTime? preferredVisit,
+    String? note,
+  }) => _missing('submit_donor_application');
+  void setDonorApplicationStatus(
+    String userId,
+    DonorApplicationStatus status, {
+    String? note,
+    List<String>? requestedDocuments,
+  }) => _missing('decide_donor_application');
+  bool isInterestedInDrive(String driveId, String userId) =>
+      _missing('drive_interests');
+  bool toggleDriveInterest(String driveId, String userId) =>
+      _missing('drive_interests');
+  int driveInterestCount(String driveId) => _missing('drive_interests');
+  Future<BloodDrive> proposeBloodDrive({
+    required String title,
+    required String venue,
+    required String barangay,
+    required DateTime startsAt,
+    required DateTime endsAt,
+    required int expectedDonors,
+    double? lat,
+    double? lng,
+    String? note,
+  }) async {
+    final result = await rpc.call(
+      'propose_drive',
+      params: {
+        'p_title': title,
+        'p_venue': venue,
+        'p_barangay': barangay,
+        'p_starts_at': startsAt.toUtc().toIso8601String(),
+        'p_ends_at': endsAt.toUtc().toIso8601String(),
+        'p_expected_donors': expectedDonors,
+        'p_lat': lat,
+        'p_lng': lng,
+        'p_note': note,
+      },
+    );
+    return _bloodDriveFromRpcResult(result, 'propose_drive');
+  }
+
+  Future<BloodDrive> withdrawDriveProposal(String driveId) =>
+      _undoDriveRpc(driveId, 'withdraw');
+
+  Future<BloodDrive> approveDrive(String driveId) =>
+      _decideDriveRpc(driveId, 'approve');
+
+  Future<BloodDrive> undoDriveApproval(String driveId) =>
+      _undoDriveRpc(driveId, 'approval');
+
+  Future<BloodDrive> rejectDriveProposal(String driveId, {String? reason}) =>
+      _decideDriveRpc(driveId, 'reject', reason: reason);
+
+  Future<BloodDrive> undoDriveRejection(String driveId) =>
+      _undoDriveRpc(driveId, 'rejection');
+
+  Future<BloodDrive> cancelBloodDrive(String driveId, {String? reason}) =>
+      _decideDriveRpc(driveId, 'cancel', reason: reason);
+
+  Future<BloodDrive> undoDriveCancellation(String driveId) =>
+      _undoDriveRpc(driveId, 'cancellation');
+
+  Future<BloodDrive> _decideDriveRpc(
+    String driveId,
+    String decision, {
+    String? reason,
+  }) async {
+    final result = await rpc.call(
+      'decide_drive',
+      params: {
+        'p_drive_id': driveId,
+        'p_decision': decision,
+        'p_reason': reason,
+      },
+    );
+    return _bloodDriveFromRpcResult(result, 'decide_drive');
+  }
+
+  Future<BloodDrive> _undoDriveRpc(String driveId, String action) async {
+    final result = await rpc.call(
+      'undo_drive',
+      params: {'p_drive_id': driveId, 'p_action': action},
+    );
+    return _bloodDriveFromRpcResult(result, 'undo_drive');
+  }
+
+  BloodDrive _bloodDriveFromRpcResult(Object? result, String rpcName) {
+    late final Map<String, dynamic> row;
+    if (result is Map) {
+      row = Map<String, dynamic>.from(result);
+    } else if (result is List && result.length == 1 && result.single is Map) {
+      row = Map<String, dynamic>.from(result.single as Map);
+    } else {
+      throw FormatException('Expected one blood drive row from $rpcName.');
+    }
+    return RowMappers.bloodDriveFromRow(row);
+  }
+
+  List<AccountWarning> warningsFor(String userId) =>
+      _missing('account_warnings');
+  List<AccountWarning> unacknowledgedWarningsFor(String userId) =>
+      _missing('account_warnings (unacked)');
+  void acknowledgeWarningsSync(String userId) =>
+      _missing('acknowledge_warnings');
+  bool revokeWarning(String userId, {String? warningId, String? actorId}) =>
+      _missing('revoke_warning');
+  bool isWithinBloodBankSchedule(DateTime slot, {DateTime? now}) =>
+      _missing('chapter_settings (schedule)');
+  List<DateTime> bloodBankSlots({int days = 21, DateTime? now}) =>
+      _missing('chapter_settings (slots)');
+
+  /// Returns the number of compatible, available units.
+  Future<int> compatibleAvailableUnitCount({
+    required BloodType recipientType,
+    required BloodComponent component,
+  }) async {
+    final result = await rpc.call(
+      'get_request_stock_count',
+      params: {
+        'p_blood_type': EnumMaps.bloodTypeToDb[recipientType],
+        'p_component': EnumMaps.bloodComponentToDb[component],
+      },
+    );
+
+    if (result is num) return result.toInt();
+    if (result is String) {
+      final count = int.tryParse(result);
+      if (count != null) return count;
+    }
+
+    throw const FormatException('Invalid stock count returned by Supabase.');
+  }
+
+  /// Uploads request documents and creates the request through one RPC.
+  /// The database determines the request source and requester identity.
+  Future<BloodRequest> submitBloodRequest({
+    required String patientAlias,
+    required BloodType bloodType,
+    required BloodComponent component,
+    required int unitsNeeded,
+    required String hospital,
+    required String barangay,
+    required RequestUrgency urgency,
+    required List<RequestDocument> documents,
+    required DateTime scheduledFor,
+    required bool postToDonorNetwork,
+    String? note,
+  }) async {
+    final uid = auth.currentUser?.id;
+    if (uid == null) {
+      throw StateError('You must be signed in to submit a request.');
+    }
+
+    final storage = _resolvedRequestDocumentStorage;
+
+    if (unitsNeeded < 1 || unitsNeeded > 20) {
+      throw ArgumentError('Units must be between 1 and 20.');
+    }
+
+    final requestId = _newRequestUuid();
+    final uploadedPaths = <String>[];
+
+    try {
+      final documentPayload = <Map<String, dynamic>>[];
+
+      for (final document in documents) {
+        final bytes = document.bytes;
+        if (bytes == null || bytes.isEmpty) {
+          throw ArgumentError(
+            'The attachment "${document.fileName}" has no file data.',
+          );
+        }
+
+        if (bytes.length > 8 * 1024 * 1024) {
+          throw ArgumentError('Attachments cannot exceed 8 MB.');
+        }
+
+        final kind = EnumMaps.documentKindToDb[document.kind];
+        if (kind == null) {
+          throw ArgumentError('Unknown document type: ${document.kind}');
+        }
+
+        final extension = document.fileName.split('.').last.toLowerCase();
+
+        final mimeType = switch (extension) {
+          'pdf' => 'application/pdf',
+          'jpg' || 'jpeg' => 'image/jpeg',
+          'png' => 'image/png',
+          _ => throw ArgumentError('Unsupported file type: $extension'),
+        };
+
+        final storagePath = '$uid/$requestId/$kind.$extension';
+
+        // Track the attempted path before upload returns so a network timeout
+        // after Storage accepted the object can still clean it up.
+        uploadedPaths.add(storagePath);
+        await storage.uploadBinary(storagePath, bytes, contentType: mimeType);
+
+        documentPayload.add({
+          'kind': kind,
+          'file_name': document.fileName,
+          'storage_path': storagePath,
+          'mime_type': mimeType,
+          'size_bytes': bytes.length,
+        });
+      }
+
+      final result = await rpc.call(
+        'submit_request',
+        params: RowMappers.bloodRequestSubmitParams(
+          requestId: requestId,
+          patientAlias: patientAlias,
+          bloodType: bloodType,
+          component: component,
+          unitsNeeded: unitsNeeded,
+          hospital: hospital,
+          barangay: barangay,
+          urgency: urgency,
+          note: note,
+          scheduledFor: scheduledFor,
+          postToDonorNetwork: postToDonorNetwork,
+          documents: documentPayload,
+        ),
+      );
+
+      final row = _singleRow(result, operation: 'request submission');
+      if (row['id'] != requestId || row['requester_id'] != uid) {
+        throw const FormatException(
+          'Supabase returned a request for a different requester or ID.',
+        );
+      }
+
+      return RowMappers.bloodRequestFromRow(row);
+    } catch (_) {
+      // The additive Storage policy permits removal only from this user's
+      // folder and only while no request_documents row references the object.
+      if (uploadedPaths.isNotEmpty) {
+        try {
+          await storage.remove(uploadedPaths);
+        } catch (_) {
+          // Preserve the original submission error.
+        }
+      }
+
+      rethrow;
+    }
+  }
+
+  String _newRequestUuid() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+    final hex = bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+
+    return '${hex.substring(0, 8)}-'
+        '${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-'
+        '${hex.substring(16, 20)}-'
+        '${hex.substring(20, 32)}';
+  }
+
+  /// Creates the authenticated donor's pending response. Neither the donor
+  /// identity nor a caller-selected response status is sent to Postgres.
+  Future<RequestResponse> respondToRequest({
+    required String requestId,
+    String? message,
+  }) async {
+    final uid = auth.currentUser?.id;
+    if (uid == null || uid.isEmpty) {
+      throw StateError('You must be signed in to respond to a request.');
+    }
+
+    final result = await rpc.call(
+      'respond_to_request',
+      params: {
+        'p_request_id': requestId,
+        'p_message': message?.trim().isEmpty ?? true ? null : message!.trim(),
+      },
+    );
+    final row = _singleRow(result, operation: 'donor response');
+    final response = RowMappers.requestResponseFromRow(row);
+    if (response.requestId != requestId || response.donorId != uid) {
+      throw const FormatException(
+        'Supabase returned a response for a different request or donor.',
+      );
+    }
+    return response;
+  }
+
+  /// Cancels a request as its owner or an authorized staff member. The server
+  /// derives the actor from auth.uid() and performs the state transition.
+  Future<bool> cancelRequest(String requestId) async {
+    if (auth.currentUser?.id == null) {
+      throw StateError('You must be signed in to cancel a request.');
+    }
+    final result = await rpc.call(
+      'cancel_request',
+      params: {'p_request_id': requestId},
+    );
+    return result == true;
+  }
+
+  Map<String, dynamic> _singleRow(Object? result, {required String operation}) {
+    if (result is Map) return Map<String, dynamic>.from(result);
+    if (result is List && result.length == 1 && result.single is Map) {
+      return Map<String, dynamic>.from(result.single as Map);
+    }
+    throw FormatException('Supabase returned an invalid $operation response.');
+  }
+
+  bool undoRejectRequest(String requestId, {required String actorId}) =>
+      _missing('undo_request_review');
+  bool revertRequestVerification(String requestId, {required String actorId}) =>
+      _missing('undo_request_review');
+  RequestResponse? commitmentForDonor(
+    String donorId, {
+    String? excludingRequestId,
+  }) => _missing('request_responses (commitment)');
+  BloodRequest? activeCommitmentFor(String donorId) =>
+      _missing('request_responses (commitment)');
+  ChatThread? selectResponse({
+    required String responseId,
+    required String selectedById,
+  }) => _missing('select_donor_response');
+  bool reopenFulfilledRequest(String requestId, {required String actorId}) =>
+      _missing('reopen_request');
+  void setUnitStatus(String barcode, UnitStatus status, {String? actorId}) =>
+      _missing('set_unit_status');
+  bool cancelReservation({required String barcode, required String userId}) =>
+      _missing('release_unit');
+  bool removeBloodUnit(String barcode, {required String actorId}) =>
+      _missing('remove_unit');
+  bool restoreRemovedUnit(
+    String barcode, {
+    required String actorId,
+    String? newBarcode,
+  }) => _missing('restore_unit');
+  BloodUnit? addBloodUnit({
+    required String actorId,
+    required BloodType bloodType,
+    required BloodComponent component,
+    required String storageBay,
+    DateTime? collectedOn,
+    String? barcode,
+  }) => _missing('add_blood_unit');
+  ChatThread? startConversation({
+    required String initiatorId,
+    required String otherId,
+    String? firstMessage,
+  }) => _missing('get_or_create_thread');
+  ChatThread? ensureChapterThread(String userId, {String? welcome}) =>
+      _missing('get_or_create_thread (chapter)');
+  void postChapterNotice(String userId, String text) =>
+      _missing('send_message (chapter)');
+  ChatThread? sendStaffFeedback({
+    required String userId,
+    required String category,
+    required String message,
+  }) => _missing('send_message (feedback)');
+  bool hasReciprocalChat(String a, String b) => _missing('chat_messages');
+  void sendMessage(
+    String threadId,
+    String senderId,
+    String text, {
+    bool asChapter = false,
+  }) => _missing('send_message');
+  int unreadMessageCountFor(String userId) =>
+      _missing('thread_unread_counts view');
+  int unreadThreadCountFor(String userId) =>
+      _missing('thread_unread_counts view');
+  int tabActivityCount(String userId, String tab) =>
+      _missing('activity_events + profile_tab_seen');
+  void markTabSeen(String userId, String tab) => _missing('profile_tab_seen');
+  void flagMessage(String threadId, String messageId, ModerationFlag flag) =>
+      _missing('chat_messages (flag)');
+  void setThreadMuted(String threadId, bool muted) =>
+      _missing('chat_threads (mute)');
+  bool requestIdentityReveal(String threadId, String requesterId) =>
+      _missing('request_identity_reveal');
+  bool acceptIdentityReveal(String threadId, String accepterId) =>
+      _missing('accept_identity_reveal');
+  bool declineIdentityReveal(String threadId, String declinerId) =>
+      _missing('decline_identity_reveal');
+  UserReport submitReport({
+    required String reporterId,
+    required String reportedUserId,
+    required String reason,
+    String? details,
+    String? threadId,
+  }) => _missing('submit_report');
+  List<ActivityEvent> activityFor(String userId) =>
+      _missing('activity_events (by subject)');
+  void logProfileActivity({
+    required String userId,
+    required ActivityKind kind,
+    required String summary,
+  }) => _missing('update_own_profile (activity)');
+  bool resolveReport(String reportId, ReportStatus status) =>
+      _missing('resolve_report');
+  bool blockUser(String blockerId, String blockedId) => _missing('block_user');
+  bool unblockUser(String blockerId, String blockedId) =>
+      _missing('unblock_user');
+  bool setReadinessTargets(
+    ReadinessTargets targets, {
+    required String actorId,
+  }) => _missing('set_readiness_targets');
+  bool resetReadinessTargets({required String actorId}) =>
+      _missing('set_readiness_targets (defaults)');
+  void resetForTesting() => _missing('not applicable to Supabase');
+  String displayNameFor(ChatThread thread, String? selfId) =>
+      _missing('chat_thread_members');
+  bool isChapterAccount(String? userId) => _missing('chapter_settings');
+  bool isChapterThread(ChatThread thread) => _missing('chat_thread_members');
+  bool get isChapterConfigured => _missing('chapter_settings');
+  int get warningSuspensionThreshold => _missing('chapter_settings');
+  String get chapterName => _missing('chapter_settings');
+  String get chapterSubtitle => _missing('chapter_settings');
+  String get chapterAccountId => _missing('chapter_settings');
+  String get staffAccountId => _missing('chapter_settings');
+  String get warningSuspensionReason => _missing('chapter_settings');
+  String get staffRoomId => _missing('chapter_settings');
+
+  // ------------------------------------------------------------ housekeeping
+
+  Future<void> dispose() async {
+    await publicChangeHub?.dispose();
+  }
+}

@@ -1,0 +1,1072 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient, User;
+import 'package:tabang/core/models.dart';
+import 'package:tabang/core/supabase/supabase_repository.dart';
+
+class FakeRpcExecutor implements RpcExecutor {
+  final List<({String fn, Map<String, dynamic>? params})> calls = [];
+  Object? response;
+  Object? error;
+  Object? Function(String fn, Map<String, dynamic>? params)? responseFor;
+  @override
+  Future<dynamic> call(String fn, {Map<String, dynamic>? params}) async {
+    calls.add((fn: fn, params: params));
+    if (error != null) throw error!;
+    return responseFor?.call(fn, params) ?? response;
+  }
+}
+
+class FakeRequestDocumentStorage implements RequestDocumentStorage {
+  final List<({String path, List<int> bytes, String contentType})> uploads = [];
+  final List<String> removed = [];
+  Object? uploadError;
+
+  @override
+  Future<void> uploadBinary(
+    String path,
+    List<int> bytes, {
+    required String contentType,
+  }) async {
+    if (uploadError != null) throw uploadError!;
+    uploads.add((path: path, bytes: bytes, contentType: contentType));
+  }
+
+  @override
+  Future<void> remove(List<String> paths) async => removed.addAll(paths);
+}
+
+class FakePostgrestReader implements PostgrestReader {
+  final Map<String, List<Map<String, dynamic>>> tables = {};
+  Future<void> Function(String table)? beforeSelect;
+  final List<
+    ({
+      String table,
+      Map<String, dynamic>? eq,
+      String? orderBy,
+      bool ascending,
+      int? limit,
+    })
+  >
+  calls = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> select(
+    String table, {
+    Map<String, dynamic>? eq,
+    String? orderBy,
+    bool ascending = false,
+    int? limit,
+  }) async {
+    calls.add((
+      table: table,
+      eq: eq,
+      orderBy: orderBy,
+      ascending: ascending,
+      limit: limit,
+    ));
+    await beforeSelect?.call(table);
+    var rows = tables[table] ?? const <Map<String, dynamic>>[];
+    if (eq != null) {
+      rows = rows.where((r) {
+        for (final e in eq.entries) {
+          if (r[e.key] != e.value) return false;
+        }
+        return true;
+      }).toList();
+    }
+    if (limit != null && rows.length > limit) {
+      rows = rows.take(limit).toList();
+    }
+    return rows;
+  }
+}
+
+class _StubAuth extends Fake implements GoTrueClient {
+  _StubAuth({this.activeUser});
+
+  User? activeUser;
+
+  @override
+  User? get currentUser => activeUser;
+}
+
+User _authUser(String id) => User(
+  id: id,
+  appMetadata: const {},
+  userMetadata: const {},
+  aud: 'authenticated',
+  createdAt: '2025-01-01T00:00:00Z',
+);
+
+Map<String, dynamic> _requestRow({
+  required String id,
+  required String requesterId,
+}) => {
+  'id': id,
+  'requester_id': requesterId,
+  'patient_alias': 'Maria Santos',
+  'blood_type': 'O_NEG',
+  'component': 'PACKED_RBC',
+  'units_needed': 1,
+  'hospital': 'Digos Provincial Hospital',
+  'barangay': 'Zone 2',
+  'urgency': 'critical',
+  'created_at': '2025-11-01T00:00:00Z',
+  'status': 'pending_review',
+  'units_fulfilled': 0,
+  'source': 'donor_network',
+  'note': null,
+  'scheduled_for': null,
+  'post_to_donor_network': true,
+  'review_note': null,
+  'reviewed_by': null,
+};
+
+void main() {
+  group('RequestDocument — storagePath field', () {
+    test('accepts a storagePath and keeps it', () {
+      const doc = RequestDocument(
+        kind: RequestDocuments.doctorsForm,
+        fileName: 'x.pdf',
+        storagePath: 'uid/REQ-001/doctors_form/abc.pdf',
+      );
+      expect(doc.storagePath, 'uid/REQ-001/doctors_form/abc.pdf');
+    });
+  });
+
+  group('SupabaseRepository — RPC wrappers', () {
+    late FakeRpcExecutor rpc;
+    late SupabaseRepository repo;
+    setUp(() {
+      rpc = FakeRpcExecutor();
+      repo = SupabaseRepository(auth: _StubAuth(), rpc: rpc);
+    });
+
+    test('verifyRequest sends verify_request', () async {
+      rpc.response = true;
+      await repo.verifyRequest('REQ-001', actorId: 'USR-010');
+      expect(rpc.calls.single.fn, 'verify_request');
+    });
+
+    test('getOrCreateChatThread calls the secure thread RPC', () async {
+      const threadId = '11111111-1111-4111-8111-111111111111';
+      rpc.response = threadId;
+
+      final result = await repo.getOrCreateChatThread(
+        otherUserId: '22222222-2222-4222-8222-222222222222',
+        firstMessage: 'Hello',
+      );
+
+      expect(result, threadId);
+      expect(rpc.calls.single.fn, 'get_or_create_thread');
+      expect(rpc.calls.single.params, {
+        'p_other_user_id': '22222222-2222-4222-8222-222222222222',
+        'p_first_message': 'Hello',
+      });
+    });
+
+    test('sendChatMessage calls the secure send RPC', () async {
+      const messageId = '33333333-3333-4333-8333-333333333333';
+      rpc.response = messageId;
+
+      final result = await repo.sendChatMessage(
+        threadId: '11111111-1111-4111-8111-111111111111',
+        text: 'Hello from TABANG',
+        asChapter: true,
+      );
+
+      expect(result, messageId);
+      expect(rpc.calls.single.fn, 'send_message');
+      expect(rpc.calls.single.params, {
+        'p_thread_id': '11111111-1111-4111-8111-111111111111',
+        'p_text': 'Hello from TABANG',
+        'p_as_chapter': true,
+      });
+    });
+
+    test('driveInterestSummary reads aggregate interest state', () async {
+      rpc.response = [
+        {
+          'drive_id': '11111111-1111-4111-8111-111111111111',
+          'interested_count': 3,
+          'is_interested': true,
+        },
+      ];
+
+      final rows = await repo.driveInterestSummary();
+
+      expect(rpc.calls.single.fn, 'drive_interest_summary');
+      expect(rows.single['interested_count'], 3);
+      expect(rows.single['is_interested'], isTrue);
+    });
+
+    test(
+      'toggleDriveInterestLive calls the authenticated toggle RPC',
+      () async {
+        rpc.response = true;
+
+        final joined = await repo.toggleDriveInterestLive(
+          '11111111-1111-4111-8111-111111111111',
+        );
+
+        expect(joined, isTrue);
+        expect(rpc.calls.single.fn, 'toggle_drive_interest');
+        expect(rpc.calls.single.params, {
+          'p_drive_id': '11111111-1111-4111-8111-111111111111',
+        });
+      },
+    );
+
+    test('compatibleAvailableUnitCount calls the stock-count RPC', () async {
+      rpc.response = 4;
+
+      final count = await repo.compatibleAvailableUnitCount(
+        recipientType: BloodType.oNeg,
+        component: BloodComponent.packedRbc,
+      );
+
+      expect(count, 4);
+      expect(rpc.calls.single.fn, 'get_request_stock_count');
+      expect(rpc.calls.single.params, {
+        'p_blood_type': 'O_NEG',
+        'p_component': 'PACKED_RBC',
+      });
+    });
+
+    test(
+      'submitBloodRequest uploads documents then calls submit_request',
+      () async {
+        const requesterId = '11111111-1111-4111-8111-111111111111';
+        final storage = FakeRequestDocumentStorage();
+        repo = SupabaseRepository(
+          auth: _StubAuth(activeUser: _authUser(requesterId)),
+          rpc: rpc,
+          requestDocumentStorage: storage,
+        );
+        rpc.responseFor = (fn, params) => fn == 'submit_request'
+            ? _requestRow(
+                id: params!['p_request_id'] as String,
+                requesterId: requesterId,
+              )
+            : null;
+
+        final uploaded = await repo.submitBloodRequest(
+          patientAlias: 'Patient',
+          bloodType: BloodType.oNeg,
+          component: BloodComponent.packedRbc,
+          unitsNeeded: 1,
+          hospital: 'Digos Provincial Hospital',
+          barangay: 'Zone 2',
+          urgency: RequestUrgency.urgent,
+          documents: [
+            RequestDocument(
+              kind: RequestDocuments.doctorsForm,
+              fileName: 'doctor.pdf',
+              bytes: Uint8List.fromList([1, 2, 3]),
+            ),
+            RequestDocument(
+              kind: RequestDocuments.transfusionSlip,
+              fileName: 'slip.jpg',
+              bytes: Uint8List.fromList([4, 5]),
+            ),
+            RequestDocument(
+              kind: RequestDocuments.patientId,
+              fileName: 'patient.png',
+              bytes: Uint8List.fromList([6, 7]),
+            ),
+          ],
+          scheduledFor: DateTime.now().add(const Duration(days: 3)),
+          postToDonorNetwork: true,
+        );
+
+        expect(uploaded.requesterId, requesterId);
+        expect(rpc.calls.single.fn, 'submit_request');
+        expect(storage.uploads, hasLength(3));
+        expect(rpc.calls.single.params!.containsKey('requester_id'), isFalse);
+        expect(rpc.calls.single.params!.containsKey('p_requester_id'), isFalse);
+        expect(rpc.calls.single.params!.containsKey('source'), isFalse);
+        expect(rpc.calls.single.params!.containsKey('p_source'), isFalse);
+        expect(rpc.calls.single.params!['p_documents'], hasLength(3));
+      },
+    );
+
+    test('submission requires authentication and does not call RPC', () async {
+      final storage = FakeRequestDocumentStorage();
+      repo = SupabaseRepository(
+        auth: _StubAuth(),
+        rpc: rpc,
+        requestDocumentStorage: storage,
+      );
+
+      await expectLater(
+        repo.submitBloodRequest(
+          patientAlias: 'Patient',
+          bloodType: BloodType.oNeg,
+          component: BloodComponent.packedRbc,
+          unitsNeeded: 1,
+          hospital: 'Digos Provincial Hospital',
+          barangay: 'Zone 2',
+          urgency: RequestUrgency.urgent,
+          documents: const [],
+          scheduledFor: DateTime.now().add(const Duration(days: 3)),
+          postToDonorNetwork: true,
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(rpc.calls, isEmpty);
+      expect(storage.uploads, isEmpty);
+    });
+
+    test('cancelRequest calls server without a client actor ID', () async {
+      repo = SupabaseRepository(
+        auth: _StubAuth(
+          activeUser: _authUser('11111111-1111-4111-8111-111111111111'),
+        ),
+        rpc: rpc,
+      );
+      rpc.response = true;
+      final cancelled = await repo.cancelRequest('request-uuid');
+
+      expect(cancelled, isTrue);
+      expect(rpc.calls.single.fn, 'cancel_request');
+      expect(rpc.calls.single.params, {'p_request_id': 'request-uuid'});
+    });
+
+    test(
+      'cancelRequest propagates authorization and transition errors',
+      () async {
+        repo = SupabaseRepository(
+          auth: _StubAuth(
+            activeUser: _authUser('11111111-1111-4111-8111-111111111111'),
+          ),
+          rpc: rpc,
+        );
+        rpc.error = StateError('cannot_cancel_request');
+
+        await expectLater(
+          repo.cancelRequest('request-uuid'),
+          throwsA(isA<StateError>()),
+        );
+      },
+    );
+
+    test(
+      'respondToRequest derives donor identity and maps the server row',
+      () async {
+        const donorId = '22222222-2222-4222-8222-222222222222';
+        repo = SupabaseRepository(
+          auth: _StubAuth(activeUser: _authUser(donorId)),
+          rpc: rpc,
+        );
+        rpc.response = {
+          'id': '33333333-3333-4333-8333-333333333333',
+          'request_id': '44444444-4444-4444-8444-444444444444',
+          'donor_id': donorId,
+          'donor_handle_snapshot': 'Donor #2222',
+          'message': 'Available tomorrow',
+          'status': 'pending',
+          'created_at': '2026-11-27T00:00:00Z',
+        };
+
+        final response = await repo.respondToRequest(
+          requestId: '44444444-4444-4444-8444-444444444444',
+          message: ' Available tomorrow ',
+        );
+
+        expect(response.donorId, donorId);
+        expect(response.status, ResponseStatus.pending);
+        expect(rpc.calls.single.fn, 'respond_to_request');
+        expect(rpc.calls.single.params, {
+          'p_request_id': '44444444-4444-4444-8444-444444444444',
+          'p_message': 'Available tomorrow',
+        });
+      },
+    );
+
+    test(
+      'respondToRequest propagates duplicate or closed request errors',
+      () async {
+        const donorId = '22222222-2222-4222-8222-222222222222';
+        repo = SupabaseRepository(
+          auth: _StubAuth(activeUser: _authUser(donorId)),
+          rpc: rpc,
+        );
+        rpc.error = StateError('duplicate_response');
+
+        await expectLater(
+          repo.respondToRequest(requestId: 'request-uuid'),
+          throwsA(isA<StateError>()),
+        );
+        expect(rpc.calls.single.params!.containsKey('p_donor_id'), isFalse);
+      },
+    );
+
+    test(
+      'drive RPC responses map by database UUID and omit actor IDs',
+      () async {
+        const driveId = '11111111-1111-4111-8111-111111111111';
+        rpc.response = {
+          'id': driveId,
+          'legacy_id': 'DRV-LEGACY',
+          'title': 'Ruparan Drive',
+          'venue': 'Covered Court',
+          'barangay': 'Ruparan',
+          'starts_at': '2026-12-01T01:00:00Z',
+          'ends_at': '2026-12-01T07:00:00Z',
+          'expected_donors': 50,
+          'is_open_for_registration': true,
+          'photo_path': null,
+          'lat': 6.8,
+          'lng': 125.35,
+          'approval': 'pending',
+          'proposed_by': 'staff-uuid',
+          'reviewed_by': null,
+          'review_note': null,
+        };
+
+        final drive = await repo.proposeBloodDrive(
+          title: 'Ruparan Drive',
+          venue: 'Covered Court',
+          barangay: 'Ruparan',
+          startsAt: DateTime.utc(2026, 12, 1, 1),
+          endsAt: DateTime.utc(2026, 12, 1, 7),
+          expectedDonors: 50,
+          lat: 6.8,
+          lng: 125.35,
+          note: 'Bring tents',
+        );
+
+        expect(drive.id, driveId);
+        expect(drive.approval, DriveApproval.pending);
+        expect(drive.proposedById, 'staff-uuid');
+        expect(rpc.calls.single.fn, 'propose_drive');
+        expect(rpc.calls.single.params!.containsKey('actor_id'), isFalse);
+        expect(
+          rpc.calls.single.params!['p_starts_at'],
+          '2026-12-01T01:00:00.000Z',
+        );
+      },
+    );
+
+    test(
+      'drive decision and undo methods use their named RPC actions',
+      () async {
+        const driveId = '11111111-1111-4111-8111-111111111111';
+        rpc.response = {
+          'id': driveId,
+          'legacy_id': null,
+          'title': 'Ruparan Drive',
+          'venue': 'Covered Court',
+          'barangay': 'Ruparan',
+          'starts_at': '2026-12-01T01:00:00Z',
+          'ends_at': '2026-12-01T07:00:00Z',
+          'expected_donors': 50,
+          'is_open_for_registration': true,
+          'approval': 'pending',
+        };
+
+        await repo.approveDrive(driveId);
+        await repo.rejectDriveProposal(driveId, reason: 'Venue unavailable');
+        await repo.cancelBloodDrive(driveId, reason: 'Weather warning');
+        await repo.undoDriveApproval(driveId);
+        await repo.undoDriveRejection(driveId);
+        await repo.undoDriveCancellation(driveId);
+        await repo.withdrawDriveProposal(driveId);
+
+        expect(rpc.calls.map((call) => call.fn).toList(), [
+          'decide_drive',
+          'decide_drive',
+          'decide_drive',
+          'undo_drive',
+          'undo_drive',
+          'undo_drive',
+          'undo_drive',
+        ]);
+        expect(
+          rpc.calls.map((call) => call.params?['p_decision']).take(3).toList(),
+          ['approve', 'reject', 'cancel'],
+        );
+        expect(
+          rpc.calls.map((call) => call.params?['p_action']).skip(3).toList(),
+          ['approval', 'rejection', 'cancellation', 'withdraw'],
+        );
+        expect(
+          rpc.calls.every((call) => !call.params!.containsKey('actor_id')),
+          isTrue,
+        );
+        expect(rpc.calls[1].params?['p_reason'], 'Venue unavailable');
+        expect(rpc.calls[2].params?['p_reason'], 'Weather warning');
+      },
+    );
+
+    test('drive RPC mapping rejects an empty response', () async {
+      rpc.response = const [];
+      await expectLater(
+        repo.approveDrive('11111111-1111-4111-8111-111111111111'),
+        throwsFormatException,
+      );
+    });
+
+    test('drive RPC errors propagate to the screen handler', () async {
+      rpc.error = StateError('network unavailable');
+      await expectLater(
+        repo.undoDriveApproval('11111111-1111-4111-8111-111111111111'),
+        throwsStateError,
+      );
+    });
+
+    test('rejectRequest sends reject_request', () async {
+      rpc.response = true;
+      await repo.rejectRequest('REQ-001', actorId: 'USR-010', reason: 'x');
+      expect(rpc.calls.single.fn, 'reject_request');
+    });
+
+    test('markRequestFulfilled sends mark_request_fulfilled', () async {
+      rpc.response = true;
+      await repo.markRequestFulfilled('REQ-003', actorId: 'USR-010');
+      expect(rpc.calls.single.fn, 'mark_request_fulfilled');
+    });
+
+    test('updateOwnProfile sends only whitelisted fields', () async {
+      rpc.response = [
+        {
+          'id': 'USR-001',
+          'first_name': 'Juan',
+          'middle_name': null,
+          'last_name': 'Dela Cruz',
+          'alias': 'JuanDC',
+          'email': 'juan.delacruz@tabang.app',
+          'phone': '+63 912 345 6789',
+          'barangay': 'Zone 1',
+          'role': 'donor',
+          'created_at': '2025-01-01T00:00:00Z',
+          'status': 'verified',
+          'warning_count': 0,
+          'total_donations': 4,
+          'is_available': true,
+          'blood_card_verified': true,
+          'share_barangay': true,
+          'notify_requests': true,
+          'notify_chat': true,
+          'notify_news': true,
+          'onboarding_completed': true,
+        },
+      ];
+      final user = AppUser(
+        id: 'USR-001',
+        firstName: 'Juan',
+        lastName: 'Dela Cruz',
+        alias: 'JuanDC',
+        email: 'juan.delacruz@tabang.app',
+        phone: '+63 912 345 6789',
+        barangay: 'Zone 1',
+        role: UserRole.donor,
+        registeredOn: DateTime(2025, 1, 1),
+        bloodCardVerified: true,
+      );
+      await repo.updateOwnProfile(user);
+      final p = rpc.calls.single.params!;
+      expect(p.containsKey('role'), isFalse);
+      expect(p.containsKey('status'), isFalse);
+      expect(p.containsKey('email'), isFalse);
+    });
+  });
+
+  group('SupabaseRepository — projection reads (3b)', () {
+    late FakePostgrestReader reader;
+    late SupabaseRepository repo;
+    setUp(() {
+      reader = FakePostgrestReader();
+      repo = SupabaseRepository(
+        auth: _StubAuth(),
+        rpc: FakeRpcExecutor(),
+        reader: reader,
+      );
+    });
+
+    test('donorDirectory reads the eligible-only public projection', () async {
+      reader.tables['donor_directory_public'] = [
+        {'user_id': 'USR-001', 'blood_type': 'O_POS', 'barangay': 'Zone 1'},
+      ];
+      final list = await repo.donorDirectory();
+      expect(list, hasLength(1));
+      expect(list.first.id, 'USR-001');
+      expect(list.first.email, isEmpty);
+      expect(list.first.directoryIsEligible, isTrue);
+      expect(list.first.donationHistoryAvailable, isFalse);
+      expect(list.first.shareBarangay, isTrue);
+      expect(reader.calls.single.table, 'donor_directory_public');
+    });
+
+    test(
+      'staffDonorDirectory maps internal rows from the staff table',
+      () async {
+        reader.tables['donor_directory'] = [
+          {
+            'user_id': 'USR-001',
+            'public_handle': 'Donor #001',
+            'blood_type': 'O_POS',
+            'barangay': 'Zone 1',
+            'account_status': 'verified',
+            'blood_card_verified': true,
+            'is_available': true,
+            'last_donation_date': '2025-06-01',
+            'last_donation_component': 'PACKED_RBC',
+            'total_donations': 4,
+            'last_active_at': '2025-11-01T00:00:00Z',
+            'is_eligible': false,
+            'eligibility_blocker': 'underweight',
+            'eligible_from': null,
+            'days_remaining': 0,
+          },
+        ];
+
+        final list = await repo.staffDonorDirectory();
+
+        expect(list.single.totalDonations, 4);
+        expect(list.single.directoryEligibilityBlocker, 'underweight');
+        expect(list.single.donationHistoryAvailable, isTrue);
+        expect(reader.calls.single.table, 'donor_directory');
+      },
+    );
+
+    test('bloodUnitsPublic reads blood_units_public', () async {
+      reader.tables['blood_units_public'] = [
+        {
+          'barcode': 'RBC-1',
+          'blood_type': 'O_NEG',
+          'component': 'PACKED_RBC',
+          'storage_bay': 'R-02',
+          'status': 'available',
+          'collected_on': '2025-10-01',
+          'expires_on': '2025-11-12T00:00:00Z',
+          'is_reserved': false,
+          'effective_status': 'available',
+          'updated_at': '2025-11-01T00:00:00Z',
+        },
+      ];
+      final list = await repo.bloodUnitsPublic();
+      expect(list.first.barcode, 'RBC-1');
+    });
+
+    test('requestDocuments preserves storagePath', () async {
+      reader.tables['request_documents'] = [
+        {
+          'id': 'doc-1',
+          'request_id': 'REQ-001',
+          'kind': 'doctors_form',
+          'file_name': 'x.pdf',
+          'storage_path': 'uid/REQ-001/doctors_form/abc.pdf',
+          'preview_asset': null,
+          'mime_type': 'application/pdf',
+          'size_bytes': 1024,
+          'uploaded_by': 'USR-009',
+          'created_at': '2025-11-01T00:00:00Z',
+        },
+      ];
+      final docs = await repo.requestDocuments('REQ-001');
+      expect(docs.first.storagePath, 'uid/REQ-001/doctors_form/abc.pdf');
+    });
+
+    test('myRequests returns [] when signed out', () async {
+      final list = await repo.myRequests();
+      expect(list, isEmpty);
+      expect(reader.calls, isEmpty);
+    });
+
+    test(
+      'getMyRequests uses the authenticated id and attaches its documents',
+      () async {
+        const juanId = '11111111-1111-4111-8111-111111111111';
+        const mariaId = '22222222-2222-4222-8222-222222222222';
+        final auth = _StubAuth(activeUser: _authUser(juanId));
+        repo = SupabaseRepository(
+          auth: auth,
+          rpc: FakeRpcExecutor(),
+          reader: reader,
+        );
+        reader.tables['requests'] = [
+          _requestRow(
+            id: '33333333-3333-4333-8333-333333333333',
+            requesterId: juanId,
+          ),
+          _requestRow(
+            id: '44444444-4444-4444-8444-444444444444',
+            requesterId: mariaId,
+          ),
+        ];
+        reader.tables['request_documents'] = [
+          {
+            'id': '55555555-5555-4555-8555-555555555555',
+            'request_id': '33333333-3333-4333-8333-333333333333',
+            'kind': 'doctors_form',
+            'file_name': 'doctor.pdf',
+            'storage_path': '$juanId/request/doctor.pdf',
+            'preview_asset': null,
+            'mime_type': 'application/pdf',
+            'size_bytes': 1024,
+            'uploaded_by': juanId,
+            'created_at': '2025-11-01T00:00:00Z',
+          },
+        ];
+
+        final requests = await repo.getMyRequests();
+
+        expect(reader.calls.first.table, 'requests');
+        expect(reader.calls.first.eq, {'requester_id': juanId});
+        expect(requests.map((request) => request.requesterId), [juanId]);
+        expect(requests.single.patientAlias, 'Maria Santos');
+        expect(
+          requests.single.documents.single.storagePath,
+          '$juanId/request/doctor.pdf',
+        );
+      },
+    );
+
+    test('switching auth users replaces the requester-scoped result', () async {
+      const juanId = '11111111-1111-4111-8111-111111111111';
+      const mariaId = '22222222-2222-4222-8222-222222222222';
+      final auth = _StubAuth(activeUser: _authUser(mariaId));
+      repo = SupabaseRepository(
+        auth: auth,
+        rpc: FakeRpcExecutor(),
+        reader: reader,
+      );
+      reader.tables['requests'] = [
+        _requestRow(
+          id: '33333333-3333-4333-8333-333333333333',
+          requesterId: juanId,
+        ),
+        _requestRow(
+          id: '44444444-4444-4444-8444-444444444444',
+          requesterId: mariaId,
+        ),
+      ];
+
+      final mariaRequests = await repo.getMyRequests();
+      auth.activeUser = _authUser(juanId);
+      final juanRequests = await repo.getMyRequests();
+
+      expect(mariaRequests.map((request) => request.requesterId), [mariaId]);
+      expect(juanRequests.map((request) => request.requesterId), [juanId]);
+      expect(
+        reader.calls
+            .where((call) => call.table == 'requests')
+            .map((call) => call.eq),
+        [
+          {'requester_id': mariaId},
+          {'requester_id': juanId},
+        ],
+      );
+    });
+
+    test(
+      'a request load for a previous auth id returns no private rows',
+      () async {
+        const juanId = '11111111-1111-4111-8111-111111111111';
+        const mariaId = '22222222-2222-4222-8222-222222222222';
+        final auth = _StubAuth(activeUser: _authUser(juanId));
+        repo = SupabaseRepository(
+          auth: auth,
+          rpc: FakeRpcExecutor(),
+          reader: reader,
+        );
+        auth.activeUser = _authUser(mariaId);
+
+        final requests = await repo.getMyRequests(authenticatedUserId: juanId);
+
+        expect(requests, isEmpty);
+        expect(reader.calls, isEmpty);
+      },
+    );
+
+    test(
+      'an account switch during the private read drops the old result',
+      () async {
+        const juanId = '11111111-1111-4111-8111-111111111111';
+        const mariaId = '22222222-2222-4222-8222-222222222222';
+        final auth = _StubAuth(activeUser: _authUser(juanId));
+        repo = SupabaseRepository(
+          auth: auth,
+          rpc: FakeRpcExecutor(),
+          reader: reader,
+        );
+        reader.tables['requests'] = [
+          _requestRow(
+            id: '33333333-3333-4333-8333-333333333333',
+            requesterId: juanId,
+          ),
+        ];
+        final started = Completer<void>();
+        final resumeRead = Completer<void>();
+        reader.beforeSelect = (table) async {
+          if (table == 'requests') {
+            started.complete();
+            await resumeRead.future;
+          }
+        };
+
+        final pendingLoad = repo.getMyRequests(authenticatedUserId: juanId);
+        await started.future;
+        auth.activeUser = _authUser(mariaId);
+        resumeRead.complete();
+
+        expect(await pendingLoad, isEmpty);
+        expect(reader.calls, hasLength(1));
+        expect(reader.calls.single.table, 'requests');
+      },
+    );
+  });
+
+  group('SupabaseRepository — seed getters (3c)', () {
+    late FakePostgrestReader reader;
+    late FakeRpcExecutor rpc;
+    late SupabaseRepository repo;
+    setUp(() {
+      reader = FakePostgrestReader();
+      rpc = FakeRpcExecutor();
+      repo = SupabaseRepository(auth: _StubAuth(), rpc: rpc, reader: reader);
+    });
+
+    test('drives reads the public projection', () async {
+      reader.tables['blood_drives_public'] = [
+        {
+          'id': '11111111-1111-4111-8111-111111111111',
+          'legacy_id': 'DRV-001',
+          'title': 'Digos City Gym Blood Drive',
+          'venue': 'Digos City Gymnasium',
+          'barangay': 'Zone 3',
+          'starts_at': '2025-11-05T08:00:00Z',
+          'ends_at': '2025-11-05T15:00:00Z',
+          'expected_donors': 120,
+          'is_open_for_registration': true,
+          'photo_path': null,
+          'lat': 6.74378,
+          'lng': 125.35629,
+          'approval': 'approved',
+        },
+      ];
+      final list = await repo.drives();
+      expect(list, hasLength(1));
+      expect(list.first.id, '11111111-1111-4111-8111-111111111111');
+      expect(list.first.approval, DriveApproval.approved);
+      expect(list.first.proposedById, isNull);
+      expect(list.first.reviewedById, isNull);
+      expect(list.first.reviewNote, isNull);
+      expect(reader.calls.single.table, 'blood_drives_public');
+    });
+
+    test('allDrives reads full rows through the staff RPC', () async {
+      rpc.response = [
+        {
+          'id': 'DRV-001',
+          'legacy_id': 'DRV-001',
+          'title': 'Pending drive',
+          'venue': 'City Gym',
+          'barangay': 'Zone 3',
+          'starts_at': '2025-11-05T08:00:00Z',
+          'ends_at': '2025-11-05T15:00:00Z',
+          'expected_donors': 120,
+          'is_open_for_registration': true,
+          'photo_path': null,
+          'lat': 6.74378,
+          'lng': 125.35629,
+          'approval': 'pending',
+          'proposed_by': 'USR-010',
+          'reviewed_by': null,
+          'review_note': null,
+        },
+      ];
+
+      final list = await repo.allDrives();
+
+      expect(list.single.approval, DriveApproval.pending);
+      expect(list.single.proposedById, 'USR-010');
+      expect(rpc.calls.single.fn, 'staff_blood_drives');
+      expect(rpc.calls.single.params, {'p_approval': null});
+      expect(reader.calls, isEmpty);
+    });
+
+    test(
+      'pending and cancelled drives pass approval to the staff RPC',
+      () async {
+        rpc.response = const [];
+
+        await repo.pendingDrives();
+        await repo.cancelledDrives();
+
+        expect(rpc.calls.map((call) => call.params?['p_approval']).toList(), [
+          'pending',
+          'cancelled',
+        ]);
+      },
+    );
+
+    test('content filters by is_published', () async {
+      reader.tables['content_items'] = [
+        {
+          'id': 'CNT-001',
+          'legacy_id': 'CNT-001',
+          'title': 'One Donation, Three Lives',
+          'subtitle': 'x',
+          'body': 'y',
+          'tag': 'WHY DONATE',
+          'category': 'explore',
+          'image_path': 'assets/images/hero_donation.jpg',
+          'is_published': true,
+          'created_at': '2025-11-01T00:00:00Z',
+          'updated_at': '2025-11-01T00:00:00Z',
+        },
+      ];
+      final list = await repo.content();
+      expect(list.first.id, 'CNT-001');
+      expect(list.first.category, ContentCategory.explore);
+    });
+
+    test('activityLog maps activity_events', () async {
+      reader.tables['activity_events'] = [
+        {
+          'id': 'ACT-001',
+          'legacy_id': 'ACT-001',
+          'kind': 'donation',
+          'actor_id': 'USR-010',
+          'actor_alias_snapshot': 'Staff Marco',
+          'subject_id': 'USR-002',
+          'subject_alias_snapshot': 'Tere',
+          'summary': 'Recorded a packed RBC donation for Tere',
+          'metadata': {},
+          'created_at': '2025-11-01T00:00:00Z',
+        },
+      ];
+      final list = await repo.activityLog();
+      expect(list.first.kind, ActivityKind.donation);
+      expect(list.first.actorAlias, 'Staff Marco');
+    });
+
+    test('summary reads chapter_metrics singleton', () async {
+      reader.tables['chapter_metrics'] = [
+        {
+          'id': 1,
+          'donations_today': 2,
+          'donations_this_month': 12,
+          'registered_users': 40,
+          'active_donors': 15,
+          'active_drives': 5,
+          'top_barangay': 'Zone 1',
+          'units_available': 8,
+          'open_requests': 3,
+          'readiness_score': 72.5,
+          'updated_at': '2025-11-01T00:00:00Z',
+        },
+      ];
+      final s = await repo.summary();
+      expect(s, isNotNull);
+      expect(s!.registeredUsers, 40);
+      expect(s.activeDonors, 15);
+    });
+
+    test('bloodTypeStats maps the view', () async {
+      reader.tables['blood_type_stats'] = [
+        {'blood_type': 'O_NEG', 'donated': 6, 'requested': 3, 'balance': 3},
+      ];
+      final list = await repo.bloodTypeStats();
+      expect(list.first.bloodType, BloodType.oNeg);
+      expect(list.first.balance, 3);
+    });
+
+    test('barangayStats maps the view', () async {
+      reader.tables['barangay_stats'] = [
+        {'barangay': 'Zone 1', 'donation_count': 20, 'donor_count': 6},
+      ];
+      final list = await repo.barangayStats();
+      expect(list.first.barangay, 'Zone 1');
+      expect(list.first.donationCount, 20);
+    });
+
+    test('criticalShortageTypes maps blood_type codes', () async {
+      reader.tables['critical_shortage_types'] = [
+        {'blood_type': 'AB_NEG'},
+      ];
+      final list = await repo.criticalShortageTypes();
+      expect(list, [BloodType.abNeg]);
+    });
+
+    test('threadsFor assembles one thread from three tables', () async {
+      reader.tables['chat_thread_members'] = [
+        {
+          'thread_id': 'ROOM-101',
+          'user_id': 'USR-009',
+          'alias_snapshot': 'R',
+          'last_read_at': '2025-11-01T00:00:00Z',
+        },
+        {
+          'thread_id': 'ROOM-101',
+          'user_id': 'USR-001',
+          'alias_snapshot': 'J',
+          'last_read_at': null,
+        },
+      ];
+      reader.tables['chat_threads'] = [
+        {
+          'id': 'ROOM-101',
+          'legacy_id': 'ROOM-101',
+          'kind': 'direct',
+          'group_name': null,
+          'identity_revealed': false,
+          'identity_reveal_requested_by': null,
+          'is_muted': false,
+          'pair_key': 'USR-001|USR-009',
+          'created_at': '2025-11-01T00:00:00Z',
+          'updated_at': '2025-11-01T00:00:00Z',
+        },
+      ];
+      reader.tables['chat_messages'] = [
+        {
+          'id': 'MSG-001',
+          'legacy_id': 'MSG-001',
+          'thread_id': 'ROOM-101',
+          'sender_id': 'USR-009',
+          'sender_alias_snapshot': 'Recipient 209',
+          'text': 'Hello',
+          'sent_at': '2025-11-01T00:00:00Z',
+          'flag': 'clean',
+          'flag_reason': null,
+          'sent_as_chapter': false,
+          'deleted_at': null,
+        },
+      ];
+      final list = await repo.threadsFor('USR-009');
+      expect(list, hasLength(1));
+      expect(list.first.id, 'ROOM-101');
+      expect(list.first.messages.single.text, 'Hello');
+    });
+
+    test('staffRoom returns null when no legacy STAFF-ROOM exists', () async {
+      final t = await repo.staffRoom();
+      expect(t, isNull);
+    });
+  });
+
+  group('SupabaseRepository — unimplemented methods throw loudly', () {
+    late SupabaseRepository repo;
+    setUp(() {
+      repo = SupabaseRepository(auth: _StubAuth(), rpc: FakeRpcExecutor());
+    });
+
+    test('sendMessage throws with the missing RPC name', () {
+      expect(
+        () => repo.sendMessage('ROOM-101', 'USR-009', 'hi'),
+        throwsA(
+          isA<UnimplementedError>().having(
+            (e) => e.message,
+            'message',
+            contains('send_message'),
+          ),
+        ),
+      );
+    });
+  });
+}

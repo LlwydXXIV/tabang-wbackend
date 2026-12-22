@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/app_repo.dart';
 import '../core/models.dart';
 import '../theme.dart';
 
@@ -71,22 +74,20 @@ class RequestDocumentRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (preview != null)
-          InkWell(
-            borderRadius: BorderRadius.circular(TabangRadius.xs),
-            onTap: () => _showPreview(context, preview),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(TabangRadius.xs),
-              child: SizedBox(
-                width: dense ? 30 : 40,
-                height: dense ? 30 : 40,
-                child: Image(
-                  image: preview,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => _icon(context),
-                ),
-              ),
+        if (preview != null || document.storagePath != null)
+          TextButton(
+            onPressed: () {
+              if (document.storagePath != null) {
+                _openStorageDocument(context);
+              } else if (preview != null) {
+                _showPreview(context, preview);
+              }
+            },
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
             ),
+            child: const Text('View', style: TextStyle(fontSize: 11)),
           )
         else
           _icon(context),
@@ -152,6 +153,42 @@ class RequestDocumentRow extends StatelessWidget {
           ? TabangColors.crimson
           : TabangColors.success,
     );
+  }
+
+  Future<void> _openStorageDocument(BuildContext context) async {
+    final path = document.storagePath;
+    final repository = AppRepository.supabase;
+
+    if (path == null || repository == null) return;
+
+    try {
+      final url = await repository.createRequestDocumentSignedUrl(path);
+
+      if (!context.mounted) return;
+
+      final opened = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.platformDefault,
+      );
+
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open the attached document.'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Failed to retrieve the attached document.'),
+        ),
+      );
+
+      debugPrint('Failed to open request document: $error');
+    }
   }
 
   void _showPreview(BuildContext context, ImageProvider preview) {

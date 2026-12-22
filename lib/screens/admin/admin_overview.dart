@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../../core/app_repo.dart';
+
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
@@ -34,10 +36,23 @@ class AdminOverviewPage extends StatefulWidget {
 class _AdminOverviewPageState extends State<AdminOverviewPage> {
   final TabangRepository _repo = TabangRepository.instance;
 
+  Future<
+    ({
+      AnalyticsSummary summary,
+      List<BloodTypeStat> types,
+      List<BarangayStat> barangays,
+    })
+  >?
+  _liveData;
+
   @override
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
+
+    if (AppRepository.isLive) {
+      _liveData = _fetchLiveData(); // <--- Make sure this is here
+    }
   }
 
   @override
@@ -46,8 +61,24 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     super.dispose();
   }
 
+  // This was missing!
   void _refresh() {
     if (mounted) setState(() {});
+  }
+
+  // This fetches the live data from Supabase
+  Future<
+    ({
+      AnalyticsSummary summary,
+      List<BloodTypeStat> types,
+      List<BarangayStat> barangays,
+    })
+  >
+  _fetchLiveData() async {
+    final summary = await AppRepository.supabase!.summary() ?? _repo.summary();
+    final types = await AppRepository.supabase!.bloodTypeStats();
+    final barangays = await AppRepository.supabase!.barangayStats();
+    return (summary: summary, types: types, barangays: barangays);
   }
 
   /// Shows every position on the platform, one disclosure per role. Opening a
@@ -132,16 +163,67 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final summary = _repo.summary();
-    final typeStats = _repo.bloodTypeStats();
-    final barangayStats = _repo.barangayStats();
-    final expiring = _repo.expiringSoon(days: 7);
-    final openRequests = _repo.openRequests;
+    if (_liveData != null) {
+      return FutureBuilder<
+        ({
+          AnalyticsSummary summary,
+          List<BloodTypeStat> types,
+          List<BarangayStat> barangays,
+        })
+      >(
+        future: _liveData,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
 
+          final data = snapshot.data;
+          if (data == null) {
+            return const Scaffold(
+              body: Center(child: Text('Failed to load data from Supabase.')),
+            );
+          }
+
+          return _buildUI(
+            context,
+            summary: data.summary,
+            typeStats: data.types,
+            barangayStats: data.barangays,
+            expiring: _repo.expiringSoon(days: 7),
+            openRequests: _repo.openRequests,
+            targets: _repo.readinessTargets,
+          );
+        },
+      );
+    }
+
+    return _buildUI(
+      context,
+      summary: _repo.summary(),
+      typeStats: _repo.bloodTypeStats(),
+      barangayStats: _repo.barangayStats(),
+      expiring: _repo.expiringSoon(days: 7),
+      openRequests: _repo.openRequests,
+      targets: _repo.readinessTargets,
+    );
+  }
+
+  // The actual UI code, decoupled from where the data comes from.
+  Widget _buildUI(
+    BuildContext context, {
+    required AnalyticsSummary summary,
+    required List<BloodTypeStat> typeStats,
+    required List<BarangayStat> barangayStats,
+    required List<BloodUnit> expiring,
+    required List<BloodRequest> openRequests,
+    required ReadinessTargets targets,
+  }) {
     final score = _ReadinessScore.compute(
       summary: summary,
       expiringCount: expiring.length,
-      targets: _repo.readinessTargets,
+      targets: targets,
     );
 
     return SingleChildScrollView(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_repo.dart';
 import '../core/eligibility.dart';
 import '../core/models.dart';
 import '../core/repository.dart';
@@ -141,27 +142,53 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       _error = null;
     });
 
-    final application = TabangRepository.instance.submitDonorApplication(
-      userId: widget.user.id,
-      hasExistingCard: _hasCard!,
-      cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
-          ? _cardNumber.text.trim()
-          : null,
-      bloodType: _bloodType,
-      birthDate: _birthDate,
-      weightKg: weight,
-      preferredVisit: _preferredVisit,
-      note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-    );
+    final liveRepository = AppRepository.supabase;
+    if (liveRepository != null) {
+      try {
+        await liveRepository.submitDonorApplicationLive(
+          hasExistingCard: _hasCard!,
+          cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
+              ? _cardNumber.text.trim()
+              : null,
+          bloodType: _bloodType,
+          birthDate: _birthDate!,
+          weightKg: weight,
+          preferredVisit: _preferredVisit,
+          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+        );
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _submitting = false;
+          _error = 'Registration could not be submitted. Check your connection and try again.';
+        });
+        return;
+      }
+    } else {
+      final application = TabangRepository.instance.submitDonorApplication(
+        userId: widget.user.id,
+        hasExistingCard: _hasCard!,
+        cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
+            ? _cardNumber.text.trim()
+            : null,
+        bloodType: _bloodType,
+        birthDate: _birthDate,
+        weightKg: weight,
+        preferredVisit: _preferredVisit,
+        note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+      );
+
+      if (!mounted) return;
+      if (application == null) {
+        setState(() {
+          _submitting = false;
+          _error = 'This account cannot register as a donor right now.';
+        });
+        return;
+      }
+    }
 
     if (!mounted) return;
-    if (application == null) {
-      setState(() {
-        _submitting = false;
-        _error = 'This account cannot register as a donor right now.';
-      });
-      return;
-    }
     Navigator.of(context).pop(true);
   }
 

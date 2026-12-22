@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
+import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
+import '../../core/request_ownership.dart';
 import '../../core/repository.dart';
+import '../../core/supabase/public_table_change_hub.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
 import '../../widgets/blood_request_dialog.dart';
@@ -58,6 +61,20 @@ class RequestsPage extends StatefulWidget {
 class _RequestsPageState extends State<RequestsPage> {
   final TabangRepository _repo = TabangRepository.instance;
 
+  List<BloodRequest>? _liveRequests;
+  Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
+  List<BloodDrive>? _liveDrives;
+  Map<String, int> _liveDriveInterestCounts = {};
+  Set<String> _liveDriveInterestIds = {};
+  final Set<String> _pendingDriveInterestIds = {};
+  bool _loadingLiveDonations = false;
+  String? _liveDonationsError;
+  int _driveLoadGeneration = 0;
+  final Set<String> _cancellingRequestIds = {};
+  final Set<String> _respondingRequestIds = {};
+  bool _loading = true;
+  String? _loadError;
+
   RequestUrgency? _urgencyFilter;
 
   /// Lifecycle filter: All, Awaiting verification, Open or Matched. The board
@@ -79,18 +96,247 @@ class _RequestsPageState extends State<RequestsPage> {
   /// where they landed. Without this the first jump target stayed outlined
   /// forever, even after another request was opened.
   Timer? _focusClearTimer;
+  PublicTableChangeSubscription? _publicRequestSubscription;
+  Timer? _publicRequestRefreshTimer;
+  bool _liveLoadInProgress = false;
+  bool _refreshRequestsAfterLoad = false;
+  int _requestLoadGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     _focusRequestId = widget.focusRequestId;
-    if (_focusRequestId != null) _scheduleFocusScroll();
+    if (_focusRequestId != null) {
+      _scheduleFocusScroll();
+    }
     _repo.addListener(_refresh);
+    if (AppRepository.isLive) {
+      _publicRequestSubscription = AppRepository.supabase!.listenToPublicTables(
+        {'request_public', 'blood_drives_public'},
+        _schedulePublicRequestRefresh,
+      );
+      unawaited(_loadLiveDonationData());
+    }
+    _loadLiveRequests();
+  }
+
+  void _schedulePublicRequestRefresh(String _) {
+    _publicRequestRefreshTimer?.cancel();
+    _publicRequestRefreshTimer = Timer(const Duration(milliseconds: 180), () {
+      if (!mounted) return;
+      unawaited(_loadLiveRequests());
+      unawaited(_loadLiveDonationData());
+    });
+  }
+
+  Future<void> _loadLiveDonationData({bool showLoading = false}) async {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    final authenticatedUserId = backend?.auth.currentUser?.id;
+    if (backend == null ||
+        authenticatedUserId == null ||
+        authenticatedUserId != widget.user.id) {
+      if (mounted) {
+        setState(() {
+          _liveDrives = const [];
+          _liveDriveInterestCounts = {};
+          _liveDriveInterestIds = {};
+          _liveDonationsError = 'Sign in again to load blood drives.';
+          _loadingLiveDonations = false;
+        });
+      }
+      return;
+    }
+
+    final generation = ++_driveLoadGeneration;
+    if ((showLoading || _liveDrives == null) && mounted) {
+      setState(() {
+        _loadingLiveDonations = true;
+        _liveDonationsError = null;
+      });
+    }
+
+    try {
+      final values = await Future.wait<Object>([
+        backend.drives(),
+        backend.driveInterestSummary(),
+      ]);
+      final drives = values[0] as List<BloodDrive>;
+      final summaryRows = values[1] as List<Map<String, dynamic>>;
+      final counts = <String, int>{};
+      final interested = <String>{};
+      for (final row in summaryRows) {
+        final driveId = row['drive_id'] as String?;
+        if (driveId == null) continue;
+        counts[driveId] = (row['interested_count'] as num?)?.toInt() ?? 0;
+        if (row['is_interested'] == true) interested.add(driveId);
+      }
+
+      if (!mounted ||
+          generation != _driveLoadGeneration ||
+          backend.auth.currentUser?.id != authenticatedUserId) {
+        return;
+      }
+      setState(() {
+        _liveDrives = drives;
+        _liveDriveInterestCounts = counts;
+        _liveDriveInterestIds = interested;
+        _liveDonationsError = null;
+        _loadingLiveDonations = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load live blood drives: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted || generation != _driveLoadGeneration) return;
+      setState(() {
+        _liveDonationsError = 'Unable to load blood drives. Please try again.';
+        _loadingLiveDonations = false;
+      });
+    }
+  }
+
+  Future<void> _toggleLiveDriveInterest(BloodDrive drive) async {
+    final backend = AppRepository.supabase;
+    if (backend == null || _pendingDriveInterestIds.contains(drive.id)) return;
+    setState(() => _pendingDriveInterestIds.add(drive.id));
+    try {
+      final joined = await backend.toggleDriveInterestLive(drive.id);
+      await _loadLiveDonationData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            joined
+                ? 'You are on the list for ${drive.title}.'
+                : 'You left the list for ${drive.title}.',
+          ),
+        ),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Failed to update drive interest: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not update your drive registration.'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _pendingDriveInterestIds.remove(drive.id));
+      }
+    }
+  }
+
+  Future<void> _loadLiveRequests({bool showLoading = false}) async {
+    if (!AppRepository.isLive) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadError = null;
+        });
+      }
+      return;
+    }
+
+    final liveRepository = AppRepository.supabase;
+    final authenticatedUserId = liveRepository?.auth.currentUser?.id;
+    if (liveRepository == null ||
+        authenticatedUserId == null ||
+        authenticatedUserId.isEmpty ||
+        authenticatedUserId != widget.user.id) {
+      if (mounted) {
+        setState(() {
+          _liveRequests = null;
+          _liveResponsesByRequestId = {};
+          _loadError = null;
+          _loading = false;
+        });
+      }
+      return;
+    }
+
+    final loadGeneration = _requestLoadGeneration;
+
+    if (showLoading && mounted) {
+      setState(() => _loading = true);
+    }
+
+    if (_liveLoadInProgress) {
+      _refreshRequestsAfterLoad = true;
+      return;
+    }
+    _liveLoadInProgress = true;
+
+    try {
+      final publicReqs = await liveRepository.getPublicRequests();
+      final myReqs = await liveRepository.getMyRequests(
+        authenticatedUserId: authenticatedUserId,
+      );
+      final ownResponseLists = await Future.wait(
+        myReqs.map(
+          (request) async => MapEntry(
+            request.id,
+            await liveRepository.requestResponses(request.id),
+          ),
+        ),
+      );
+      final myDonorResponses = await liveRepository.myRequestResponses(
+        authenticatedUserId: authenticatedUserId,
+      );
+      final responseMap = <String, List<RequestResponse>>{};
+      for (final entry in ownResponseLists) {
+        responseMap[entry.key] = entry.value;
+      }
+      for (final response in myDonorResponses) {
+        responseMap.putIfAbsent(response.requestId, () => []).add(response);
+      }
+
+      if (!mounted ||
+          loadGeneration != _requestLoadGeneration ||
+          liveRepository.auth.currentUser?.id != authenticatedUserId ||
+          widget.user.id != authenticatedUserId) {
+        return;
+      }
+
+      setState(() {
+        _liveRequests = mergeRequestSnapshots(
+          ownRequests: myReqs,
+          publicRequests: publicReqs,
+        );
+        _liveResponsesByRequestId = responseMap;
+        _loadError = null;
+        _loading = false;
+      });
+    } catch (e, stackTrace) {
+      debugPrint('Failed to load requests: $e');
+      debugPrintStack(stackTrace: stackTrace);
+
+      if (!mounted ||
+          loadGeneration != _requestLoadGeneration ||
+          liveRepository.auth.currentUser?.id != authenticatedUserId ||
+          widget.user.id != authenticatedUserId) {
+        return;
+      }
+
+      setState(() {
+        _loadError = 'Unable to load requests. Please try again.';
+        _loading = false;
+      });
+    } finally {
+      _liveLoadInProgress = false;
+      if (_refreshRequestsAfterLoad && mounted) {
+        _refreshRequestsAfterLoad = false;
+        unawaited(_loadLiveRequests());
+      }
+    }
   }
 
   @override
   void dispose() {
     _focusClearTimer?.cancel();
+    _publicRequestSubscription?.cancel();
+    _publicRequestRefreshTimer?.cancel();
     _repo.removeListener(_refresh);
     super.dispose();
   }
@@ -98,6 +344,19 @@ class _RequestsPageState extends State<RequestsPage> {
   @override
   void didUpdateWidget(RequestsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id) {
+      // A RequestsPage may stay in the shell's IndexedStack while the account
+      // changes. Discard the old snapshot before loading the new auth user's
+      // private requests.
+      _requestLoadGeneration++;
+      _liveRequests = null;
+      _liveResponsesByRequestId = {};
+      _loadError = null;
+      _loading = AppRepository.isLive;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadLiveRequests(showLoading: true));
+      });
+    }
     if (widget.focusRequestToken != oldWidget.focusRequestToken) {
       _beginFocus(widget.focusRequestId);
     }
@@ -117,18 +376,43 @@ class _RequestsPageState extends State<RequestsPage> {
     _statusFilter = null;
     final request = _requestById(requestId);
     if (_isDonor && request != null) {
-      _donorTab = request.requesterId == _user.id
+      _donorTab = _ownsRequest(request)
           ? _DonorRequestsTab.mine
           : _DonorRequestsTab.serve;
     }
-    _scheduleFocusScroll();
+    if (_focusRequestId != null) {
+      _scheduleFocusScroll();
+    }
   }
 
   BloodRequest? _requestById(String id) {
-    for (final request in _repo.requests) {
+    final source = _liveRequests ?? _repo.requests;
+    for (final request in source) {
       if (request.id == id) return request;
     }
     return null;
+  }
+
+  List<RequestResponse> _responsesForRequest(String requestId) =>
+      AppRepository.isLive
+      ? (_liveResponsesByRequestId[requestId] ?? const [])
+      : _repo.responsesFor(requestId);
+
+  RequestResponse? _responseForDonor(String requestId, String donorId) {
+    if (!AppRepository.isLive) {
+      return _repo.responseForDonor(requestId, donorId);
+    }
+    for (final response in _liveResponsesByRequestId[requestId] ?? const []) {
+      if (response.donorId == donorId) return response;
+    }
+    return null;
+  }
+
+  String _responseDonorLabel(RequestResponse response) {
+    if (AppRepository.isLive && response.donorAlias.isNotEmpty) {
+      return response.donorAlias;
+    }
+    return _repo.userById(response.donorId)?.mapHandle ?? 'Donor';
   }
 
   void _scheduleFocusScroll() {
@@ -162,28 +446,33 @@ class _RequestsPageState extends State<RequestsPage> {
 
   AppUser get _user => _repo.userById(widget.user.id) ?? widget.user;
 
+  String? get _authenticatedUserId => AppRepository.isLive
+      ? AppRepository.supabase?.auth.currentUser?.id
+      : _user.id;
+
+  bool _ownsRequest(BloodRequest request) =>
+      requestBelongsToUser(request, _authenticatedUserId);
+
   bool get _isDonor => _user.role == UserRole.donor;
 
   List<BloodRequest> get _baseRequests {
-    final own = _repo.requests
-        .where((r) => r.requesterId == _user.id)
-        .toList(growable: false);
+    // If live, ONLY use live data (even if empty).
+    // If not live, use in-memory.
+    final source = AppRepository.isLive
+        ? (_liveRequests ?? [])
+        : _repo.requests;
+
+    final own = source.where(_ownsRequest).toList(growable: false);
+
     return _isDonor
         ? _donorTab == _DonorRequestsTab.mine
               ? own
-              // The serve tab shows the same community requests the map lists,
-              // minus the donor's own (those live on the Mine tab). Whether the
-              // donor can actually respond is decided per card, so the two
-              // surfaces show the same count.
-              : _repo.communityRequests
-                    .where((r) => r.requesterId != _user.id)
+              : source
+                    .where((r) => !_ownsRequest(r) && r.acceptsDonorResponses)
                     .toList()
-        // Community users and recipients see the community board their map
-        // lists, plus their own chapter-only requests. That way a map card's
-        // "Open in Requests" hand-off always has a card to land on.
         : [
             ...own,
-            ..._repo.communityRequests.where((r) => r.requesterId != _user.id),
+            ...source.where((r) => !_ownsRequest(r) && r.acceptsDonorResponses),
           ];
   }
 
@@ -208,243 +497,318 @@ class _RequestsPageState extends State<RequestsPage> {
     if (_statusFilter != null) {
       list = list.where((r) => r.status == _statusFilter).toList();
     }
-    // Priority order: critical, then urgent, then routine; longest-waiting
-    // first inside each band.
     return _repo.prioritizedRequests(list);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (AppRepository.isLive &&
+        AppRepository.supabase?.auth.currentUser?.id != widget.user.id) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    // The _visible getter already applies the filters using _baseRequests
     final requests = _visible;
 
     // A sliver list builds only the cards that are actually on screen. When a
     // map hand-off asks for one specific request, a large cache extent makes
     // sure that card exists so `ensureVisible` can find it.
-    return CustomScrollView(
-      scrollCacheExtent: _focusRequestId == null
-          ? null
-          : const ScrollCacheExtent.pixels(12000),
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            TabangSpace.xl,
-            TabangSpace.xl,
-            TabangSpace.xl,
-            0,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PageHeader(
-                  title: 'Blood requests',
-                  subtitle: _isDonor
-                      ? _donorTab == _DonorRequestsTab.donate
-                            ? 'Attend a drive, check your eligibility and see '
-                                  'what staff asks for before a donation.'
-                            : _donorTab == _DonorRequestsTab.mine
-                            ? 'Requests you posted, with donor responses and '
-                                  'fulfilment progress.'
-                            : 'Community requests across Digos City. Respond '
-                                  'to the ones your blood type and component '
-                                  'can serve.'
-                      : 'Community requests across Digos City, plus the ones '
-                            'you posted. Only chapter staff can verify and '
-                            'fulfil a request.',
-                  actions: [
-                    // Donors can need blood too: the same request form is
-                    // available to every signed-in role.
-                    OutlinedButton.icon(
-                      onPressed: () => _showNewRequestDialog(context),
-                      icon: const Icon(Icons.add, size: 15),
-                      label: const Text('New request'),
+    return RefreshIndicator(
+      onRefresh: () => _loadLiveRequests(),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: _focusRequestId == null
+            ? null
+            : const ScrollCacheExtent.pixels(12000),
+        slivers: [
+          if (_loadError != null && _liveRequests != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: context.pagePadding,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _loadError!,
+                        style: const TextStyle(
+                          color: TabangColors.crimson,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          _loadLiveRequests(showLoading: _liveRequests == null),
+                      child: const Text('Retry'),
                     ),
                   ],
                 ),
-                const SizedBox(height: TabangSpace.lg),
-
-                if (_isDonor)
-                  SegmentedButton<_DonorRequestsTab>(
-                    segments: const [
-                      ButtonSegment(
-                        value: _DonorRequestsTab.serve,
-                        icon: Icon(Icons.campaign_outlined, size: 16),
-                        label: Text('Requests'),
-                      ),
-                      ButtonSegment(
-                        value: _DonorRequestsTab.mine,
-                        icon: Icon(Icons.assignment_ind_outlined, size: 16),
-                        label: Text('Mine'),
-                      ),
-                      ButtonSegment(
-                        value: _DonorRequestsTab.donate,
-                        icon: Icon(Icons.volunteer_activism_outlined, size: 16),
-                        label: Text('Donate'),
-                      ),
-                    ],
-                    selected: {_donorTab},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (selection) =>
-                        setState(() => _donorTab = selection.first),
-                  ),
-                const SizedBox(height: TabangSpace.lg),
-
-                // Dropdown filters, matching the staff Inventory filter bars.
-                // One guide button sits at the end of the toolbar and explains
-                // both controls; two separate tips floated above the filters
-                // and broke the toolbar rhythm.
-                if (!_isDonor || _donorTab != _DonorRequestsTab.donate)
-                  TabangFilterBar(
-                    trailing: const HelpTip(
-                      title: 'Urgency & request states',
-                      message:
-                          'Urgency\n'
-                          'Critical — the patient needs units now; the '
-                          'request is released as soon as a compatible unit '
-                          'or donor is confirmed (minutes to a few hours).\n\n'
-                          'Urgent — needed within 24–48 hours; the chapter '
-                          'schedules the next available slot or drive.\n\n'
-                          'Routine — planned use (for example before '
-                          'surgery), usually three or more days out.\n\n'
-                          'Urgency is chosen when the request is posted and '
-                          'chapter staff can adjust it.\n\n'
-                          'Request states\n'
-                          'Awaiting verification — posted, but chapter staff '
-                          'have not checked the documents and booked slot '
-                          'yet; donors cannot respond until it is verified.\n\n'
-                          'Open — verified and broadcast to the donor '
-                          'network; compatible donors can respond.\n\n'
-                          'Matched — the requester has chosen donor(s); the '
-                          'chapter records the donation and marks it '
-                          'fulfilled.\n\n'
-                          'Fulfilled, Rejected and Cancelled are the closed '
-                          'records.',
-                    ),
-                    filters: [
-                      TabangDropdown<RequestUrgency?>(
-                        initialValue: _urgencyFilter,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Urgency',
-                          isDense: true,
-                        ),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: context.textColor,
-                        ),
-                        items: [
-                          const DropdownMenuItem<RequestUrgency?>(
-                            value: null,
-                            child: Text('All urgencies'),
-                          ),
-                          ...RequestUrgency.values.map(
-                            (u) => DropdownMenuItem<RequestUrgency?>(
-                              value: u,
-                              child: Text(u.label),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) => setState(() => _urgencyFilter = v),
-                        countFor: (value) => _requestCount(
-                          urgency: value,
-                          status: _statusFilter,
-                        ),
-                      ),
-                      TabangDropdown<RequestStatus?>(
-                        initialValue: _statusFilter,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'State',
-                          isDense: true,
-                        ),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: context.textColor,
-                        ),
-                        items: [
-                          const DropdownMenuItem<RequestStatus?>(
-                            value: null,
-                            child: Text('Any state'),
-                          ),
-                          ...RequestStatus.values.map(
-                            (s) => DropdownMenuItem<RequestStatus?>(
-                              value: s,
-                              child: Text(s.label),
-                            ),
-                          ),
-                        ],
-                        onChanged: (v) => setState(() => _statusFilter = v),
-                        countFor: (value) => _requestCount(
-                          urgency: _urgencyFilter,
-                          status: value,
-                        ),
-                      ),
-                    ],
-                  ),
-                if (!_isDonor || _donorTab != _DonorRequestsTab.donate)
-                  const SizedBox(height: TabangSpace.lg),
-              ],
-            ),
-          ),
-        ),
-        if (_isDonor && _donorTab == _DonorRequestsTab.donate)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(
-              TabangSpace.xl,
-              0,
-              TabangSpace.xl,
-              TabangSpace.xl,
-            ),
-            sliver: SliverToBoxAdapter(child: _buildDonateTab(context)),
-          )
-        else if (requests.isEmpty)
-          SliverPadding(
-            padding: context.pagePadding,
-            sliver: SliverToBoxAdapter(
-              child: EmptyState(
-                art: TabangArt.requests,
-                title: _isDonor
-                    ? _donorTab == _DonorRequestsTab.mine
-                          ? 'No requests yet'
-                          : 'No matching requests'
-                    : 'No requests yet',
-                message: _isDonor
-                    ? _donorTab == _DonorRequestsTab.mine
-                          ? 'Create a request to check blood-bank stock and, '
-                                'if needed, post to the donor network.'
-                          : 'Nothing compatible is open right now. Check back '
-                                'later.'
-                    : 'Create a request to check blood-bank stock and, if '
-                          'needed, post to the donor network.',
               ),
             ),
-          )
-        else
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(
               TabangSpace.xl,
+              TabangSpace.xl,
+              TabangSpace.xl,
               0,
-              TabangSpace.xl,
-              TabangSpace.xl,
             ),
-            sliver: SliverList.builder(
-              itemCount: requests.length,
-              itemBuilder: (context, i) {
-                final isFocus = requests[i].id == _focusRequestId;
-                return Padding(
-                  key: isFocus ? _focusKey : null,
-                  padding: const EdgeInsets.only(bottom: TabangSpace.md),
-                  child: _buildRequestCard(
-                    context,
-                    requests[i],
-                    isOwn: requests[i].requesterId == _user.id,
-                    highlighted: isFocus,
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  PageHeader(
+                    title: 'Blood requests',
+                    subtitle: _isDonor
+                        ? _donorTab == _DonorRequestsTab.donate
+                              ? 'Attend a drive, check your eligibility and see '
+                                    'what staff asks for before a donation.'
+                              : _donorTab == _DonorRequestsTab.mine
+                              ? 'Requests you posted, with donor responses and '
+                                    'fulfilment progress.'
+                              : 'Community requests across Digos City. Respond '
+                                    'to the ones your blood type and component '
+                                    'can serve.'
+                        : 'Community requests across Digos City, plus the ones '
+                              'you posted. Only chapter staff can verify and '
+                              'fulfil a request.',
+                    actions: [
+                      // Donors can need blood too: the same request form is
+                      // available to every signed-in role.
+                      OutlinedButton.icon(
+                        onPressed: () => _showNewRequestDialog(context),
+                        icon: const Icon(Icons.add, size: 15),
+                        label: const Text('New request'),
+                      ),
+                    ],
                   ),
-                );
-              },
+                  const SizedBox(height: TabangSpace.lg),
+
+                  if (_isDonor)
+                    SegmentedButton<_DonorRequestsTab>(
+                      segments: const [
+                        ButtonSegment(
+                          value: _DonorRequestsTab.serve,
+                          icon: Icon(Icons.campaign_outlined, size: 16),
+                          label: Text('Requests'),
+                        ),
+                        ButtonSegment(
+                          value: _DonorRequestsTab.mine,
+                          icon: Icon(Icons.assignment_ind_outlined, size: 16),
+                          label: Text('Mine'),
+                        ),
+                        ButtonSegment(
+                          value: _DonorRequestsTab.donate,
+                          icon: Icon(
+                            Icons.volunteer_activism_outlined,
+                            size: 16,
+                          ),
+                          label: Text('Donate'),
+                        ),
+                      ],
+                      selected: {_donorTab},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (selection) {
+                        setState(() => _donorTab = selection.first);
+                        if (selection.first == _DonorRequestsTab.donate &&
+                            AppRepository.isLive) {
+                          unawaited(_loadLiveDonationData(showLoading: true));
+                        }
+                      },
+                    ),
+                  const SizedBox(height: TabangSpace.lg),
+
+                  // Dropdown filters, matching the staff Inventory filter bars.
+                  // One guide button sits at the end of the toolbar and explains
+                  // both controls; two separate tips floated above the filters
+                  // and broke the toolbar rhythm.
+                  if (!_isDonor || _donorTab != _DonorRequestsTab.donate)
+                    TabangFilterBar(
+                      trailing: const HelpTip(
+                        title: 'Urgency & request states',
+                        message:
+                            'Urgency\n'
+                            'Critical — the patient needs units now; the '
+                            'request is released as soon as a compatible unit '
+                            'or donor is confirmed (minutes to a few hours).\n\n'
+                            'Urgent — needed within 24–48 hours; the chapter '
+                            'schedules the next available slot or drive.\n\n'
+                            'Routine — planned use (for example before '
+                            'surgery), usually three or more days out.\n\n'
+                            'Urgency is chosen when the request is posted and '
+                            'chapter staff can adjust it.\n\n'
+                            'Request states\n'
+                            'Awaiting verification — posted, but chapter staff '
+                            'have not checked the documents and booked slot '
+                            'yet; donors cannot respond until it is verified.\n\n'
+                            'Open — verified and broadcast to the donor '
+                            'network; compatible donors can respond.\n\n'
+                            'Matched — the requester has chosen donor(s); the '
+                            'chapter records the donation and marks it '
+                            'fulfilled.\n\n'
+                            'Fulfilled, Rejected and Cancelled are the closed '
+                            'records.',
+                      ),
+                      filters: [
+                        TabangDropdown<RequestUrgency?>(
+                          initialValue: _urgencyFilter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Urgency',
+                            isDense: true,
+                          ),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: context.textColor,
+                          ),
+                          items: [
+                            const DropdownMenuItem<RequestUrgency?>(
+                              value: null,
+                              child: Text('All urgencies'),
+                            ),
+                            ...RequestUrgency.values.map(
+                              (u) => DropdownMenuItem<RequestUrgency?>(
+                                value: u,
+                                child: Text(u.label),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() => _urgencyFilter = v),
+                          countFor: (value) => _requestCount(
+                            urgency: value,
+                            status: _statusFilter,
+                          ),
+                        ),
+                        TabangDropdown<RequestStatus?>(
+                          initialValue: _statusFilter,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'State',
+                            isDense: true,
+                          ),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: context.textColor,
+                          ),
+                          items: [
+                            const DropdownMenuItem<RequestStatus?>(
+                              value: null,
+                              child: Text('Any state'),
+                            ),
+                            ...RequestStatus.values.map(
+                              (s) => DropdownMenuItem<RequestStatus?>(
+                                value: s,
+                                child: Text(s.label),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setState(() => _statusFilter = v),
+                          countFor: (value) => _requestCount(
+                            urgency: _urgencyFilter,
+                            status: value,
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (!_isDonor || _donorTab != _DonorRequestsTab.donate)
+                    const SizedBox(height: TabangSpace.lg),
+                ],
+              ),
             ),
           ),
-      ],
+          if (_isDonor && _donorTab == _DonorRequestsTab.donate)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                TabangSpace.xl,
+                0,
+                TabangSpace.xl,
+                TabangSpace.xl,
+              ),
+              sliver: SliverToBoxAdapter(child: _buildDonateTab(context)),
+            )
+          else if (_loadError != null && _liveRequests == null)
+            SliverPadding(
+              padding: context.pagePadding,
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Could not load requests',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: context.textColor,
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    Text(
+                      _loadError!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: context.textMuted),
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TextButton.icon(
+                      onPressed: () => _loadLiveRequests(showLoading: true),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else if (requests.isEmpty)
+            SliverPadding(
+              padding: context.pagePadding,
+              sliver: SliverToBoxAdapter(
+                child: EmptyState(
+                  art: TabangArt.requests,
+                  title: _isDonor
+                      ? _donorTab == _DonorRequestsTab.mine
+                            ? 'No requests yet'
+                            : 'No matching requests'
+                      : 'No requests yet',
+                  message: _isDonor
+                      ? _donorTab == _DonorRequestsTab.mine
+                            ? 'Create a request to check blood-bank stock and, '
+                                  'if needed, post to the donor network.'
+                            : 'Nothing compatible is open right now. Check back '
+                                  'later.'
+                      : 'Create a request to check blood-bank stock and, if '
+                            'needed, post to the donor network.',
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                TabangSpace.xl,
+                0,
+                TabangSpace.xl,
+                TabangSpace.xl,
+              ),
+              sliver: SliverList.builder(
+                itemCount: requests.length,
+                itemBuilder: (context, i) {
+                  final isFocus = requests[i].id == _focusRequestId;
+                  return Padding(
+                    key: isFocus ? _focusKey : null,
+                    padding: const EdgeInsets.only(bottom: TabangSpace.md),
+                    child: _buildRequestCard(
+                      context,
+                      requests[i],
+                      isOwn: _ownsRequest(requests[i]),
+                      highlighted: isFocus,
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -453,7 +817,10 @@ class _RequestsPageState extends State<RequestsPage> {
   Widget _buildDonateTab(BuildContext context) {
     final user = _user;
     final eligibility = EligibilityEngine.evaluate(user);
-    final drives = _repo.drives
+    final availableDrives = AppRepository.isLive
+        ? (_liveDrives ?? const <BloodDrive>[])
+        : _repo.drives;
+    final drives = availableDrives
         .where((d) => d.status != 'Completed')
         .toList(growable: false);
 
@@ -562,7 +929,33 @@ class _RequestsPageState extends State<RequestsPage> {
           ),
         const SizedBox(height: TabangSpace.xl),
         const SectionLabel('Blood drives you can join'),
-        if (drives.isEmpty)
+        if (AppRepository.isLive &&
+            _loadingLiveDonations &&
+            _liveDrives == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: TabangSpace.xl),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (AppRepository.isLive && _liveDonationsError != null)
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _liveDonationsError!,
+                  style: TextStyle(color: context.textMuted),
+                ),
+                const SizedBox(height: TabangSpace.sm),
+                TextButton.icon(
+                  onPressed: () =>
+                      unawaited(_loadLiveDonationData(showLoading: true)),
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          )
+        else if (drives.isEmpty)
           const EmptyState(
             art: TabangArt.inventory,
             title: 'No drives scheduled',
@@ -612,8 +1005,14 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
   Widget _buildDonateDriveCard(BuildContext context, BloodDrive drive) {
-    final interested = _repo.isInterestedInDrive(drive.id, _user.id);
-    final attending = _repo.driveInterestCount(drive.id);
+    final live = AppRepository.isLive;
+    final interested = live
+        ? _liveDriveInterestIds.contains(drive.id)
+        : _repo.isInterestedInDrive(drive.id, _user.id);
+    final attending = live
+        ? (_liveDriveInterestCounts[drive.id] ?? 0)
+        : _repo.driveInterestCount(drive.id);
+    final pending = _pendingDriveInterestIds.contains(drive.id);
 
     return SurfaceCard(
       child: Column(
@@ -658,31 +1057,44 @@ class _RequestsPageState extends State<RequestsPage> {
             width: double.infinity,
             child: interested
                 ? OutlinedButton.icon(
-                    onPressed: () async {
-                      // Leaving the list is easy to do by accident and the
-                      // button sits under a thumb, so confirm first.
-                      final leave = await confirmAction(
-                        context,
-                        title: 'Leave this drive?',
-                        message:
-                            'You will be taken off the chapter list for '
-                            '${drive.title}. You can join again any time before '
-                            'the drive ends.',
-                        confirmLabel: 'Leave',
-                        destructive: true,
-                      );
-                      if (!leave || !mounted) return;
-                      setState(
-                        () => _repo.toggleDriveInterest(drive.id, _user.id),
-                      );
-                    },
+                    onPressed: pending
+                        ? null
+                        : () async {
+                            // Leaving the list is easy to do by accident and
+                            // the button sits under a thumb, so confirm first.
+                            final leave = await confirmAction(
+                              context,
+                              title: 'Leave this drive?',
+                              message:
+                                  'You will be taken off the chapter list for '
+                                  '${drive.title}. You can join again any time before '
+                                  'the drive ends.',
+                              confirmLabel: 'Leave',
+                              destructive: true,
+                            );
+                            if (!leave || !mounted) return;
+                            if (live) {
+                              await _toggleLiveDriveInterest(drive);
+                            } else {
+                              setState(
+                                () => _repo.toggleDriveInterest(
+                                  drive.id,
+                                  _user.id,
+                                ),
+                              );
+                            }
+                          },
                     icon: const Icon(Icons.check, size: 16),
                     label: const Text('On the list — tap to leave'),
                   )
                 : FilledButton.tonalIcon(
-                    onPressed: () => setState(
-                      () => _repo.toggleDriveInterest(drive.id, _user.id),
-                    ),
+                    onPressed: pending
+                        ? null
+                        : live
+                        ? () => _toggleLiveDriveInterest(drive)
+                        : () => setState(
+                            () => _repo.toggleDriveInterest(drive.id, _user.id),
+                          ),
                     icon: const Icon(
                       Icons.volunteer_activism_outlined,
                       size: 16,
@@ -701,21 +1113,40 @@ class _RequestsPageState extends State<RequestsPage> {
     required bool isOwn,
     bool highlighted = false,
   }) {
-    final responses = _repo.responsesFor(request.id);
+    final responses = _responsesForRequest(request.id);
     final myResponse = _isDonor
-        ? _repo.responseForDonor(request.id, _user.id)
+        ? _responseForDonor(request.id, _user.id)
         : null;
-    final compatibleDonors = _repo.compatibleDonorsForRequest(request).length;
-    final compatibleUnits = _repo
-        .compatibleUnitsFor(
-          recipientType: request.bloodType,
-          component: request.component,
-        )
-        .length;
+    final compatibleDonors = AppRepository.isLive
+        ? null
+        : _repo.compatibleDonorsForRequest(request).length;
+    final compatibleUnits = AppRepository.isLive
+        ? null
+        : _repo
+              .compatibleUnitsFor(
+                recipientType: request.bloodType,
+                component: request.component,
+              )
+              .length;
 
     final progress = request.unitsNeeded == 0
         ? 0.0
         : (request.unitsFulfilled / request.unitsNeeded).clamp(0.0, 1.0);
+    final canCancel = AppRepository.isLive
+        ? request.status == RequestStatus.pendingReview ||
+              request.status == RequestStatus.open ||
+              request.status == RequestStatus.matched
+        : request.status != RequestStatus.fulfilled &&
+              request.status != RequestStatus.cancelled;
+    final channelDetails = request.source == RequestSource.bloodBank
+        ? AppRepository.isLive
+              ? 'Blood bank · processed by chapter staff'
+              : 'Blood bank · $compatibleUnits compatible unit'
+                    '${compatibleUnits == 1 ? '' : 's'} in stock, processed by chapter staff'
+        : AppRepository.isLive
+        ? 'Donor network · eligible donors can respond'
+        : 'Donor network · $compatibleDonors compatible eligible donor'
+              '${compatibleDonors == 1 ? '' : 's'} can respond';
 
     // Only the transient jump target outlines the card. Urgency is already a
     // pill, so a permanent crimson border on every critical request made the
@@ -956,9 +1387,7 @@ class _RequestsPageState extends State<RequestsPage> {
           const SizedBox(height: TabangSpace.md),
           // Status and source read as a single sentence, not two pills.
           Text(
-            '${request.status.label} · '
-            '${request.source == RequestSource.bloodBank ? 'Blood bank' : 'Donor network'}'
-            '${request.source == RequestSource.bloodBank ? ' · $compatibleUnits compatible unit${compatibleUnits == 1 ? '' : 's'} in stock, processed by chapter staff' : ' · $compatibleDonors compatible eligible donor${compatibleDonors == 1 ? '' : 's'} can respond'}',
+            '${request.status.label} · $channelDetails',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.45,
@@ -1007,7 +1436,9 @@ class _RequestsPageState extends State<RequestsPage> {
                   request.status == RequestStatus.open &&
                   request.source == RequestSource.donorNetwork)
                 ElevatedButton.icon(
-                  onPressed: _canRespond(request)
+                  onPressed:
+                      _canRespond(request) &&
+                          !_respondingRequestIds.contains(request.id)
                       ? () => _respondToRequest(context, request)
                       : null,
                   icon: const Icon(Icons.volunteer_activism, size: 14),
@@ -1019,32 +1450,23 @@ class _RequestsPageState extends State<RequestsPage> {
                     ),
                   ),
                 ),
-              if (isOwn &&
-                  request.status != RequestStatus.fulfilled &&
-                  request.status != RequestStatus.cancelled)
+              if (isOwn && canCancel)
                 OutlinedButton(
-                  onPressed: () {
-                    final ok = _repo.cancelRequest(
-                      request.id,
-                      actorId: _user.id,
-                    );
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      TabangSnackBar(
-                        content: Text(
-                          ok
-                              ? 'Request cancelled.'
-                              : 'This request can no longer be cancelled.',
-                        ),
-                      ),
-                    );
-                  },
+                  onPressed: _cancellingRequestIds.contains(request.id)
+                      ? null
+                      : () => unawaited(_cancelRequest(context, request)),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: TabangSpace.lg,
                       vertical: TabangSpace.sm,
                     ),
                   ),
-                  child: const Text('Cancel request'),
+                  child: _cancellingRequestIds.contains(request.id)
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Cancel request'),
                 ),
             ],
           ),
@@ -1093,16 +1515,20 @@ class _RequestsPageState extends State<RequestsPage> {
     BloodRequest request, {
     required bool isOwn,
   }) {
-    final responses = _repo.responsesFor(request.id);
-    final compatibleDonors = _repo.compatibleDonorsForRequest(request).length;
-    final compatibleUnits = _repo
-        .compatibleUnitsFor(
-          recipientType: request.bloodType,
-          component: request.component,
-        )
-        .length;
+    final responses = _responsesForRequest(request.id);
+    final compatibleDonors = AppRepository.isLive
+        ? null
+        : _repo.compatibleDonorsForRequest(request).length;
+    final compatibleUnits = AppRepository.isLive
+        ? null
+        : _repo
+              .compatibleUnitsFor(
+                recipientType: request.bloodType,
+                component: request.component,
+              )
+              .length;
     final myResponse = _isDonor
-        ? _repo.responseForDonor(request.id, _user.id)
+        ? _responseForDonor(request.id, _user.id)
         : null;
     // Medical documents, staff review text and the requester's clinical note
     // are private to the requester and chapter staff. A donor browsing the
@@ -1111,6 +1537,7 @@ class _RequestsPageState extends State<RequestsPage> {
     final canRespond =
         _isDonor &&
         !isOwn &&
+        myResponse == null &&
         request.acceptsDonorResponses &&
         _canRespond(request);
 
@@ -1252,11 +1679,14 @@ class _RequestsPageState extends State<RequestsPage> {
                   dialogContext,
                   'Channel',
                   request.source == RequestSource.bloodBank
-                      ? 'Blood bank · $compatibleUnits compatible unit'
-                            '${compatibleUnits == 1 ? '' : 's'} in stock'
+                      ? AppRepository.isLive
+                            ? 'Blood bank · processed by chapter staff'
+                            : 'Blood bank · $compatibleUnits compatible unit'
+                                  '${compatibleUnits == 1 ? '' : 's'} in stock'
+                      : AppRepository.isLive
+                      ? 'Donor network · eligible donors can respond'
                       : 'Donor network · $compatibleDonors compatible '
-                            'eligible donor'
-                            '${compatibleDonors == 1 ? '' : 's'}',
+                            'eligible donor${compatibleDonors == 1 ? '' : 's'}',
                 ),
                 if (canSeePrivate &&
                     request.note != null &&
@@ -1303,7 +1733,7 @@ class _RequestsPageState extends State<RequestsPage> {
                     (response) => Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
-                        '• ${_repo.userById(response.donorId)?.mapHandle ?? 'Donor'}'
+                        '• ${_responseDonorLabel(response)}'
                         ' · ${response.status.label} · '
                         '${formatRelative(response.createdAt)}',
                         style: TextStyle(
@@ -1399,8 +1829,12 @@ class _RequestsPageState extends State<RequestsPage> {
     BloodRequest request,
     RequestResponse response,
   ) {
-    final donor = _repo.userById(response.donorId);
-    final donorLabel = donor?.mapHandle ?? 'Donor';
+    final donor = AppRepository.isLive
+        ? null
+        : _repo.userById(response.donorId);
+    final donorLabel = AppRepository.isLive
+        ? (response.donorAlias.isEmpty ? 'Donor' : response.donorAlias)
+        : donor?.mapHandle ?? 'Donor';
     final eligibility = donor == null
         ? null
         : EligibilityEngine.evaluate(donor, component: request.component);
@@ -1414,11 +1848,14 @@ class _RequestsPageState extends State<RequestsPage> {
         );
     // A donor selected by another requester stays listed so the requester can
     // see what happened, but cannot be reserved twice from this queue.
-    final commitment = _repo.commitmentForDonor(
-      response.donorId,
-      excludingRequestId: request.id,
-    );
+    final commitment = AppRepository.isLive
+        ? null
+        : _repo.commitmentForDonor(
+            response.donorId,
+            excludingRequestId: request.id,
+          );
     final canSelect =
+        !AppRepository.isLive &&
         response.status == ResponseStatus.pending &&
         request.status == RequestStatus.open &&
         stillCompatible &&
@@ -1499,6 +1936,8 @@ class _RequestsPageState extends State<RequestsPage> {
                   commitment != null
                       ? 'Coordinating request ${commitment.requestId} · still '
                             'visible, but cannot be selected twice'
+                      : AppRepository.isLive
+                      ? 'Response received · ${formatRelative(response.createdAt)}'
                       : eligibility == null
                       ? 'Donor record unavailable'
                       : eligibility.isEligible
@@ -1576,7 +2015,86 @@ class _RequestsPageState extends State<RequestsPage> {
     return 'Respond';
   }
 
+  Future<void> _cancelRequest(
+    BuildContext context,
+    BloodRequest request,
+  ) async {
+    if (_cancellingRequestIds.contains(request.id)) return;
+    setState(() => _cancellingRequestIds.add(request.id));
+
+    var succeeded = false;
+    String? errorMessage;
+    try {
+      if (AppRepository.isLive) {
+        succeeded = await AppRepository.supabase!.cancelRequest(request.id);
+        if (!succeeded) {
+          errorMessage = 'Supabase did not confirm cancellation.';
+        }
+      } else {
+        succeeded = _repo.cancelRequest(request.id, actorId: _user.id);
+        if (!succeeded) {
+          errorMessage = 'This request can no longer be cancelled.';
+        }
+      }
+
+      if (succeeded && AppRepository.isLive) {
+        await _loadLiveRequests();
+      }
+    } catch (error) {
+      errorMessage = _requestOperationMessage(error);
+    } finally {
+      if (mounted) {
+        setState(() => _cancellingRequestIds.remove(request.id));
+      }
+    }
+
+    if (!mounted || !context.mounted) return;
+    final message = succeeded
+        ? 'Request cancelled.'
+        : (errorMessage ?? 'Request was not cancelled.');
+    ScaffoldMessenger.of(context)
+        .showSnackBar(TabangSnackBar(content: Text(message)));
+  }
+
+  String _requestOperationMessage(Object error) {
+    final raw = error.toString().toLowerCase();
+    if (raw.contains('not_authenticated')) {
+      return 'Sign in again before changing this request.';
+    }
+    if (raw.contains('not_allowed') || raw.contains('request_not_allowed')) {
+      return 'Your account is not allowed to make this change.';
+    }
+    if (raw.contains('cannot_cancel_request')) {
+      return 'This request has already moved to a status that cannot be '
+          'cancelled.';
+    }
+    if (raw.contains('request_not_found')) {
+      return 'This request is no longer available. Refresh and try again.';
+    }
+    if (raw.contains('request_not_accepting_responses')) {
+      return 'This request is closed or no longer accepting responses.';
+    }
+    if (raw.contains('request_owner_cannot_respond')) {
+      return 'You cannot respond to your own request.';
+    }
+    if (raw.contains('duplicate_response')) {
+      return 'You have already responded to this request.';
+    }
+    if (raw.contains('donor_not_eligible')) {
+      return 'Your donor eligibility has changed, so this response was not '
+          'sent.';
+    }
+    if (raw.contains('incompatible_blood_type')) {
+      return 'Your blood type is not compatible with this request.';
+    }
+    if (raw.contains('donor_only')) {
+      return 'Only verified donors can respond to requests.';
+    }
+    return 'Supabase could not complete the request. Please try again.';
+  }
+
   void _respondToRequest(BuildContext context, BloodRequest request) {
+    if (_respondingRequestIds.contains(request.id)) return;
     final eligibility = EligibilityEngine.evaluate(
       _user,
       component: request.component,
@@ -1606,65 +2124,143 @@ class _RequestsPageState extends State<RequestsPage> {
       return;
     }
 
+    setState(() => _respondingRequestIds.add(request.id));
+
     final message = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Respond to request'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Your anonymous handle "${_user.mapHandle}" is shared first. '
-                'The requester may select you; a private coordination thread '
-                'is created only after selection. Real names stay hidden '
-                'until both sides agree to reveal them.',
-                style: const TextStyle(fontSize: 13, height: 1.6),
-              ),
-              const SizedBox(height: TabangSpace.md),
-              TextField(
-                controller: message,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Message to requester (optional)',
-                  hintText: 'Availability, preferred schedule, questions',
+    var sending = false;
+    String? sendError;
+
+    Future<void> sendResponse(
+      BuildContext dialogContext,
+      void Function(void Function()) setDialogState,
+    ) async {
+      if (sending) return;
+      setDialogState(() {
+        sending = true;
+        sendError = null;
+      });
+
+      try {
+        if (AppRepository.isLive) {
+          await AppRepository.supabase!.respondToRequest(
+            requestId: request.id,
+            message: message.text,
+          );
+          await _loadLiveRequests();
+          if (dialogContext.mounted) Navigator.pop(dialogContext);
+          if (mounted && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const TabangSnackBar(
+                content: Text(
+                  'Response sent. The requester has been notified.',
                 ),
               ),
-            ],
+            );
+          }
+          return;
+        }
+
+        final response = _repo.respondToRequest(
+          requestId: request.id,
+          donorId: _user.id,
+          message: message.text,
+        );
+        if (response == null) {
+          setDialogState(() {
+            sending = false;
+            sendError =
+                'Could not send response. The request may have '
+                'closed or your eligibility changed.';
+          });
+          return;
+        }
+        if (dialogContext.mounted) Navigator.pop(dialogContext);
+        if (mounted && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const TabangSnackBar(
+              content: Text('Response sent. The requester will be notified.'),
+            ),
+          );
+        }
+      } catch (error) {
+        if (dialogContext.mounted) {
+          setDialogState(() {
+            sending = false;
+            sendError = _requestOperationMessage(error);
+          });
+        }
+      }
+    }
+
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => PopScope(
+            canPop: !sending,
+            child: AlertDialog(
+              title: const Text('Respond to request'),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your anonymous handle "${_user.mapHandle}" and message '
+                      'are shared with the requester so they can review your '
+                      'response.',
+                      style: const TextStyle(fontSize: 13, height: 1.6),
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TextField(
+                      controller: message,
+                      enabled: !sending,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Message to requester (optional)',
+                        hintText: 'Availability, preferred schedule, questions',
+                      ),
+                    ),
+                    if (sendError != null) ...[
+                      const SizedBox(height: TabangSpace.sm),
+                      Text(
+                        sendError!,
+                        style: const TextStyle(color: TabangColors.danger),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: sending
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: sending
+                      ? null
+                      : () => sendResponse(dialogContext, setDialogState),
+                  child: sending
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Send response'),
+                ),
+              ],
+            ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final response = _repo.respondToRequest(
-                requestId: request.id,
-                donorId: _user.id,
-                message: message.text,
-              );
-              Navigator.pop(dialogContext);
-              ScaffoldMessenger.of(context).showSnackBar(
-                TabangSnackBar(
-                  content: Text(
-                    response == null
-                        ? 'Could not send response. The request may have '
-                              'closed or your eligibility changed.'
-                        : 'Response sent. The requester will be notified and '
-                              'may select you.',
-                  ),
-                ),
-              );
-            },
-            child: const Text('Send response'),
-          ),
-        ],
-      ),
+      ).whenComplete(() {
+        message.dispose();
+        if (mounted) {
+          setState(() => _respondingRequestIds.remove(request.id));
+        }
+      }),
     );
   }
 
@@ -1720,6 +2316,11 @@ class _RequestsPageState extends State<RequestsPage> {
   }
 
   void _showNewRequestDialog(BuildContext context) {
-    showBloodRequestDialog(context, _user);
+    unawaited(
+      showBloodRequestDialog(
+        context,
+        _user,
+      ).whenComplete(() => _loadLiveRequests()),
+    );
   }
 }

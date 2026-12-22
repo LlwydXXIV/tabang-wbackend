@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
+
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -69,6 +71,9 @@ class _DonorShellState extends State<DonorShell> {
 
   /// Request the community map asked the Requests tab to scroll to.
   String? _requestsFocusId;
+
+  /// Conversation selected by a Community donor-card action.
+  String? _chatInitialThreadId;
 
   /// Bumped on every hand-off so tapping the same request again still scrolls
   /// back to it after the last highlight cleared.
@@ -251,6 +256,15 @@ class _DonorShellState extends State<DonorShell> {
     _select(3);
   }
 
+  /// Opens Messages on a specific conversation after a Community action.
+  void _openChat(String? threadId) {
+    setState(() {
+      _chatInitialThreadId = threadId;
+      _pages[4] = _buildPage(4);
+    });
+    _select(4);
+  }
+
   /// Slides the phone bottom bar away when the page scrolls toward its end
   /// and brings it back on scroll up. The bar is pinned automatically at the
   /// top or the bottom, and it needs real room left to scroll before it will
@@ -366,7 +380,7 @@ class _DonorShellState extends State<DonorShell> {
         return FindDonorPage(
           user: widget.user,
           onOpenRequests: _openRequests,
-          onOpenChat: () => _select(4),
+          onOpenChat: _openChat,
           onOpenDiscover: () => _select(0),
           onOpenBloodBank: () => _select(1),
         );
@@ -378,7 +392,10 @@ class _DonorShellState extends State<DonorShell> {
           focusRequestToken: _requestsFocusToken,
         );
       case 4:
-        return ChatPage(user: widget.user);
+        return ChatPage(
+          user: widget.user,
+          initialThreadId: _chatInitialThreadId,
+        );
       case 5:
         return DonorHubPage(
           user: widget.user,
@@ -747,7 +764,7 @@ class _PhoneHeader extends StatelessWidget {
                     confirmLabel: 'Sign out',
                     destructive: true,
                   )) {
-                    TabangRepository.instance.signOut();
+                    await AppRepository.supabase?.signOut();
                   }
               }
             },
@@ -1092,7 +1109,7 @@ class _Sidebar extends StatelessWidget {
                 confirmLabel: 'Sign out',
                 destructive: true,
               )) {
-                TabangRepository.instance.signOut();
+                await AppRepository.supabase?.signOut();
               }
           }
         },

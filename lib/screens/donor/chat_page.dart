@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../core/app_repo.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
@@ -49,6 +52,12 @@ class _ChatPageState extends State<ChatPage> {
   final TextEditingController _composer = TextEditingController();
   final TextEditingController _search = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  final TextEditingController _liveComposer = TextEditingController();
+
+  List<ChatThread> _liveThreads = const [];
+  bool _liveLoading = false;
+  String? _liveError;
+  bool _liveSending = false;
 
   String? _selectedThreadId;
   String _query = '';
@@ -69,6 +78,7 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _selectedThreadId = widget.initialThreadId;
     _repo.addListener(_refresh);
+    if (AppRepository.isLive) _loadLiveThreads();
   }
 
   @override
@@ -77,6 +87,9 @@ class _ChatPageState extends State<ChatPage> {
     if (widget.initialThreadId != oldWidget.initialThreadId &&
         widget.initialThreadId != null) {
       _selectedThreadId = widget.initialThreadId;
+      if (AppRepository.isLive) {
+        unawaited(_loadLiveThreads(selectThreadId: widget.initialThreadId));
+      }
     }
   }
 
@@ -86,7 +99,480 @@ class _ChatPageState extends State<ChatPage> {
     _composer.dispose();
     _search.dispose();
     _scroll.dispose();
+    _liveComposer.dispose();
     super.dispose();
+  }
+
+  ChatThread? _liveThread(String? id) {
+    if (id == null) return null;
+    for (final thread in _liveThreads) {
+      if (thread.id == id) return thread;
+    }
+    return null;
+  }
+
+  Future<void> _loadLiveThreads({String? selectThreadId}) async {
+    final live = AppRepository.supabase;
+    if (live == null) return;
+    if (mounted) {
+      setState(() {
+        _liveLoading = true;
+        _liveError = null;
+      });
+    }
+    try {
+      final threads = await live.threadsFor(widget.user.id);
+      if (!mounted) return;
+      setState(() {
+        _liveThreads = threads;
+        _liveLoading = false;
+        if (selectThreadId != null) _selectedThreadId = selectThreadId;
+        if (_selectedThreadId != null &&
+            !threads.any((t) => t.id == _selectedThreadId)) {
+          _selectedThreadId = null;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _liveLoading = false;
+        _liveError = error.toString();
+      });
+    }
+  }
+
+  Future<void> _sendLiveMessage() async {
+    final live = AppRepository.supabase;
+    final thread = _liveThread(_selectedThreadId);
+    final message = _liveComposer.text.trim();
+    if (live == null || thread == null || message.isEmpty || _liveSending) {
+      return;
+    }
+    setState(() => _liveSending = true);
+    try {
+      await live.sendChatMessage(threadId: thread.id, text: message);
+      _liveComposer.clear();
+      await _loadLiveThreads(selectThreadId: thread.id);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Message was not sent: $error')));
+      }
+    } finally {
+      if (mounted) setState(() => _liveSending = false);
+    }
+  }
+
+  Future<void> _markLiveThreadRead(ChatThread thread) async {
+    final live = AppRepository.supabase;
+    if (live == null || !thread.hasUnreadFor(widget.user.id)) return;
+    try {
+      await live.markThreadRead(thread.id, widget.user.id);
+      await _loadLiveThreads(selectThreadId: thread.id);
+    } catch (_) {
+      // A failed read receipt must not prevent the conversation from opening.
+    }
+  }
+
+  /// Staff/admin can open a direct thread from the live profile directory.
+  /// The database RPC determines the authenticated actor and enforces blocks.
+  Future<void> _showLiveNewConversationDialog() async {
+    final live = AppRepository.supabase;
+    if (live == null || !widget.allowNewConversation) return;
+
+    List<AppUser> users;
+    try {
+      users = await live.getAllUsers();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load community accounts: $error')),
+      );
+      return;
+    }
+    if (!mounted) return;
+
+    var query = '';
+    String? creatingUserId;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final q = query.trim().toLowerCase();
+          final candidates =
+              users.where((user) {
+                if (user.id == widget.user.id ||
+                    user.status == AccountStatus.suspended) {
+                  return false;
+                }
+                if (q.isEmpty) return true;
+                return user.fullName.toLowerCase().contains(q) ||
+                    user.alias.toLowerCase().contains(q) ||
+                    user.email.toLowerCase().contains(q) ||
+                    user.role.label.toLowerCase().contains(q) ||
+                    user.barangay.toLowerCase().contains(q);
+              }).toList()..sort((a, b) {
+                final aRank = a.role.isAdminSide ? 0 : 1;
+                final bRank = b.role.isAdminSide ? 0 : 1;
+                final byRole = aRank.compareTo(bRank);
+                if (byRole != 0) return byRole;
+                return a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
+              });
+
+          return AlertDialog(
+            title: const Text('New conversation'),
+            content: SizedBox(
+              width: 430,
+              height: 430,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    onChanged: (value) => setDialogState(() => query = value),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: 'Search staff, donors or community members',
+                      prefixIcon: Icon(Icons.search, size: 17),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: candidates.isEmpty
+                        ? const Center(
+                            child: Text('No accounts match that search.'),
+                          )
+                        : ListView.builder(
+                            itemCount: candidates.length,
+                            itemBuilder: (context, index) {
+                              final candidate = candidates[index];
+                              final creating = creatingUserId == candidate.id;
+                              return ListTile(
+                                dense: true,
+                                enabled: creatingUserId == null,
+                                leading: const CircleAvatar(
+                                  child: Icon(Icons.person_outline),
+                                ),
+                                title: Text(
+                                  candidate.fullName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  '${candidate.alias} · ${candidate.role.label}'
+                                  ' · ${candidate.barangay}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: creating
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.chat_bubble_outline,
+                                        size: 17,
+                                      ),
+                                onTap: creatingUserId != null
+                                    ? null
+                                    : () async {
+                                        setDialogState(
+                                          () => creatingUserId = candidate.id,
+                                        );
+                                        try {
+                                          final threadId = await live
+                                              .getOrCreateChatThread(
+                                                otherUserId: candidate.id,
+                                              );
+                                          if (!mounted) return;
+                                          Navigator.of(dialogContext).pop();
+                                          await _loadLiveThreads(
+                                            selectThreadId: threadId,
+                                          );
+                                        } catch (error) {
+                                          setDialogState(
+                                            () => creatingUserId = null,
+                                          );
+                                          if (mounted) {
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Could not open conversation: $error',
+                                                ),
+                                              ),
+                                            );
+                                          }
+                                        }
+                                      },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: creatingUserId == null
+                    ? () => Navigator.of(dialogContext).pop()
+                    : null,
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLiveChatView(BuildContext context) {
+    final selected = _liveThread(_selectedThreadId);
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 820;
+    if (_liveLoading && _liveThreads.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_liveError != null && _liveThreads.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_outlined, size: 36),
+              const SizedBox(height: 12),
+              const Text('Could not load conversations'),
+              const SizedBox(height: 8),
+              Text(_liveError!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              OutlinedButton(
+                onPressed: _loadLiveThreads,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final showDetail = !compact || selected != null;
+    return Row(
+      children: [
+        if (!compact || !showDetail)
+          SizedBox(
+            width: compact ? double.infinity : 300,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Messages',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (widget.allowNewConversation)
+                        IconButton(
+                          onPressed: _showLiveNewConversationDialog,
+                          icon: const Icon(Icons.add_comment_outlined),
+                          tooltip: 'New conversation',
+                        ),
+                      IconButton(
+                        onPressed: _loadLiveThreads,
+                        icon: const Icon(Icons.refresh),
+                        tooltip: 'Refresh',
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: _liveThreads.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('No conversations yet'),
+                                if (widget.allowNewConversation) ...[
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    onPressed: _showLiveNewConversationDialog,
+                                    icon: const Icon(
+                                      Icons.add_comment_outlined,
+                                    ),
+                                    label: const Text('New conversation'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: _liveThreads.length,
+                          itemBuilder: (context, index) {
+                            final thread = _liveThreads[index];
+                            final isA = thread.participantAId == widget.user.id;
+                            final alias = thread.isGroup
+                                ? (thread.groupName ?? 'Group')
+                                : (isA
+                                      ? thread.participantBAlias
+                                      : thread.participantAAlias);
+                            final last = thread.lastMessage;
+                            return ListTile(
+                              selected: thread.id == _selectedThreadId,
+                              leading: const CircleAvatar(
+                                child: Icon(Icons.person_outline),
+                              ),
+                              title: Text(
+                                alias.isEmpty ? 'TABANG member' : alias,
+                              ),
+                              subtitle: Text(
+                                last?.text ?? 'No messages yet',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: thread.hasUnreadFor(widget.user.id)
+                                  ? const Icon(Icons.mark_chat_unread, size: 17)
+                                  : null,
+                              onTap: () {
+                                setState(() => _selectedThreadId = thread.id);
+                                _markLiveThreadRead(thread);
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        if (!compact) const VerticalDivider(width: 1),
+        if (showDetail)
+          Expanded(
+            child: selected == null
+                ? const Center(child: Text('Select a conversation'))
+                : Column(
+                    children: [
+                      ListTile(
+                        leading: compact
+                            ? IconButton(
+                                icon: const Icon(Icons.arrow_back),
+                                onPressed: () =>
+                                    setState(() => _selectedThreadId = null),
+                              )
+                            : const CircleAvatar(
+                                child: Icon(Icons.person_outline),
+                              ),
+                        title: Text(
+                          selected.isGroup
+                              ? (selected.groupName ?? 'Group')
+                              : (selected.participantAId == widget.user.id
+                                    ? selected.participantBAlias
+                                    : selected.participantAAlias),
+                        ),
+                        subtitle: const Text('Conversation'),
+                      ),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: selected.messages.isEmpty
+                            ? const Center(child: Text('No messages yet.'))
+                            : ListView.builder(
+                                padding: const EdgeInsets.all(16),
+                                itemCount: selected.messages.length,
+                                itemBuilder: (context, index) {
+                                  final message = selected.messages[index];
+                                  final mine =
+                                      message.senderId == widget.user.id;
+                                  return Align(
+                                    alignment: mine
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    child: Container(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 560,
+                                      ),
+                                      margin: const EdgeInsets.symmetric(
+                                        vertical: 4,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 13,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: mine
+                                            ? Theme.of(context)
+                                                  .colorScheme
+                                                  .primaryContainer
+                                            : Theme.of(context)
+                                                  .colorScheme
+                                                  .surfaceContainerHighest,
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          if (!mine)
+                                            Text(
+                                              message.senderAlias,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall,
+                                            ),
+                                          Text(message.text),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                      const Divider(height: 1),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _liveComposer,
+                                minLines: 1,
+                                maxLines: 4,
+                                maxLength: 4000,
+                                decoration: const InputDecoration(
+                                  hintText: 'Write a message',
+                                  border: OutlineInputBorder(),
+                                  counterText: '',
+                                ),
+                                onSubmitted: (_) => _sendLiveMessage(),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton.filled(
+                              onPressed: _liveSending ? null : _sendLiveMessage,
+                              icon: _liveSending
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.send),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+      ],
+    );
   }
 
   void _refresh() {
@@ -221,6 +707,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (AppRepository.isLive) return _buildLiveChatView(context);
     final threads = _threads;
     final active = _active;
 
@@ -668,7 +1155,8 @@ class _ChatPageState extends State<ChatPage> {
                             ],
                           ),
                         ),
-                        if (last != null && last.senderId == widget.user.id) ...[
+                        if (last != null &&
+                            last.senderId == widget.user.id) ...[
                           const SizedBox(width: 6),
                           Text(
                             'You',
@@ -1523,8 +2011,9 @@ class _ChatPageState extends State<ChatPage> {
             onPressed: () {
               _repo.blockUser(widget.user.id, otherId);
               Navigator.pop(context);
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(const TabangSnackBar(content: Text('User blocked.')));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const TabangSnackBar(content: Text('User blocked.')),
+              );
             },
             child: const Text('Block'),
           ),

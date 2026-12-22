@@ -13,6 +13,7 @@ enum EligibilityBlocker {
   unavailable('Marked unavailable'),
   away('Away — no app activity for 30+ days'),
   noBloodType('Blood type not recorded'),
+  ageMissing('Date of birth not recorded'),
   restricted('Restricted by chapter staff');
 
   const EligibilityBlocker(this.label);
@@ -114,6 +115,39 @@ class EligibilityEngine {
   }) {
     final today = now ?? DateTime.now();
 
+    // Public directory rows intentionally omit private age and weight fields.
+    // Their eligibility is calculated by the database projection.
+    final directoryEligible = donor.directoryIsEligible;
+    if (directoryEligible != null) {
+      final blocker = switch (donor.directoryEligibilityBlocker) {
+        'none' => EligibilityBlocker.none,
+        'cooldown' => EligibilityBlocker.cooldown,
+        'underage' => EligibilityBlocker.underage,
+        'overage' => EligibilityBlocker.overage,
+        'underweight' => EligibilityBlocker.underweight,
+        'weight_missing' => EligibilityBlocker.weightMissing,
+        'suspended' => EligibilityBlocker.suspended,
+        'unverified' => EligibilityBlocker.unverified,
+        'unavailable' => EligibilityBlocker.unavailable,
+        'away' => EligibilityBlocker.away,
+        'no_blood_type' => EligibilityBlocker.noBloodType,
+        'age_missing' => EligibilityBlocker.ageMissing,
+        'restricted' => EligibilityBlocker.restricted,
+        _ =>
+          directoryEligible
+              ? EligibilityBlocker.none
+              : EligibilityBlocker.unverified,
+      };
+
+      return EligibilityResult(
+        isEligible: directoryEligible,
+        blocker: blocker,
+        eligibleFrom: donor.directoryEligibleFrom,
+        daysRemaining: donor.directoryDaysRemaining,
+        donorType: donor.bloodType,
+      );
+    }
+
     if (donor.status == AccountStatus.suspended) {
       return EligibilityResult(
         isEligible: false,
@@ -140,6 +174,13 @@ class EligibilityEngine {
     }
 
     final age = donor.age;
+    if (donor.role == UserRole.donor && age == null) {
+      return EligibilityResult(
+        isEligible: false,
+        blocker: EligibilityBlocker.ageMissing,
+        donorType: donor.bloodType,
+      );
+    }
     if (age != null && age < minimumAge) {
       return EligibilityResult(
         isEligible: false,

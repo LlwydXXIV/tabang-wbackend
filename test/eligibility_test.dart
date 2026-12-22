@@ -9,6 +9,7 @@ AppUser donor({
   bool isAvailable = true,
   AccountStatus status = AccountStatus.verified,
   DateTime? birthDate,
+  bool missingBirthDate = false,
   double? weightKg = 60,
 }) {
   return AppUser(
@@ -22,7 +23,7 @@ AppUser donor({
     role: UserRole.donor,
     registeredOn: DateTime(2025, 1, 1),
     bloodType: bloodType,
-    birthDate: birthDate ?? DateTime(1995, 1, 1),
+    birthDate: missingBirthDate ? null : (birthDate ?? DateTime(1995, 1, 1)),
     weightKg: weightKg,
     status: status,
     lastDonationDate: lastDonation,
@@ -220,6 +221,27 @@ void main() {
       );
       expect(result.isEligible, isFalse);
       expect(result.blocker, EligibilityBlocker.noBloodType);
+    });
+
+    test('donor without a recorded birth date is blocked', () {
+      final result = EligibilityEngine.evaluate(
+        donor(missingBirthDate: true),
+        now: now,
+      );
+      expect(result.isEligible, isFalse);
+      expect(result.blocker, EligibilityBlocker.ageMissing);
+    });
+
+    test('directory age_missing value maps to the matching blocker', () {
+      final publicDonor = donor().copyWith(
+        directoryIsEligible: false,
+        directoryEligibilityBlocker: 'age_missing',
+      );
+
+      final result = EligibilityEngine.evaluate(publicDonor, now: now);
+
+      expect(result.isEligible, isFalse);
+      expect(result.blocker, EligibilityBlocker.ageMissing);
     });
 
     test('nextEligibleDate returns null when already eligible', () {

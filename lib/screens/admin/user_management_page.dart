@@ -1,3 +1,5 @@
+import '../../core/app_repo.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -42,24 +44,98 @@ class UserManagementPage extends StatefulWidget {
 class _UserManagementPageState extends State<UserManagementPage> {
   final TabangRepository _repo = TabangRepository.instance;
   final TextEditingController _search = TextEditingController();
+  final ValueNotifier<int> _profileRevision = ValueNotifier<int>(0);
 
-  /// 0 = accounts, 1 = moderation.
+  List<AppUser>? _liveUsers;
+  bool _loading = true;
+  Future<void> Function()? _detachProfiles;
+
   int _section = 0;
-
   AccountStatus? _statusFilter;
   UserRole? _roleFilter;
   String _query = '';
+
+  Future<void> _verifyUser(AppUser user) async {
+    if (!AppRepository.isLive) {
+      _repo.verifyUser(user.id);
+      return;
+    }
+
+    try {
+      final changed = await AppRepository.supabase!.verifyDonorCard(user.id);
+      if (!mounted) return;
+
+      if (changed) {
+        await _loadUsers();
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text(
+            changed
+                ? '${user.alias} successfully verified.'
+                : 'Could not verify ${user.alias}.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(TabangSnackBar(content: Text('Verification failed: $e')));
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
+
+    if (AppRepository.isLive) {
+      _detachProfiles = AppRepository.supabase!.listenToProfiles(() {
+        if (mounted) {
+          _loadUsers();
+        }
+      });
+    }
+
+    _loadUsers();
+  }
+
+  Future<void> _loadUsers() async {
+    if (AppRepository.isLive) {
+      try {
+        final users = await AppRepository.supabase!.getAllUsers();
+        if (mounted) {
+          setState(() {
+            _liveUsers = users;
+            _loading = false;
+          });
+
+          _profileRevision.value++;
+        }
+      } catch (e) {
+        debugPrint('Failed to load users: $e');
+        if (mounted) setState(() => _loading = false);
+      }
+    } else {
+      _loading = false;
+    }
   }
 
   @override
   void dispose() {
     _repo.removeListener(_refresh);
+
+    final detachProfiles = _detachProfiles;
+    _detachProfiles = null;
+    if (detachProfiles != null) {
+      detachProfiles().ignore();
+    }
+
     _search.dispose();
+    _profileRevision.dispose();
     super.dispose();
   }
 
@@ -82,18 +158,14 @@ class _UserManagementPageState extends State<UserManagementPage> {
     return true;
   }
 
-  /// Faceted count: the candidate replaces this dropdown's own filter while
-  /// the other filter and the search term stay applied.
-  int _userCount({AccountStatus? status, UserRole? role}) {
-    return _repo.users
+  int _userCount(
+    List<AppUser> sourceUsers, {
+    AccountStatus? status,
+    UserRole? role,
+  }) {
+    return sourceUsers
         .where((u) => _matchesUser(u, status: status, role: role))
         .length;
-  }
-
-  List<AppUser> get _users {
-    return _repo.users
-        .where((u) => _matchesUser(u, status: _statusFilter, role: _roleFilter))
-        .toList();
   }
 
   /// Self-service and privilege escalation guard.
@@ -502,8 +574,21 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   @override
   Widget build(BuildContext context) {
-    final users = _users;
-    final pending = _repo.users
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    // Use live users if available, otherwise fallback to in-memory
+    final sourceUsers = _liveUsers ?? _repo.users;
+
+    return _buildPage(context, sourceUsers);
+  }
+
+  Widget _buildPage(BuildContext context, List<AppUser> sourceUsers) {
+    final users = sourceUsers
+        .where((u) => _matchesUser(u, status: _statusFilter, role: _roleFilter))
+        .toList();
+    final pending = sourceUsers
         .where((u) => u.status == AccountStatus.unverified)
         .length;
 
@@ -543,7 +628,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
         ),
         Expanded(
           child: _section == 0
-              ? _buildAccounts(context, users, pending)
+              ? _buildAccounts(
+                  context,
+                  users,
+                  pending,
+                  sourceUsers,
+                ) // <-- added sourceUsers
               : ChatModerationPage(
                   currentUser: widget.currentUser,
                   embedded: true,
@@ -557,6 +647,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     BuildContext context,
     List<AppUser> users,
     int pending,
+    List<AppUser> sourceUsers,
   ) {
     return SingleChildScrollView(
       padding: context.pagePadding,
@@ -645,7 +736,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 ],
                 onChanged: (v) => setState(() => _statusFilter = v),
                 countFor: (value) =>
-                    _userCount(status: value, role: _roleFilter),
+                    _userCount(sourceUsers, status: value, role: _roleFilter),
               ),
               TabangDropdown<UserRole?>(
                 initialValue: _roleFilter,
@@ -669,7 +760,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 ],
                 onChanged: (v) => setState(() => _roleFilter = v),
                 countFor: (value) =>
-                    _userCount(status: _statusFilter, role: value),
+                    _userCount(sourceUsers, status: _statusFilter, role: value),
               ),
             ],
           ),
@@ -1248,9 +1339,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
               ),
             ),
           ),
-        if (user.status == AccountStatus.unverified)
+        if (user.status == AccountStatus.unverified ||
+            (user.role == UserRole.donor && !user.bloodCardVerified))
           ElevatedButton.icon(
-            onPressed: () => _repo.verifyUser(user.id),
+            onPressed: () => _verifyUser(user),
             icon: const Icon(Icons.verified_outlined, size: 14),
             label: const Text('Verify'),
             style: ElevatedButton.styleFrom(
@@ -1349,7 +1441,15 @@ class _UserManagementPageState extends State<UserManagementPage> {
       destructive: true,
     );
     if (!ok || !context.mounted) return;
-    final changed = _repo.unverifyUser(user.id);
+    final changed = AppRepository.isLive
+        ? await AppRepository.supabase!.unverifyDonorCard(user.id)
+        : _repo.unverifyUser(user.id);
+
+    if (changed && AppRepository.isLive) {
+      await _loadUsers();
+    }
+
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       TabangSnackBar(
         content: Text(
@@ -1358,10 +1458,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               : 'Could not unverify ${user.alias}.',
         ),
         action: changed
-            ? SnackBarAction(
-                label: 'Undo',
-                onPressed: () => _repo.verifyUser(user.id),
-              )
+            ? SnackBarAction(label: 'Undo', onPressed: () => _verifyUser(user))
             : null,
       ),
     );
@@ -1426,244 +1523,592 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
-  /// Staff-only detail sheet. Shows the full account record, including contact
-  /// details and the live donation window, without exposing it to the directory.
-  void _showUserDetails(BuildContext context, AppUser user) {
-    final eligibility = EligibilityEngine.evaluate(user);
-    final isDonor = user.role == UserRole.donor;
-    final other = user.id == widget.currentUser.id;
+  Future<void> _editUserProfile(BuildContext context, AppUser user) async {
+    final formKey = GlobalKey<FormState>();
+    final firstNameController = TextEditingController(text: user.firstName);
+    final middleNameController = TextEditingController(
+      text: user.middleName ?? '',
+    );
+    final lastNameController = TextEditingController(text: user.lastName);
+    final aliasController = TextEditingController(text: user.alias);
+    final phoneController = TextEditingController(text: user.phone);
+    final weightController = TextEditingController(
+      text: user.weightKg?.toString() ?? '',
+    );
 
-    showDialog<void>(
+    var barangay = user.barangay;
+    BloodType? bloodType = user.bloodType;
+    DateTime? birthDate = user.birthDate;
+    bool isSaving = false;
+    bool dialogClosing = false;
+
+    final barangayOptions = DigosBarangays.all.contains(user.barangay)
+        ? DigosBarangays.all
+        : [...DigosBarangays.all, user.barangay];
+
+    await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          final live = _repo.userById(user.id) ?? user;
-          return AlertDialog(
-            title: Row(
-              children: [
-                ClipOval(
-                  child: SizedBox(
-                    width: 38,
-                    height: 38,
-                    child: TabangPhoto(
-                      user.photoAsset,
-                      semanticLabel: '${user.alias} profile photo',
-                      creditLabel: user.alias,
-                      fallbackIcon: Icons.person_outline,
-                      fallbackIconSize: 18,
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text('Edit ${user.alias}'),
+          content: SizedBox(
+            width: 460,
+            child: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFormField(
+                      controller: firstNameController,
+                      decoration: const InputDecoration(
+                        labelText: 'First name',
+                      ),
+                      validator: (v) => v == null || v.trim().isEmpty
+                          ? 'Enter first name'
+                          : null,
                     ),
-                  ),
-                ),
-                const SizedBox(width: TabangSpace.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(user.fullName, style: const TextStyle(fontSize: 15)),
+                    const SizedBox(height: TabangSpace.md),
+                    TextFormField(
+                      controller: middleNameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Middle name (optional)',
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TextFormField(
+                      controller: lastNameController,
+                      decoration: const InputDecoration(labelText: 'Last name'),
+                      validator: (v) => v == null || v.trim().isEmpty
+                          ? 'Enter last name'
+                          : null,
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TextFormField(
+                      controller: aliasController,
+                      decoration: const InputDecoration(labelText: 'Nickname'),
+                      validator: (v) => (v?.trim().length ?? 0) < 2
+                          ? 'Nickname must have at least 2 characters'
+                          : null,
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TextFormField(
+                      controller: phoneController,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Contact number',
+                      ),
+                      validator: (v) => (v?.trim().length ?? 0) < 7
+                          ? 'Enter a valid contact number'
+                          : null,
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TabangDropdown<String>(
+                      initialValue: barangay,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Barangay'),
+                      items: barangayOptions
+                          .map(
+                            (b) => DropdownMenuItem(value: b, child: Text(b)),
+                          )
+                          .toList(),
+                      onChanged: (v) =>
+                          setDialogState(() => barangay = v ?? barangay),
+                    ),
+                    if (user.role == UserRole.donor) ...[
+                      const SizedBox(height: TabangSpace.md),
+                      TabangDropdown<BloodType?>(
+                        initialValue: bloodType,
+                        decoration: const InputDecoration(
+                          labelText: 'Blood type',
+                        ),
+                        items: [
+                          const DropdownMenuItem<BloodType?>(
+                            value: null,
+                            child: Text('Not recorded'),
+                          ),
+                          ...BloodType.values.map(
+                            (t) => DropdownMenuItem<BloodType?>(
+                              value: t,
+                              child: Text(t.label),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setDialogState(() => bloodType = v),
+                      ),
+                      const SizedBox(height: TabangSpace.md),
                       Text(
-                        '${user.alias} · ${user.role.label}',
+                        'Birth date',
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
                           color: dialogContext.textMuted,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460, maxHeight: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      children: [
-                        StatusPill(
-                          user.status.label,
-                          tone: toneForAccount(user.status),
-                          dense: true,
-                        ),
-                        StatusPill(
-                          user.role.label,
-                          tone: Tone.neutral,
-                          dense: true,
-                        ),
-                        if (live.warningCount > 0)
-                          StatusPill(
-                            '${live.warningCount} of 3 warnings',
-                            tone: Tone.warning,
-                            dense: true,
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: TabangSpace.md),
-                    _detailRow(dialogContext, 'Email', user.email),
-                    _detailRow(dialogContext, 'Phone', user.phone),
-                    _detailRow(dialogContext, 'Barangay', user.barangay),
-                    _detailRow(
-                      dialogContext,
-                      'Registered',
-                      formatDate(user.registeredOn),
-                    ),
-                    if (isDonor) ...[
-                      const Divider(height: TabangSpace.xl),
-                      _detailRow(
-                        dialogContext,
-                        'Blood type',
-                        user.bloodType?.label ?? 'Not recorded',
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Birth date',
-                        user.birthDate == null
-                            ? 'Not recorded'
-                            : formatDate(user.birthDate!),
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Weight',
-                        user.weightKg == null
-                            ? 'Not recorded'
-                            : '${user.weightKg!.toStringAsFixed(0)} kg',
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Donations',
-                        '${user.totalDonations}',
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Last donation',
-                        user.lastDonationDate == null
-                            ? 'None recorded'
-                            : formatDate(user.lastDonationDate!),
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Component',
-                        user.lastDonationComponent?.label ?? 'Not recorded',
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Blood card',
-                        user.bloodCardVerified ? 'Verified' : 'Not verified',
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Directory',
-                        user.isAvailable ? 'Visible' : 'Hidden by donor',
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Donation types',
-                        user.allowedComponents == null
-                            ? 'All types allowed'
-                            : user.allowedComponents!
-                                  .map((component) => component.label)
-                                  .join(', '),
-                      ),
-                      _detailRow(
-                        dialogContext,
-                        'Eligibility',
-                        eligibility.summary,
-                      ),
-                    ],
-                    if (user.suspensionReason != null) ...[
-                      const Divider(height: TabangSpace.xl),
-                      _detailRow(
-                        dialogContext,
-                        'Suspension reason',
-                        user.suspensionReason!,
-                      ),
-                    ],
-                    ..._warningLines(
-                      dialogContext,
-                      live,
-                      onChanged: () => setDialogState(() {}),
-                    ),
-                    const Divider(height: TabangSpace.xl),
-                    Text(
-                      'Recent activity',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: dialogContext.textColor,
-                      ),
-                    ),
-                    const SizedBox(height: TabangSpace.sm),
-                    ..._activityLines(dialogContext, user),
-                    const SizedBox(height: TabangSpace.md),
-                    Text(
-                      'Contact details and this record are visible to chapter '
-                      'staff and administrators only.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.45,
-                        color: dialogContext.textMuted,
-                      ),
-                    ),
-                    // The actions live in the body as a wrapped row instead of
-                    // the AlertDialog action bar: four buttons could not fit on
-                    // one line at this width and the overflow bar stacked them
-                    // right-aligned, which read as broken.
-                    if (!other) ...[
-                      const SizedBox(height: TabangSpace.md),
-                      Wrap(
-                        spacing: TabangSpace.sm,
-                        runSpacing: TabangSpace.sm,
+                      const SizedBox(height: 5),
+                      Row(
                         children: [
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(dialogContext);
-                              _openConversation(context, user);
-                            },
-                            icon: const Icon(
-                              Icons.chat_bubble_outline,
-                              size: 15,
-                            ),
-                            label: const Text('Message'),
-                          ),
-                          if (!user.role.isAdminSide &&
-                              user.status == AccountStatus.verified &&
-                              user.bloodCardVerified)
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(dialogContext);
-                                _unverifyUser(context, user);
-                              },
-                              icon: const Icon(Icons.badge_outlined, size: 15),
-                              label: const Text('Unverify'),
-                            ),
-                          if (isDonor)
-                            ElevatedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(dialogContext);
-                                _editDonationWindow(context, user);
-                              },
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: isSaving
+                                  ? null
+                                  : () async {
+                                      final now = DateTime.now();
+                                      final picked = await showDatePicker(
+                                        context: dialogContext,
+                                        initialDate:
+                                            birthDate ??
+                                            DateTime(
+                                              now.year - 25,
+                                              now.month,
+                                              now.day,
+                                            ),
+                                        firstDate: DateTime(now.year - 100),
+                                        lastDate: now,
+                                      );
+                                      if (picked != null) {
+                                        setDialogState(
+                                          () => birthDate = picked,
+                                        );
+                                      }
+                                    },
                               icon: const Icon(
-                                Icons.event_repeat_outlined,
-                                size: 15,
+                                Icons.calendar_today_outlined,
+                                size: 16,
                               ),
-                              label: const Text('Donation window'),
+                              label: Text(
+                                birthDate == null
+                                    ? 'Not recorded'
+                                    : formatDate(birthDate!),
+                              ),
+                            ),
+                          ),
+                          if (birthDate != null)
+                            TextButton(
+                              onPressed: isSaving
+                                  ? null
+                                  : () =>
+                                        setDialogState(() => birthDate = null),
+                              child: const Text('Clear'),
                             ),
                         ],
                       ),
+                      const SizedBox(height: TabangSpace.md),
+                      TextFormField(
+                        controller: weightController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Weight (kg)',
+                          helperText: 'Leave blank if not recorded',
+                        ),
+                        validator: (v) {
+                          final raw = v?.trim() ?? '';
+                          if (raw.isEmpty) return null;
+
+                          final weight = double.tryParse(raw);
+                          if (weight == null || weight <= 0 || weight > 300) {
+                            return 'Enter a valid weight';
+                          }
+                          return null;
+                        },
+                      ),
                     ],
+                    const SizedBox(height: TabangSpace.md),
+                    Text(
+                      'Changing blood type will reset blood-card verification '
+                      'and return the donor to review.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: dialogContext.textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
-              ),
-            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+
+                      setDialogState(() => isSaving = true);
+
+                      final middleName = middleNameController.text.trim();
+                      final weightRaw = weightController.text.trim();
+                      final weight = weightRaw.isEmpty
+                          ? null
+                          : double.tryParse(weightRaw);
+
+                      final bloodTypeChanged = user.bloodType != bloodType;
+
+                      final updated = user.copyWith(
+                        firstName: firstNameController.text.trim(),
+                        middleName: middleName.isEmpty ? null : middleName,
+                        clearMiddleName: middleName.isEmpty,
+                        lastName: lastNameController.text.trim(),
+                        alias: aliasController.text.trim(),
+                        phone: phoneController.text.trim(),
+                        barangay: barangay,
+                        bloodType: bloodType,
+                        clearBloodType: bloodType == null,
+                        birthDate: birthDate,
+                        clearBirthDate: birthDate == null,
+                        weightKg: weight,
+                        clearWeightKg: weight == null,
+                        status:
+                            bloodTypeChanged &&
+                                user.status == AccountStatus.verified
+                            ? AccountStatus.unverified
+                            : null,
+                        bloodCardVerified: bloodTypeChanged ? false : null,
+                      );
+
+                      try {
+                        bool changed;
+
+                        if (AppRepository.isLive) {
+                          changed = await AppRepository.supabase!
+                              .adminUpdateProfile(updated);
+
+                          if (changed) await _loadUsers();
+                        } else {
+                          _repo.updateUser(updated);
+                          _repo.logProfileActivity(
+                            userId: user.id,
+                            kind: ActivityKind.profile,
+                            summary: 'Updated profile details',
+                          );
+                          changed = true;
+                        }
+
+                        if (!dialogContext.mounted) return;
+                        dialogClosing = true;
+                        Navigator.pop(dialogContext);
+
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            TabangSnackBar(
+                              content: Text(
+                                !changed
+                                    ? 'No profile changes to save.'
+                                    : bloodTypeChanged
+                                    ? 'Profile updated. Blood card returned to review.'
+                                    : 'Profile updated successfully.',
+                              ),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (!dialogContext.mounted) return;
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                          TabangSnackBar(
+                            content: Text('Profile update failed: $e'),
+                          ),
+                        );
+                      } finally {
+                        if (dialogContext.mounted && !dialogClosing) {
+                          setDialogState(() => isSaving = false);
+                        }
+                      }
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Staff-only detail sheet. Shows the full account record, including contact
+  /// details and the live donation window, without exposing it to the directory.
+  void _showUserDetails(BuildContext context, AppUser initialUser) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          return ValueListenableBuilder<int>(
+            valueListenable: _profileRevision,
+            builder: (dialogContext, revision, child) {
+              final liveUsers = _liveUsers;
+
+              final live = AppRepository.isLive && liveUsers != null
+                  ? liveUsers.firstWhere(
+                      (candidate) => candidate.id == initialUser.id,
+                      orElse: () => initialUser,
+                    )
+                  : _repo.userById(initialUser.id) ?? initialUser;
+
+              final user = live;
+              final eligibility = EligibilityEngine.evaluate(user);
+              final isDonor = user.role == UserRole.donor;
+              final other = user.id == widget.currentUser.id;
+
+              return AlertDialog(
+                title: Row(
+                  children: [
+                    ClipOval(
+                      child: SizedBox(
+                        width: 38,
+                        height: 38,
+                        child: TabangPhoto(
+                          user.photoAsset,
+                          semanticLabel: '${user.alias} profile photo',
+                          creditLabel: user.alias,
+                          fallbackIcon: Icons.person_outline,
+                          fallbackIconSize: 18,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: TabangSpace.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user.fullName,
+                            style: const TextStyle(fontSize: 15),
+                          ),
+                          Text(
+                            '${user.alias} · ${user.role.label}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w400,
+                              color: dialogContext.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                content: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 460,
+                    maxHeight: 460,
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: [
+                            StatusPill(
+                              user.status.label,
+                              tone: toneForAccount(user.status),
+                              dense: true,
+                            ),
+                            StatusPill(
+                              user.role.label,
+                              tone: Tone.neutral,
+                              dense: true,
+                            ),
+                            if (live.warningCount > 0)
+                              StatusPill(
+                                '${live.warningCount} of 3 warnings',
+                                tone: Tone.warning,
+                                dense: true,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: TabangSpace.md),
+                        _detailRow(dialogContext, 'Email', user.email),
+                        _detailRow(dialogContext, 'Phone', user.phone),
+                        _detailRow(dialogContext, 'Barangay', user.barangay),
+                        _detailRow(
+                          dialogContext,
+                          'Registered',
+                          formatDate(user.registeredOn),
+                        ),
+                        if (isDonor) ...[
+                          const Divider(height: TabangSpace.xl),
+                          _detailRow(
+                            dialogContext,
+                            'Blood type',
+                            user.bloodType?.label ?? 'Not recorded',
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Birth date',
+                            user.birthDate == null
+                                ? 'Not recorded'
+                                : formatDate(user.birthDate!),
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Weight',
+                            user.weightKg == null
+                                ? 'Not recorded'
+                                : '${user.weightKg!.toStringAsFixed(0)} kg',
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Donations',
+                            '${user.totalDonations}',
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Last donation',
+                            user.lastDonationDate == null
+                                ? 'None recorded'
+                                : formatDate(user.lastDonationDate!),
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Component',
+                            user.lastDonationComponent?.label ?? 'Not recorded',
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Blood card',
+                            user.bloodCardVerified
+                                ? 'Verified'
+                                : 'Not verified',
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Directory',
+                            user.isAvailable ? 'Visible' : 'Hidden by donor',
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Donation types',
+                            user.allowedComponents == null
+                                ? 'All types allowed'
+                                : user.allowedComponents!
+                                      .map((component) => component.label)
+                                      .join(', '),
+                          ),
+                          _detailRow(
+                            dialogContext,
+                            'Eligibility',
+                            eligibility.summary,
+                          ),
+                        ],
+                        if (user.suspensionReason != null) ...[
+                          const Divider(height: TabangSpace.xl),
+                          _detailRow(
+                            dialogContext,
+                            'Suspension reason',
+                            user.suspensionReason!,
+                          ),
+                        ],
+                        ..._warningLines(
+                          dialogContext,
+                          live,
+                          onChanged: () => setDialogState(() {}),
+                        ),
+                        const Divider(height: TabangSpace.xl),
+                        Text(
+                          'Recent activity',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: dialogContext.textColor,
+                          ),
+                        ),
+                        const SizedBox(height: TabangSpace.sm),
+                        ..._activityLines(dialogContext, user),
+                        const SizedBox(height: TabangSpace.md),
+                        Text(
+                          'Contact details and this record are visible to chapter '
+                          'staff and administrators only.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.45,
+                            color: dialogContext.textMuted,
+                          ),
+                        ),
+                        // The actions live in the body as a wrapped row instead of
+                        // the AlertDialog action bar: four buttons could not fit on
+                        // one line at this width and the overflow bar stacked them
+                        // right-aligned, which read as broken.
+                        if (!other) ...[
+                          const SizedBox(height: TabangSpace.md),
+                          Wrap(
+                            spacing: TabangSpace.sm,
+                            runSpacing: TabangSpace.sm,
+                            children: [
+                              if (_canManage(user))
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    Navigator.pop(dialogContext);
+                                    _editUserProfile(context, user);
+                                  },
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text('Edit Profile'),
+                                ),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(dialogContext);
+                                  _openConversation(context, user);
+                                },
+                                icon: const Icon(
+                                  Icons.chat_bubble_outline,
+                                  size: 15,
+                                ),
+                                label: const Text('Message'),
+                              ),
+                              if (!user.role.isAdminSide &&
+                                  user.status == AccountStatus.verified &&
+                                  user.bloodCardVerified)
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    Navigator.pop(dialogContext);
+                                    _unverifyUser(context, user);
+                                  },
+                                  icon: const Icon(
+                                    Icons.badge_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text('Unverify'),
+                                ),
+                              if (isDonor)
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    Navigator.pop(dialogContext);
+                                    _editDonationWindow(context, user);
+                                  },
+                                  icon: const Icon(
+                                    Icons.event_repeat_outlined,
+                                    size: 15,
+                                  ),
+                                  label: const Text('Donation window'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Close'),
+                  ),
+                ],
+              );
+            },
           );
         },
       ),

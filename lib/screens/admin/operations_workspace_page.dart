@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
+
 import '../../core/models.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
@@ -25,14 +27,8 @@ class OperationsWorkspacePage extends StatefulWidget {
   });
 
   final AppUser user;
-
-  /// 0 = map, 1 = inventory. The Overview drill-through opens inventory here
-  /// rather than adding a second top-level destination.
   final int initialSection;
-
   final VoidCallback? onOpenUsers;
-
-  /// Opens Messages on a conversation with the given user id (staff donor list).
   final ValueChanged<String>? onOpenMessages;
 
   @override
@@ -42,18 +38,68 @@ class OperationsWorkspacePage extends StatefulWidget {
 
 class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   late int _section = widget.initialSection.clamp(0, 2);
-
-  /// The Map / Inventory / Drives switch takes a full row above the content.
-  /// Staff who are staying in one section can fold it away and give the map or
-  /// queue that height back; a compact chevron remains so the switch is never
-  /// lost.
   bool _sectionsVisible = true;
-
-  /// Bumped when the map asks to land on the Inventory Requests tab.
   int _requestsTabToken = 0;
-
-  /// The request the Requests tab should scroll to, set by the map card.
   String? _focusRequestId;
+
+  // NEW: Live data variables
+  List<BloodRequest>? _liveRequests;
+  List<BloodUnit>? _liveUnits;
+  List<AppUser>? _liveUsers;
+  Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLiveData();
+  }
+
+  Future<void> _loadLiveData() async {
+    if (AppRepository.isLive) {
+      try {
+        final repository = AppRepository.supabase!;
+        final results = await Future.wait([
+          repository.getAllRequests(),
+          repository.getAllUnits(),
+          repository.getAllUsers(),
+          repository.responses(),
+        ]);
+        final reqs = results[0] as List<BloodRequest>;
+        final units = results[1] as List<BloodUnit>;
+        final users = results[2] as List<AppUser>;
+        final responses = results[3] as List<RequestResponse>;
+        final responsesByRequest = <String, List<RequestResponse>>{};
+        for (final response in responses) {
+          responsesByRequest
+              .putIfAbsent(response.requestId, () => <RequestResponse>[])
+              .add(response);
+        }
+        if (mounted) {
+          setState(() {
+            _liveRequests = reqs;
+            _liveUnits = units;
+            _liveUsers = users;
+            _liveResponsesByRequestId = responsesByRequest;
+            _loading = false;
+          });
+        }
+      } catch (e) {
+        debugPrint('Failed to load operations data: $e');
+        if (mounted) {
+          setState(() {
+            _liveRequests = const [];
+            _liveUnits = const [];
+            _liveUsers = const [];
+            _liveResponsesByRequestId = {};
+            _loading = false;
+          });
+        }
+      }
+    } else {
+      _loading = false;
+    }
+  }
 
   @override
   void didUpdateWidget(OperationsWorkspacePage oldWidget) {
@@ -68,8 +114,6 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     setState(() => _section = section);
   }
 
-  /// The map's request card calls this: switch to Inventory, land on its
-  /// Requests tab and scroll to that specific request.
   void _openRequests(String requestId) {
     setState(() {
       _section = 1;
@@ -80,6 +124,10 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
     final pad = context.pagePadding;
     return Column(
       children: [
@@ -156,12 +204,18 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                 onOpenRequests: _openRequests,
                 onOpenUsers: widget.onOpenUsers,
                 onOpenMessages: widget.onOpenMessages,
+                // Do NOT add liveRequests/liveUnits here yet
               ),
               InventoryManagementPage(
                 currentUser: widget.user,
                 embedded: true,
                 openRequestsToken: _requestsTabToken,
                 focusRequestId: _focusRequestId,
+                liveRequests: _liveRequests,
+                liveUnits: _liveUnits,
+                liveUsers: _liveUsers,
+                liveResponsesByRequestId: _liveResponsesByRequestId,
+                onRequestChanged: _loadLiveData,
               ),
               DriveManagementPage(currentUser: widget.user, embedded: true),
             ],
@@ -172,7 +226,6 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   }
 }
 
-/// Map / Inventory switch shared by phones and desktop windows.
 class _SectionBar extends StatelessWidget {
   const _SectionBar({required this.section, required this.onSelect});
 

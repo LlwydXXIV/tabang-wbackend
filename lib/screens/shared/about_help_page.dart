@@ -1826,8 +1826,8 @@ class _ResearchGroupCard extends StatelessWidget {
                   ? const _AuthorName(
                       name: 'BRIONES, IVERSON D.',
                       alternate:
-                          'RIVERA, BREXTHER JAY T. \u2014 Senior Research '
-                          'Scientist & Lead Developer',
+                          'Cute. Sanaol work \u2014 '
+                          'Brexther',
                     )
                   : Text(
                       author,

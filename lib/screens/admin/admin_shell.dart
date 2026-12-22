@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
+
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -728,7 +730,7 @@ class _AdminPhoneHeader extends StatelessWidget {
                     confirmLabel: 'Sign out',
                     destructive: true,
                   )) {
-                    TabangRepository.instance.signOut();
+                    await AppRepository.supabase?.signOut();
                   }
               }
             },
@@ -1140,7 +1142,7 @@ class _AdminSidebar extends StatelessWidget {
                   confirmLabel: 'Sign out',
                   destructive: true,
                 )) {
-                  TabangRepository.instance.signOut();
+                  await AppRepository.supabase?.signOut();
                 }
               },
             ),

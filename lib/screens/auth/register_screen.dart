@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../core/auth.dart';
-import '../../core/models.dart';
 import '../../core/repository.dart';
+import '../../core/app_repo.dart';
+import '../../core/models.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/photo.dart';
@@ -92,7 +92,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     if (_barangay == null) {
-      setState(() => _error = 'Select your barangay.');
+      setState(() => _error = 'Please select your barangay.');
       return;
     }
 
@@ -101,32 +101,91 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _error = null;
     });
 
-    await Future<void>.delayed(const Duration(milliseconds: 220));
+    try {
+      final repository = AppRepository.supabase;
 
-    final result = AuthService.instance.register(
-      firstName: _firstNameController.text,
-      middleName: _middleNameController.text,
-      lastName: _lastNameController.text,
-      alias: _aliasController.text,
-      email: _emailController.text,
-      password: _passwordController.text,
-      phone: _phoneController.text,
-      barangay: _barangay!,
-      birthDate: _birthDate,
-    );
+      if (repository == null) {
+        throw StateError('Supabase is not initialized.');
+      }
 
-    if (!mounted) return;
+      final aliasAvailable = await repository.isAliasAvailable(
+        _aliasController.text.trim(),
+      );
 
-    if (!result.ok) {
+      if (!aliasAvailable) {
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _error = 'This nickname is already taken. Please choose another.';
+        });
+        return;
+      }
+
+      await repository.signUpWithPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+        firstName: _firstNameController.text,
+        middleName: _middleNameController.text,
+        lastName: _lastNameController.text,
+        alias: _aliasController.text,
+        phone: _phoneController.text,
+        barangay: _barangay!,
+      );
+
+      if (!mounted) return;
+
+      // Always clear any existing or newly created session after registration.
+      await repository.signOut();
+
+      if (!mounted) return;
+
+      final messenger = ScaffoldMessenger.of(context);
+
+      setState(() => _busy = false);
+
+      Navigator.of(context).popUntil((route) => route.isFirst);
+
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Account created successfully! You can now sign in.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      final message = e.toString().toLowerCase();
+
+      String friendlyMessage;
+
+      if (message.contains('email_address_invalid') ||
+          message.contains('invalid email')) {
+        friendlyMessage = 'Please enter a valid email address.';
+      } else if (message.contains('already registered') ||
+          message.contains('user already exists') ||
+          message.contains('email_exists')) {
+        friendlyMessage = 'This email already has an account. Please sign in or use another email.';
+      } else if (message.contains('weak_password') ||
+          message.contains('password')) {
+        friendlyMessage = 'Your password does not meet the security requirements. Please choose another.';
+      } else if (message.contains('rate limit') ||
+          message.contains('too many requests')) {
+        friendlyMessage = 'Too many registration attempts. Please wait a while and try again.';
+      } else if (message.contains('network') ||
+          message.contains('socketexception')) {
+        friendlyMessage =
+            'Unable to connect. Check your internet connection and try again.';
+      } else if (message.contains('signup is disabled')) {
+        friendlyMessage = 'New account registration is currently unavailable.';
+      } else {
+        friendlyMessage = 'We could not create your account. Please try again.';
+      }
+
       setState(() {
         _busy = false;
-        _error = result.error;
+        _error = friendlyMessage;
       });
-      return;
     }
-
-    // Session is live; pop back so the root router shows the dashboard.
-    Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
@@ -346,9 +405,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             _nameOnRecord.toLowerCase()) {
                           return 'Use a nickname, not your full name';
                         }
-                        if (TabangRepository.instance.isAliasTaken(alias)) {
-                          return 'That nickname is already taken';
-                        }
+                        // Alias availability is checked asynchronously during submission.
                         return null;
                       },
                     ),

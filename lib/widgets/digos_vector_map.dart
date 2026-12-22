@@ -37,6 +37,7 @@ class DigosMapColors {
     end: Alignment.bottomRight,
     colors: [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
   );
+
   /// The dark canvas mirrors the app's warm charcoal surfaces (see
   /// [TabangColors.darkBg]); the earlier blue-navy gradient tinted the whole
   /// dark map blue and read as a different product next to the shell.
@@ -57,7 +58,10 @@ class DigosMapColors {
   static const LinearGradient outsideGradientDark = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [ui.Color.fromARGB(255, 59, 59, 58), ui.Color.fromARGB(255, 24, 23, 23)],
+    colors: [
+      ui.Color.fromARGB(255, 59, 59, 58),
+      ui.Color.fromARGB(255, 24, 23, 23),
+    ],
   );
 
   /// Barangay borders. A deeper terracotta than the old pale rose so the
@@ -805,8 +809,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // fit, but its CDN now serves an "API KEY REQUIRED"
                             // watermark without a key, and openstreetmap.org
                             // tiles are Referer-gated.
-                            urlTemplate:
-                                'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+                            urlTemplate: 'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
                             userAgentPackageName: 'ph.edu.cjc.tabang',
                             maxNativeZoom: 19,
                             // The offset is re-evaluated inside the tile builder so
@@ -1167,10 +1170,9 @@ class _OutsideCityMaskPainter extends CustomPainter {
     // [DigosVectorMap.outsideCityMaskPath] for why the hole is built with the
     // even-odd fill rule instead of `Path.combine`.
     canvas.drawPath(
-      DigosVectorMap.outsideCityMaskPath(
-        size,
-        [for (final point in cityRing) camera.latLngToScreenOffset(point)],
-      ),
+      DigosVectorMap.outsideCityMaskPath(size, [
+        for (final point in cityRing) camera.latLngToScreenOffset(point),
+      ]),
       Paint()..shader = gradient.createShader(viewport),
     );
   }
@@ -1329,7 +1331,9 @@ class _HaloLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final halo = dark ? const ui.Color.fromARGB(255, 48, 47, 47) : DigosMapColors.halo;
+    final halo = dark
+        ? const ui.Color.fromARGB(255, 48, 47, 47)
+        : DigosMapColors.halo;
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -1394,7 +1398,9 @@ class _FacilityPin extends StatelessWidget {
             width: 25 * scale,
             height: 25 * scale,
             decoration: BoxDecoration(
-              color: dark ? const ui.Color.fromARGB(255, 53, 52, 52) : Colors.white,
+              color: dark
+                  ? const ui.Color.fromARGB(255, 53, 52, 52)
+                  : Colors.white,
               shape: BoxShape.circle,
               border: Border.all(
                 color: color,
@@ -1490,8 +1496,11 @@ class _ScaleBar extends StatelessWidget {
       key: const ValueKey('mapScaleBar'),
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
-        color: (dark ? const ui.Color.fromARGB(255, 54, 54, 54) : const Color(0xFFFFFFFF))
-            .withValues(alpha: 0.82),
+        color:
+            (dark
+                    ? const ui.Color.fromARGB(255, 54, 54, 54)
+                    : const Color(0xFFFFFFFF))
+                .withValues(alpha: 0.82),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Column(

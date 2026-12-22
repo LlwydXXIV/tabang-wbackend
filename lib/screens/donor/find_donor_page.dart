@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
+import '../../core/supabase/public_table_change_hub.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/digos_map_pane.dart';
@@ -59,7 +62,7 @@ class FindDonorPage extends StatefulWidget {
   /// sync. The request id is optional: the request card passes one so the
   /// Requests tab can scroll to it; the donor and drive cards pass null.
   final ValueChanged<String?>? onOpenRequests;
-  final VoidCallback? onOpenChat;
+  final ValueChanged<String?>? onOpenChat;
 
   @override
   State<FindDonorPage> createState() => _FindDonorPageState();
@@ -73,6 +76,18 @@ class _FindDonorPageState extends State<FindDonorPage> {
   final MapController _mapController = MapController();
 
   Map<String, int> _donorCounts = {};
+
+  List<AppUser>? _liveDonors;
+  List<BloodRequest>? _liveRequests;
+  List<BloodDrive>? _liveDrives;
+  Map<String, int> _liveDriveInterestCounts = {};
+
+  bool _liveLoading = false;
+  String? _liveLoadError;
+  PublicTableChangeSubscription? _publicChangeSubscription;
+  Timer? _liveRefreshTimer;
+  bool _liveLoadInProgress = false;
+  bool _refreshLiveDataAfterLoad = false;
 
   BloodType? _bloodType;
   String? _selectedBarangay;
@@ -169,6 +184,14 @@ class _FindDonorPageState extends State<FindDonorPage> {
     super.initState();
     _repo.addListener(_refresh);
     _refreshCounts();
+
+    if (AppRepository.isLive) {
+      _publicChangeSubscription = AppRepository.supabase!.listenToPublicTables(
+        PublicTableChangeHub.supportedTables,
+        _scheduleLiveRefresh,
+      );
+      unawaited(_loadLiveData());
+    }
   }
 
   @override
@@ -180,6 +203,8 @@ class _FindDonorPageState extends State<FindDonorPage> {
 
   @override
   void dispose() {
+    _publicChangeSubscription?.cancel();
+    _liveRefreshTimer?.cancel();
     _repo.removeListener(_refresh);
     _mapController.dispose();
     super.dispose();
@@ -192,7 +217,111 @@ class _FindDonorPageState extends State<FindDonorPage> {
   }
 
   void _refreshCounts() {
-    _donorCounts = _repo.donorCountsByBarangay(bloodType: _bloodType);
+    if (!AppRepository.isLive) {
+      _donorCounts = _repo.donorCountsByBarangay(bloodType: _bloodType);
+      return;
+    }
+
+    final counts = <String, int>{};
+
+    for (final donor in _liveDonors ?? const <AppUser>[]) {
+      if (donor.directoryIsEligible != true) continue;
+
+      if (_bloodType != null && donor.bloodType != _bloodType) {
+        continue;
+      }
+
+      // Respect donors who chose not to share their barangay.
+      if (!donor.shareBarangay || donor.barangay.isEmpty) {
+        continue;
+      }
+
+      counts.update(donor.barangay, (value) => value + 1, ifAbsent: () => 1);
+    }
+
+    _donorCounts = counts;
+  }
+
+  void _scheduleLiveRefresh(String _) {
+    _liveRefreshTimer?.cancel();
+    _liveRefreshTimer = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) unawaited(_loadLiveData(showLoading: false));
+    });
+  }
+
+  Future<void> _loadLiveData({bool showLoading = true}) async {
+    final supabase = AppRepository.supabase;
+
+    if (!mounted || !AppRepository.isLive || supabase == null) return;
+
+    if (_liveLoadInProgress) {
+      _refreshLiveDataAfterLoad = true;
+      return;
+    }
+    _liveLoadInProgress = true;
+
+    if (showLoading) {
+      setState(() {
+        _liveLoading = true;
+        _liveLoadError = null;
+      });
+    }
+
+    try {
+      final values = await Future.wait<Object>([
+        supabase.donorDirectory(),
+        supabase.getPublicRequests(),
+        supabase.drives(),
+      ]);
+      final donors = values[0] as List<AppUser>;
+      final requests = values[1] as List<BloodRequest>;
+      final drives = values[2] as List<BloodDrive>;
+      final driveInterestCounts = <String, int>{};
+
+      // Attendance is supplementary to the Community directory. Keep donors,
+      // requests and drives visible even before the attendance migration has
+      // been applied to the active database.
+      try {
+        final interestRows = await supabase.driveInterestSummary();
+        for (final row in interestRows) {
+          final driveId = row['drive_id'] as String?;
+          if (driveId == null) continue;
+          driveInterestCounts[driveId] =
+              (row['interested_count'] as num?)?.toInt() ?? 0;
+        }
+      } catch (error, stackTrace) {
+        debugPrint('Could not load live drive attendance counts: $error');
+        debugPrintStack(stackTrace: stackTrace);
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _liveDonors = donors;
+        _liveRequests = requests;
+        _liveDrives = drives;
+        _liveDriveInterestCounts = driveInterestCounts;
+        _liveLoading = false;
+        _liveLoadError = null;
+        _refreshCounts();
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load Community map data: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      if (!mounted) return;
+
+      setState(() {
+        _liveLoading = false;
+        _liveLoadError = 'Could not load Community data. Please retry.';
+      });
+    } finally {
+      _liveLoadInProgress = false;
+      if (_refreshLiveDataAfterLoad && mounted) {
+        _refreshLiveDataAfterLoad = false;
+        unawaited(_loadLiveData(showLoading: false));
+      }
+    }
   }
 
   /// Requests the community may see, straight from the shared repository list
@@ -201,14 +330,22 @@ class _FindDonorPageState extends State<FindDonorPage> {
   /// Community requests are only the donor-network requests chapter staff have
   /// verified. A freshly posted submission stays private to its requester and
   /// staff until verification; once open, compatible donors can respond.
-  Iterable<BloodRequest> get _broadcastRequests => _repo.communityRequests;
+  Iterable<BloodRequest> get _broadcastRequests => AppRepository.isLive
+      ? _repo.prioritizedRequests(_liveRequests ?? const <BloodRequest>[])
+      : _repo.communityRequests;
 
   /// Broadcast requests per barangay: the community's request heat layer.
   Map<String, int> get _requestCounts {
     final counts = <String, int>{};
+
     for (final request in _broadcastRequests) {
+      if (_bloodType != null && request.bloodType != _bloodType) {
+        continue;
+      }
+
       counts[request.barangay] = (counts[request.barangay] ?? 0) + 1;
     }
+
     return counts;
   }
 
@@ -222,7 +359,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
     // `_broadcastRequests` is already in priority order (critical, urgent,
     // routine; longest-waiting first), so filtering preserves it.
     return _broadcastRequests.where((request) {
-      if (_selectedBarangay != null && request.barangay != _selectedBarangay) {
+      if (_bloodType != null && request.bloodType != _bloodType) {
         return false;
       }
       if (q.isEmpty) return true;
@@ -235,23 +372,45 @@ class _FindDonorPageState extends State<FindDonorPage> {
   }
 
   List<AppUser> get _visibleDonors {
-    return _repo
-        .findDonors(bloodType: _bloodType, barangay: _selectedBarangay)
+    final candidates = AppRepository.isLive
+        ? (_liveDonors ?? const <AppUser>[])
+        : _repo.findDonors(bloodType: _bloodType, barangay: _selectedBarangay);
+
+    final q = _query.trim().toLowerCase();
+
+    return candidates
         .where((donor) {
-          // A donor is not a match for themselves: their own card had a
-          // disabled Message button and inflated the available-donor count.
+          if (AppRepository.isLive && donor.directoryIsEligible != true) {
+            return false;
+          }
+
+          if (_bloodType != null && donor.bloodType != _bloodType) {
+            return false;
+          }
+
+          if (_selectedBarangay != null &&
+              (!donor.shareBarangay || donor.barangay != _selectedBarangay)) {
+            return false;
+          }
+
+          // Don't show the current user as another donor.
           if (donor.id == widget.user.id) return false;
-          if (_query.isEmpty) return true;
-          final q = _query.toLowerCase();
+
+          if (q.isEmpty) return true;
+
           return donor.mapHandle.toLowerCase().contains(q) ||
               (donor.shareBarangay &&
                   donor.barangay.toLowerCase().contains(q)) ||
               (donor.bloodType?.label.toLowerCase().contains(q) ?? false);
         })
-        .toList();
+        .toList(growable: false);
   }
 
-  List<BloodDrive> _drivesIn(String barangay) => _repo.drives
+  List<BloodDrive> get _communityDrives => AppRepository.isLive
+      ? (_liveDrives ?? const <BloodDrive>[])
+      : _repo.drives;
+
+  List<BloodDrive> _drivesIn(String barangay) => _communityDrives
       .where((d) => d.barangay == barangay && d.status != 'Completed')
       .toList(growable: false);
 
@@ -539,7 +698,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
 
   Map<String, int> get _driveCounts {
     final counts = <String, int>{};
-    for (final drive in _repo.drives) {
+    for (final drive in _communityDrives) {
       if (drive.status == 'Completed') continue;
       counts.update(drive.barangay, (value) => value + 1, ifAbsent: () => 1);
     }
@@ -550,7 +709,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   /// coordinates fall back to the barangay centre.
   List<DigosDriveMarker> get _driveMarkers {
     final markers = <DigosDriveMarker>[];
-    for (final drive in _repo.drives) {
+    for (final drive in _communityDrives) {
       if (drive.status == 'Completed') continue;
       final barangay =
           DigosBarangays.canonical(drive.barangay) ?? drive.barangay;
@@ -994,7 +1153,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   Widget _buildDonorPane(BuildContext context, {required bool compact}) {
     final donors = _visibleDonors;
     final requests = _visibleRequests;
-    final drives = _repo.drives
+    final drives = _communityDrives
         .where((d) => d.status != 'Completed')
         .toList(growable: false);
     final heading = switch (_paneTab) {
@@ -1069,6 +1228,21 @@ class _FindDonorPageState extends State<FindDonorPage> {
                       ],
                     ),
                   ),
+                  if (AppRepository.isLive)
+                    IconButton(
+                      tooltip: 'Refresh Community data',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _liveLoading
+                          ? null
+                          : () => unawaited(_loadLiveData()),
+                      icon: _liveLoading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh, size: 18),
+                    ),
                   if (_selectedBarangay != null)
                     Tooltip(
                       message: 'Clear barangay filter',
@@ -1137,48 +1311,94 @@ class _FindDonorPageState extends State<FindDonorPage> {
             ],
           ),
         ),
+        if (AppRepository.isLive && _liveLoading)
+          const LinearProgressIndicator(minHeight: 2),
+        if (AppRepository.isLive &&
+            _liveLoadError != null &&
+            _liveDonors != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TabangSpace.lg,
+              vertical: TabangSpace.xs,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _liveLoadError!,
+                    style: TextStyle(fontSize: 12, color: context.textMuted),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _liveLoading
+                      ? null
+                      : () => unawaited(_loadLiveData()),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         Divider(height: 1, color: context.border),
         Expanded(
-          child: switch (_paneTab) {
-            0 =>
-              donors.isEmpty
-                  ? const EmptyState(
-                      art: TabangArt.donors,
-                      title: 'No eligible donors',
-                      message:
-                          'No donor matches this filter right now. Donors in '
-                          'cooldown are hidden automatically.',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(TabangSpace.md),
-                      itemCount: donors.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: TabangSpace.sm),
-                      itemBuilder: (context, i) =>
-                          _buildDonorCard(context, donors[i]),
-                    ),
-            1 => _buildFacilitiesTab(context),
-            2 => _buildDrivesTab(context),
-            _ =>
-              requests.isEmpty
-                  ? EmptyState(
-                      art: TabangArt.requests,
-                      title: 'No requests yet',
-                      message: _selectedBarangay == null
-                          ? 'Community requests appear here as soon as they are '
-                                'posted to donors.'
-                          : 'No community request in '
-                                '$_selectedBarangay right now.',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(TabangSpace.md),
-                      itemCount: requests.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: TabangSpace.sm),
-                      itemBuilder: (context, i) =>
-                          _buildRequestCard(context, requests[i]),
-                    ),
-          },
+          child: AppRepository.isLive && _liveDonors == null
+              ? Center(
+                  child: _liveLoadError == null
+                      ? const CircularProgressIndicator()
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_liveLoadError!, textAlign: TextAlign.center),
+                            const SizedBox(height: TabangSpace.sm),
+                            TextButton.icon(
+                              onPressed: _liveLoading
+                                  ? null
+                                  : () => unawaited(_loadLiveData()),
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                )
+              : switch (_paneTab) {
+                  0 =>
+                    donors.isEmpty
+                        ? const EmptyState(
+                            art: TabangArt.donors,
+                            title: 'No eligible donors',
+                            message:
+                                'No donor matches this filter right now. Donors in '
+                                'cooldown are hidden automatically.',
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(TabangSpace.md),
+                            itemCount: donors.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: TabangSpace.sm),
+                            itemBuilder: (context, i) =>
+                                _buildDonorCard(context, donors[i]),
+                          ),
+                  1 => _buildFacilitiesTab(context),
+                  2 => _buildDrivesTab(context),
+                  _ =>
+                    requests.isEmpty
+                        ? EmptyState(
+                            art: TabangArt.requests,
+                            title: 'No requests yet',
+                            message: _selectedBarangay == null
+                                ? 'Community requests appear here as soon as they are '
+                                      'posted to donors.'
+                                : 'No community request in '
+                                      '$_selectedBarangay right now.',
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(TabangSpace.md),
+                            itemCount: requests.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: TabangSpace.sm),
+                            itemBuilder: (context, i) =>
+                                _buildRequestCard(context, requests[i]),
+                          ),
+                },
         ),
       ],
     );
@@ -1279,7 +1499,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   /// Blood drives with a jump-to-barangay and the donor transfer to Requests.
   Widget _buildDrivesTab(BuildContext context) {
     final isDonor = widget.user.role == UserRole.donor;
-    final drives = _repo.drives
+    final drives = _communityDrives
         .where((d) => d.status != 'Completed')
         .toList(growable: false);
 
@@ -1297,7 +1517,9 @@ class _FindDonorPageState extends State<FindDonorPage> {
       separatorBuilder: (_, __) => const SizedBox(height: TabangSpace.sm),
       itemBuilder: (context, i) {
         final drive = drives[i];
-        final attending = _repo.driveInterestCount(drive.id);
+        final attending = AppRepository.isLive
+            ? (_liveDriveInterestCounts[drive.id] ?? 0)
+            : _repo.driveInterestCount(drive.id);
         return SurfaceCard(
           padding: const EdgeInsets.all(TabangSpace.md),
           // The card itself opens the drive; the old Details button duplicated
@@ -1461,13 +1683,52 @@ class _FindDonorPageState extends State<FindDonorPage> {
       ),
     );
 
-    if (send != true || !context.mounted) return;
+    if (send != true || !context.mounted) {
+      controller.dispose();
+      return;
+    }
+
+    final firstMessage = controller.text.trim();
+    controller.dispose();
+
+    if (AppRepository.isLive) {
+      final live = AppRepository.supabase;
+      if (live == null) return;
+      try {
+        final threadId = await live.getOrCreateChatThread(
+          otherUserId: donor.id,
+          firstMessage: firstMessage.isEmpty ? null : firstMessage,
+        );
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          TabangSnackBar(
+            content: Text('Conversation with ${donor.mapHandle} is ready.'),
+            action: widget.onOpenChat == null
+                ? null
+                : SnackBarAction(
+                    label: 'Open',
+                    onPressed: () => widget.onOpenChat!.call(threadId),
+                  ),
+          ),
+        );
+      } catch (error, stackTrace) {
+        debugPrint('Failed to open donor conversation: $error');
+        debugPrintStack(stackTrace: stackTrace);
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const TabangSnackBar(
+            content: Text('This conversation is unavailable right now.'),
+          ),
+        );
+      }
+      return;
+    }
+
     final thread = _repo.startConversation(
       initiatorId: widget.user.id,
       otherId: donor.id,
-      firstMessage: controller.text,
+      firstMessage: firstMessage,
     );
-    controller.dispose();
     if (thread == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const TabangSnackBar(
@@ -1481,7 +1742,10 @@ class _FindDonorPageState extends State<FindDonorPage> {
         content: Text('Conversation with ${donor.mapHandle} is ready.'),
         action: widget.onOpenChat == null
             ? null
-            : SnackBarAction(label: 'Open', onPressed: widget.onOpenChat!),
+            : SnackBarAction(
+                label: 'Open',
+                onPressed: () => widget.onOpenChat!.call(thread.id),
+              ),
       ),
     );
   }

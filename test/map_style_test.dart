@@ -89,7 +89,8 @@ void main() {
       // Faint terracotta on a near-black raster made the cutouts disappear, so
       // the dark outline is a bright, opaque tone.
       const border = DigosMapColors.internalBorderDark;
-      final luminance = 0.2126 * border.r + 0.7152 * border.g + 0.0722 * border.b;
+      final luminance =
+          0.2126 * border.r + 0.7152 * border.g + 0.0722 * border.b;
       expect(luminance, greaterThan(0.5));
     });
   });
