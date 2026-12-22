@@ -70,7 +70,6 @@ class _DonorShellState extends State<DonorShell> {
   final TabangRepository _repo = TabangRepository.instance;
 
   int _index = 0;
-  bool _hovering = false;
 
   String get _navigationStorageKey => 'donor.${widget.user.id}.index';
 
@@ -235,10 +234,8 @@ class _DonorShellState extends State<DonorShell> {
     }
 
     if (oldWidget.railPinned != widget.railPinned) {
-      final wasExpanded =
-          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
-      final willExpand =
-          !widget.compactNav && (widget.railPinned || _hovering);
+      final wasExpanded = !oldWidget.compactNav && oldWidget.railPinned;
+      final willExpand = !widget.compactNav && widget.railPinned;
       _pinned = widget.railPinned;
       if (wasExpanded != willExpand) {
         _railSettled = false;
@@ -249,7 +246,6 @@ class _DonorShellState extends State<DonorShell> {
     if (oldWidget.compactNav != widget.compactNav) {
       if (widget.compactNav) {
         _pinned = false;
-        _hovering = false;
         _railSettled = false;
       } else if (!_pinned) {
         _railSettled = false;
@@ -454,24 +450,23 @@ class _DonorShellState extends State<DonorShell> {
     final width = MediaQuery.sizeOf(context).width;
     // Phones, portrait tablets and small laptops get the bottom bar. The rail
     // only appears when there is room for its labels plus a usable content
-    // column; hover-open and pinning remain for desktop.
+    // column; the rail expands only when explicitly pinned.
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
     // `railExpanded` is the width target; `showLabels` waits for the slide to
-    // finish before labels are built. Slim rails keep the rail collapsed and
-    // ignore hover; the pin exits slim instead of being hidden.
+    // finish before labels are built. Only pinning expands the rail.
     final slim = widget.compactNav;
-    final railExpanded = wide && !slim && (_pinned || _hovering);
+    final railExpanded = wide && !slim && _pinned;
     final showLabels = railExpanded && _railSettled;
-    // Reserve the full rail only while pinned; hover expansion stays an overlay.
+    // The full rail width is reserved only while pinned.
     // The inset changes on pin/slim changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 236.0 : 74.0;
     final unreadMessages = _repoUnreadCount;
     final newIndices = _newIndices;
 
     // Isolate expensive page painting from shell chrome and rail animation.
-    // A pinned rail reserves its width in one layout update; an unpinned
-    // hover expansion remains an overlay, not a per-frame page relayout.
+    // A pinned rail reserves its width in one layout update; its animation
+    // does not trigger per-frame page relayout.
     final content = RepaintBoundary(
       key: const ValueKey('donorShellPageViewport'),
       child: IndexedStack(
@@ -608,18 +603,6 @@ class _DonorShellState extends State<DonorShell> {
                 top: 0,
                 bottom: 0,
                 child: MouseRegion(
-                  onEnter: wide && !slim
-                      ? (_) => setState(() {
-                          _hovering = true;
-                          if (!_pinned) _railSettled = false;
-                        })
-                      : null,
-                  onExit: wide && !slim
-                      ? (_) => setState(() {
-                          _hovering = false;
-                          if (!_pinned) _railSettled = false;
-                        })
-                      : null,
                   child: _Sidebar(
                     user: widget.user,
                     unreadMessages: unreadMessages,
@@ -644,11 +627,9 @@ class _DonorShellState extends State<DonorShell> {
                     onTogglePin: () {
                       final wasSlim = widget.compactNav;
                       setState(() {
-                        final wasExpanded =
-                            wide && !wasSlim && (_pinned || _hovering);
+                        final wasExpanded = wide && !wasSlim && _pinned;
                         _pinned = !_pinned;
-                        final willExpand =
-                            wide && !wasSlim && (_pinned || _hovering);
+                        final willExpand = wide && !wasSlim && _pinned;
                         _railSettled = willExpand == wasExpanded;
                       });
                       widget.onRailPinnedChanged?.call(_pinned);
