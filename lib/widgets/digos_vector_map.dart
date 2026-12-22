@@ -68,7 +68,7 @@ class DigosMapColors {
   /// at near-full opacity, because a faint terracotta line on a near-black
   /// raster made the barangay cutouts disappear in dark mode.
   static const Color internalBorder = Color(0xFFB85C42);
-  static const Color internalBorderDark = Color(0xFFDE9377);
+  static const Color internalBorderDark = Color(0xFFBDBDBD);
   static const Color cityBorder = Color(0xFF5A1512);
   static const Color cityBorderDark = Color(0xFFFFDAD4);
   static const Color label = ui.Color.fromARGB(255, 43, 40, 39);
