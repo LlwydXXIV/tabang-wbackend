@@ -7,6 +7,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../core/digos_geodata.dart';
+import '../core/offline_sync_service.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 
@@ -688,6 +689,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   @override
   void initState() {
     super.initState();
+    OfflineSyncService.instance.addListener(_onBackendStatusChanged);
     // One extra frame once the camera exists, so label collision applies to
     // the very first paint instead of waiting for the next zoom change.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -709,8 +711,13 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     };
   }
 
+  void _onBackendStatusChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    OfflineSyncService.instance.removeListener(_onBackendStatusChanged);
     _scaleNotifier.dispose();
     _zoomNotifier.dispose();
     _hoveredId.dispose();
@@ -855,7 +862,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       },
                     ),
                     children: [
-                      if (DigosVectorMap.tilesEnabled)
+                      if (DigosVectorMap.tilesEnabled && OfflineSyncService.instance.isOnline)
                         // The raster is only lightly tinted in light mode (see
                         // [DigosMapColors.lightTileFilter]); the dark theme
                         // transforms it into the inverted night base. Retune

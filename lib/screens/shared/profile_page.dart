@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../core/app_repo.dart';
+import '../../core/offline_sync_service.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/account_warning.dart';
@@ -26,6 +28,7 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   final TabangRepository _repo = TabangRepository.instance;
+  AppUser? _profileOverride;
 
   @override
   void initState() {
@@ -43,7 +46,8 @@ class _ProfilePageState extends State<ProfilePage> {
     if (mounted) setState(() {});
   }
 
-  AppUser get _user => _repo.userById(widget.user.id) ?? widget.user;
+  AppUser get _user =>
+      _profileOverride ?? _repo.userById(widget.user.id) ?? widget.user;
 
   @override
   Widget build(BuildContext context) {
@@ -587,9 +591,37 @@ class _ProfilePageState extends State<ProfilePage> {
                       message: selected ? 'Current photo' : 'Use this photo',
                       child: InkWell(
                         borderRadius: BorderRadius.circular(40),
-                        onTap: () {
+                        onTap: () async {
                           final messenger = ScaffoldMessenger.of(context);
-                          _repo.updateUser(user.copyWith(photoAsset: asset));
+                          final updated = user.copyWith(photoAsset: asset);
+                          if (AppRepository.isLive) {
+                            try {
+                              final queued = await OfflineSyncService.instance
+                                  .saveProfilePatch({'photo_path': asset});
+                              if (!mounted) return;
+                              setState(() => _profileOverride = updated);
+                              Navigator.pop(dialogContext);
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    queued
+                                        ? 'Avatar saved securely; it will sync when online.'
+                                        : 'Profile photo updated.',
+                                  ),
+                                ),
+                              );
+                            } catch (error) {
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Avatar was not saved. Check your internet connection. $error',
+                                  ),
+                                ),
+                              );
+                            }
+                            return;
+                          }
+                          _repo.updateUser(updated);
                           _repo.logProfileActivity(
                             userId: user.id,
                             kind: ActivityKind.avatar,
@@ -802,7 +834,7 @@ class _ProfilePageState extends State<ProfilePage> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
                 final newFirst = firstNameController.text.trim();
                 final newMiddle = middleNameController.text.trim();
@@ -829,21 +861,83 @@ class _ProfilePageState extends State<ProfilePage> {
                     'weight',
                 ];
 
-                _repo.updateUser(
-                  user.copyWith(
-                    firstName: newFirst,
-                    middleName: newMiddle.isEmpty ? null : newMiddle,
-                    clearMiddleName: newMiddle.isEmpty,
-                    lastName: newLast,
-                    alias: newAlias,
-                    phone: newPhone,
-                    barangay: barangay,
-                    bloodType: bloodType,
-                    weightKg: newWeight,
-                    status: typeChanged ? AccountStatus.unverified : null,
-                    bloodCardVerified: typeChanged ? false : null,
-                  ),
+                final updated = user.copyWith(
+                  firstName: newFirst,
+                  middleName: newMiddle.isEmpty ? null : newMiddle,
+                  clearMiddleName: newMiddle.isEmpty,
+                  lastName: newLast,
+                  alias: newAlias,
+                  phone: newPhone,
+                  barangay: barangay,
+                  bloodType: bloodType,
+                  weightKg: newWeight,
+                  status: typeChanged ? AccountStatus.unverified : null,
+                  bloodCardVerified: typeChanged ? false : null,
                 );
+
+                if (AppRepository.isLive) {
+                  final unsupported = <String>[
+                    if (newAlias != user.alias) 'alias',
+                    if (barangay != user.barangay) 'barangay',
+                    if (bloodType != user.bloodType) 'blood type',
+                    if (user.role == UserRole.donor && newWeight != user.weightKg)
+                      'weight',
+                  ];
+                  if (unsupported.isNotEmpty) {
+                    Navigator.pop(dialogContext);
+                    await showDialog<void>(
+                      context: context,
+                      builder: (alertContext) => AlertDialog(
+                        icon: const Icon(Icons.wifi_off_outlined),
+                        title: const Text('Online update required'),
+                        content: Text(
+                          '${unsupported.join(', ')} cannot be queued through the self-service profile update. Keep those fields unchanged, check your internet connection, and save the supported name/contact fields separately.',
+                        ),
+                        actions: [
+                          FilledButton(
+                            onPressed: () => Navigator.pop(alertContext),
+                            child: const Text('Got it'),
+                          ),
+                        ],
+                      ),
+                    );
+                    return;
+                  }
+
+                  try {
+                    final queued = await OfflineSyncService.instance
+                        .saveProfilePatch({
+                          'first_name': newFirst,
+                          'middle_name': newMiddle.isEmpty ? null : newMiddle,
+                          'last_name': newLast,
+                          'phone': newPhone,
+                        });
+                    if (!mounted) return;
+                    setState(() => _profileOverride = updated);
+                    Navigator.pop(dialogContext);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          queued
+                              ? 'Profile changes saved securely and will sync when online.'
+                              : 'Profile changes saved.',
+                        ),
+                      ),
+                    );
+                  } catch (error) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Profile changes were not saved. Check your internet connection. $error',
+                        ),
+                      ),
+                    );
+                  }
+                  return;
+                }
+
+                _repo.updateUser(updated);
                 _repo.logProfileActivity(
                   userId: user.id,
                   kind: ActivityKind.profile,

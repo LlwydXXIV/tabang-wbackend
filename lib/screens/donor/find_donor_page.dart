@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/offline_sync_service.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
@@ -220,6 +221,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
+    OfflineSyncService.instance.addListener(_onBackendStatusChanged);
     _refreshCounts();
 
     if (AppRepository.isLive) {
@@ -242,6 +244,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
     _publicChangeSubscription?.cancel();
     _liveRefreshTimer?.cancel();
     _repo.removeListener(_refresh);
+    OfflineSyncService.instance.removeListener(_onBackendStatusChanged);
     _mapController.dispose();
     super.dispose();
   }
@@ -250,6 +253,25 @@ class _FindDonorPageState extends State<FindDonorPage> {
     if (!mounted) return;
     _refreshCounts();
     setState(() {});
+  }
+
+  void _onBackendStatusChanged() {
+    if (!mounted || !OfflineSyncService.instance.hasCheckedConnection) return;
+    if (!OfflineSyncService.instance.isOnline) {
+      setState(() {
+        // Clear Supabase snapshots instead of presenting stale server data.
+        _liveDonors = const [];
+        _liveRequests = const [];
+        _liveDrives = const [];
+        _liveFacilities = const [];
+        _liveDriveInterestCounts = {};
+        _liveLoading = false;
+        _liveLoadError = 'Connect to the internet to load live Community data.';
+        _refreshCounts();
+      });
+    } else {
+      unawaited(_loadLiveData());
+    }
   }
 
   void _refreshCounts() {
@@ -289,6 +311,11 @@ class _FindDonorPageState extends State<FindDonorPage> {
     final supabase = AppRepository.supabase;
 
     if (!mounted || !AppRepository.isLive || supabase == null) return;
+    if (OfflineSyncService.instance.hasCheckedConnection &&
+        !OfflineSyncService.instance.isOnline) {
+      _onBackendStatusChanged();
+      return;
+    }
 
     if (_liveLoadInProgress) {
       _refreshLiveDataAfterLoad = true;
@@ -361,9 +388,18 @@ class _FindDonorPageState extends State<FindDonorPage> {
       if (!mounted) return;
 
       setState(() {
+        // A failed network read must not leave last-known server data visible.
+        _liveDonors = const [];
+        _liveRequests = const [];
+        _liveDrives = const [];
+        _liveFacilities = const [];
+        _liveDriveInterestCounts = {};
         _liveLoading = false;
-        _liveLoadError = 'Could not load Community data. Please retry.';
+        _liveLoadError =
+            'Community data is unavailable. Check your internet connection and retry.';
+        _refreshCounts();
       });
+      unawaited(OfflineSyncService.instance.checkNow());
     } finally {
       _liveLoadInProgress = false;
       if (_refreshLiveDataAfterLoad && mounted) {

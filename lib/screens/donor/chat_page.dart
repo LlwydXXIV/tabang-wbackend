@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
 import '../../core/app_repo.dart';
+import '../../core/offline_sync_service.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
@@ -12,6 +13,7 @@ import '../../widgets/chapter_identity.dart';
 import '../../widgets/illustrations.dart';
 import '../../widgets/photo.dart';
 import '../../widgets/user_record_dialog.dart';
+import '../../widgets/offline_status_banner.dart';
 
 /// How the conversation list is ordered. Both modes sort the chapter thread
 /// alongside people; it is an organization, not an exception to the list.
@@ -78,7 +80,29 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     _selectedThreadId = widget.initialThreadId;
+    OfflineSyncService.instance.addListener(_onOfflineStateChanged);
     if (AppRepository.isLive) _loadLiveThreads();
+  }
+
+  void _onOfflineStateChanged() {
+    if (!mounted) return;
+    final offline = OfflineSyncService.instance;
+    if (offline.hasCheckedConnection && !offline.isOnline) {
+      setState(() {
+        // Never keep a last-known server snapshot visible while disconnected.
+        _liveThreads = const [];
+        _liveLoading = false;
+        _liveError = 'Connect to the internet to reload conversations.';
+      });
+    } else if (offline.isOnline) {
+      if (_liveThreads.isEmpty || _liveError != null) {
+        unawaited(_loadLiveThreads());
+      } else {
+        setState(() {});
+      }
+    } else {
+      setState(() {});
+    }
   }
 
   @override
@@ -99,6 +123,7 @@ class _ChatPageState extends State<ChatPage> {
     _search.dispose();
     _scroll.dispose();
     _liveComposer.dispose();
+    OfflineSyncService.instance.removeListener(_onOfflineStateChanged);
     super.dispose();
   }
 
@@ -113,6 +138,8 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _loadLiveThreads({String? selectThreadId}) async {
     final live = AppRepository.supabase;
     if (live == null) return;
+    final offline = OfflineSyncService.instance;
+    if (offline.hasCheckedConnection && !offline.isOnline) return;
     if (mounted) {
       setState(() {
         _liveLoading = true;
@@ -134,29 +161,45 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
+        _liveThreads = const [];
         _liveLoading = false;
-        _liveError = error.toString();
+        _liveError = 'Could not load conversations. Check your internet connection.';
       });
+      unawaited(OfflineSyncService.instance.checkNow());
     }
   }
 
   Future<void> _sendLiveMessage() async {
     final live = AppRepository.supabase;
-    final thread = _liveThread(_selectedThreadId);
+    final threadId = _selectedThreadId;
     final message = _liveComposer.text.trim();
-    if (live == null || thread == null || message.isEmpty || _liveSending) {
+    if (live == null || threadId == null || message.isEmpty || _liveSending) {
       return;
     }
     setState(() => _liveSending = true);
     try {
-      await live.sendChatMessage(threadId: thread.id, text: message);
+      final queued = await OfflineSyncService.instance.sendChatMessage(
+        threadId: threadId,
+        text: message,
+      );
+      if (!mounted) return;
       _liveComposer.clear();
-      await _loadLiveThreads(selectThreadId: thread.id);
+      if (queued) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Message saved securely. It will be sent when the connection returns.',
+            ),
+          ),
+        );
+      } else {
+        await _loadLiveThreads(selectThreadId: threadId);
+      }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Message was not sent: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Message not saved: $error')),
+        );
       }
     } finally {
       if (mounted) setState(() => _liveSending = false);
@@ -179,6 +222,12 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _showLiveNewConversationDialog() async {
     final live = AppRepository.supabase;
     if (live == null || !widget.allowNewConversation) return;
+    if (!await showInternetRequiredDialog(
+      context,
+      action: 'load registered accounts and start a new conversation',
+    )) {
+      return;
+    }
 
     List<ChatContact> contacts;
     try {
@@ -326,7 +375,116 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget _buildOfflineChatView(BuildContext context) {
+    final threadId = _selectedThreadId;
+    final pending = OfflineSyncService.instance.pendingMessages
+        .where((message) => message.threadId == threadId)
+        .toList(growable: false);
+
+    return Column(
+      children: [
+        Material(
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: const ListTile(
+            leading: Icon(Icons.cloud_off_outlined),
+            title: Text('Offline conversation'),
+            subtitle: Text(
+              'Message history and account details are hidden until you reconnect.',
+            ),
+          ),
+        ),
+        Expanded(
+          child: pending.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      threadId == null
+                          ? 'Connect to the internet to load your registered conversations.'
+                          : 'Write a message below. It will be stored securely and sent after reconnection.',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: pending.length,
+                  itemBuilder: (context, index) {
+                    final message = pending[index];
+                    return Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(message.text),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Pending · will send when online',
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _liveComposer,
+                  enabled: threadId != null,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: 4000,
+                  decoration: const InputDecoration(
+                    hintText: 'Write a message',
+                    border: OutlineInputBorder(),
+                    counterText: '',
+                  ),
+                  onSubmitted: (_) => _sendLiveMessage(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                onPressed: threadId == null || _liveSending
+                    ? null
+                    : _sendLiveMessage,
+                icon: _liveSending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildLiveChatView(BuildContext context) {
+    final offline = OfflineSyncService.instance;
+    if (offline.hasCheckedConnection && !offline.isOnline) {
+      return _buildOfflineChatView(context);
+    }
     final selected = _liveThread(_selectedThreadId);
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 820;

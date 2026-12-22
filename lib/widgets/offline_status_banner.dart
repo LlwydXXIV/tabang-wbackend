@@ -1,0 +1,96 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../core/app_repo.dart';
+import '../core/offline_sync_service.dart';
+
+class OfflineStatusBanner extends StatelessWidget {
+  const OfflineStatusBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: OfflineSyncService.instance,
+      builder: (context, _) {
+        final offline = OfflineSyncService.instance;
+        if (!AppRepository.isLive ||
+            !offline.hasCheckedConnection ||
+            offline.isOnline) {
+          return const SizedBox.shrink();
+        }
+
+        final colors = Theme.of(context).colorScheme;
+        final pending = offline.pendingCount;
+        return Material(
+          color: colors.secondaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Row(
+              children: [
+                Icon(Icons.cloud_off_outlined, color: colors.onSecondaryContainer),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    pending == 0
+                        ? 'Offline — live data is hidden. The barangay map remains available.'
+                        : 'Offline — live data is hidden. $pending change(s) saved securely for sync.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.onSecondaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Check connection',
+                  onPressed: offline.isChecking
+                      ? null
+                      : () => unawaited(offline.checkNow()),
+                  icon: const Icon(Icons.refresh),
+                  color: colors.onSecondaryContainer,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Dialog for actions that cannot safely be replayed from a local queue.
+Future<bool> showInternetRequiredDialog(
+  BuildContext context, {
+  required String action,
+}) async {
+  final offline = OfflineSyncService.instance;
+  if (offline.isOnline) return true;
+
+  final retry = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      icon: const Icon(Icons.wifi_off_outlined),
+      title: const Text('Internet connection required'),
+      content: Text(
+        'To $action, TABANG needs to verify the live account and server state. '
+        'Connect to the internet, then try again. This action has not been submitted.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          icon: const Icon(Icons.refresh),
+          label: const Text('Retry connection'),
+        ),
+      ],
+    ),
+  );
+
+  if (retry != true) return false;
+  await offline.checkNow();
+  return offline.isOnline;
+}

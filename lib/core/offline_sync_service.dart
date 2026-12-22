@@ -1,0 +1,390 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'supabase/supabase_repository.dart';
+
+@immutable
+class PendingChatMessage {
+  const PendingChatMessage({
+    required this.id,
+    required this.threadId,
+    required this.text,
+    required this.createdAt,
+    this.asChapter = false,
+  });
+
+  final String id;
+  final String threadId;
+  final String text;
+  final DateTime createdAt;
+  final bool asChapter;
+
+  factory PendingChatMessage.fromJson(Map<String, dynamic> json) {
+    return PendingChatMessage(
+      id: json['id'] as String,
+      threadId: json['threadId'] as String,
+      text: json['text'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      asChapter: json['asChapter'] as bool? ?? false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'threadId': threadId,
+    'text': text,
+    'createdAt': createdAt.toIso8601String(),
+    'asChapter': asChapter,
+  };
+}
+
+/// Checks actual Supabase reachability and maintains an encrypted retry outbox.
+/// Only messages in existing threads and whitelisted self-profile edits are
+/// queued. New threads, uploaded files, requests, and staff/inventory changes
+/// require a live server transaction and are not guessed or replayed offline.
+class OfflineSyncService extends ChangeNotifier {
+  OfflineSyncService._();
+
+  static final OfflineSyncService instance = OfflineSyncService._();
+
+  final FlutterSecureStorage _storage = FlutterSecureStorage();
+  final Random _random = Random.secure();
+  final List<PendingChatMessage> _messages = [];
+  final Map<String, dynamic> _profilePatch = {};
+
+  SupabaseRepository? _repository;
+  String? _userId;
+  Timer? _timer;
+  bool _isOnline = false;
+  bool _hasCheckedConnection = false;
+  bool _isChecking = false;
+  bool _isFlushing = false;
+  bool _storageReady = false;
+  String? _storageError;
+  String? _lastSyncError;
+
+  bool get isOnline => _isOnline;
+  bool get hasCheckedConnection => _hasCheckedConnection;
+  bool get isChecking => _isChecking;
+  bool get storageReady => _storageReady;
+  String? get storageError => _storageError;
+  String? get lastSyncError => _lastSyncError;
+  int get pendingCount => _messages.length + (_profilePatch.isEmpty ? 0 : 1);
+  List<PendingChatMessage> get pendingMessages => List.unmodifiable(_messages);
+
+  String? get _storageKey =>
+      _userId == null ? null : 'tabang_offline_outbox_$_userId';
+
+  Future<void> start({
+    required String userId,
+    required SupabaseRepository repository,
+  }) async {
+    if (_userId == userId &&
+        identical(_repository, repository) &&
+        _timer != null) {
+      unawaited(checkNow());
+      return;
+    }
+
+    _timer?.cancel();
+    _repository = repository;
+    _userId = userId;
+    _isOnline = false;
+    _hasCheckedConnection = false;
+    _messages.clear();
+    _profilePatch.clear();
+    _storageReady = false;
+    _storageError = null;
+    _lastSyncError = null;
+
+    await _loadOutbox();
+    await checkNow();
+    _timer = Timer.periodic(
+      const Duration(seconds: 25),
+      (_) => unawaited(checkNow()),
+    );
+    notifyListeners();
+  }
+
+  /// Sign-out stops monitoring but deliberately preserves the encrypted queue.
+  Future<void> stop() async {
+    _timer?.cancel();
+    _timer = null;
+    _repository = null;
+    _userId = null;
+    _messages.clear();
+    _profilePatch.clear();
+    _isOnline = false;
+    _hasCheckedConnection = false;
+    _storageReady = false;
+    notifyListeners();
+  }
+
+  Future<void> _loadOutbox() async {
+    final key = _storageKey;
+    if (key == null) return;
+    try {
+      final raw = await _storage.read(key: key);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final messages = decoded['messages'] as List<dynamic>? ?? const [];
+        _messages
+          ..clear()
+          ..addAll(
+            messages.map(
+              (item) => PendingChatMessage.fromJson(
+                Map<String, dynamic>.from(item as Map),
+              ),
+            ),
+          );
+        final patch = decoded['profilePatch'];
+        if (patch is Map) {
+          _profilePatch
+            ..clear()
+            ..addAll(Map<String, dynamic>.from(patch));
+        }
+      }
+      _storageReady = true;
+      _storageError = null;
+    } catch (error) {
+      _storageReady = false;
+      _storageError = error.toString();
+    }
+    notifyListeners();
+  }
+
+  Future<void> _persistOutbox() async {
+    final key = _storageKey;
+    if (key == null || !_storageReady) {
+      throw StateError(
+        _storageError ??
+            'Secure offline storage is not ready. Reconnect and retry.',
+      );
+    }
+    await _storage.write(
+      key: key,
+      value: jsonEncode({
+        'messages': _messages.map((message) => message.toJson()).toList(),
+        'profilePatch': _profilePatch,
+      }),
+    );
+  }
+
+  Future<bool> checkNow() async {
+    if (_isChecking) return _isOnline;
+    final repository = _repository;
+    final userId = _userId;
+    if (repository == null || userId == null) return false;
+
+    _isChecking = true;
+    bool reachable;
+    try {
+      await repository
+          .checkBackendConnection(userId)
+          .timeout(const Duration(seconds: 8));
+      reachable = true;
+    } catch (_) {
+      reachable = false;
+    } finally {
+      _isChecking = false;
+    }
+
+    final changed = !_hasCheckedConnection || reachable != _isOnline;
+    _hasCheckedConnection = true;
+    _isOnline = reachable;
+    if (changed) notifyListeners();
+
+    if (reachable) await _flushPending();
+    return _isOnline;
+  }
+
+  Future<bool> _probe() async {
+    final repository = _repository;
+    final userId = _userId;
+    if (repository == null || userId == null) return false;
+    try {
+      await repository
+          .checkBackendConnection(userId)
+          .timeout(const Duration(seconds: 8));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns true when queued, false when the server accepted the message now.
+  /// The UUID is stored and reused on every retry for duplicate-safe delivery.
+  Future<bool> sendChatMessage({
+    required String threadId,
+    required String text,
+    bool asChapter = false,
+  }) async {
+    final cleanText = text.trim();
+    if (cleanText.isEmpty || cleanText.length > 4000) {
+      throw ArgumentError('Messages must contain 1–4000 characters.');
+    }
+    final repository = _repository;
+    if (repository == null || _userId == null) {
+      throw StateError('Sign in again before sending messages.');
+    }
+    if (!_storageReady) await _loadOutbox();
+    if (!_storageReady) {
+      throw StateError(
+        'Secure offline storage is unavailable. Check your connection and retry.',
+      );
+    }
+
+    final id = _newUuid();
+    if (_isOnline) {
+      try {
+        await repository.sendChatMessage(
+          threadId: threadId,
+          text: cleanText,
+          asChapter: asChapter,
+          clientMessageId: id,
+        );
+        return false;
+      } catch (error) {
+        if (await _probe()) rethrow;
+        _isOnline = false;
+        _hasCheckedConnection = true;
+        notifyListeners();
+      }
+    }
+
+    _messages.add(
+      PendingChatMessage(
+        id: id,
+        threadId: threadId,
+        text: cleanText,
+        createdAt: DateTime.now(),
+        asChapter: asChapter,
+      ),
+    );
+    await _persistOutbox();
+    notifyListeners();
+    return true;
+  }
+
+  /// Returns true when the profile patch was queued rather than sent immediately.
+  /// Multiple edits merge so reconnect applies only the latest field values.
+  Future<bool> saveProfilePatch(Map<String, dynamic> patch) async {
+    const allowed = <String>{
+      'first_name',
+      'middle_name',
+      'last_name',
+      'phone',
+      'share_barangay',
+      'notify_requests',
+      'notify_chat',
+      'notify_news',
+      'photo_path',
+    };
+    if (patch.isEmpty || patch.keys.any((key) => !allowed.contains(key))) {
+      throw ArgumentError('Only supported self-profile fields can be queued.');
+    }
+    final repository = _repository;
+    if (repository == null || _userId == null) {
+      throw StateError('Sign in again before editing your profile.');
+    }
+    if (!_storageReady) await _loadOutbox();
+    if (!_storageReady) {
+      throw StateError(
+        'Secure offline storage is unavailable. Check your connection and retry.',
+      );
+    }
+
+    if (_isOnline) {
+      try {
+        await repository.updateOwnProfilePatch(patch);
+        return false;
+      } catch (error) {
+        if (await _probe()) rethrow;
+        _isOnline = false;
+        _hasCheckedConnection = true;
+        notifyListeners();
+      }
+    }
+
+    _profilePatch.addAll(patch);
+    await _persistOutbox();
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> _flushPending() async {
+    final repository = _repository;
+    if (_isFlushing ||
+        !_isOnline ||
+        repository == null ||
+        _userId == null ||
+        !_storageReady ||
+        pendingCount == 0) {
+      return;
+    }
+
+    _isFlushing = true;
+    try {
+      if (_profilePatch.isNotEmpty) {
+        final patch = Map<String, dynamic>.from(_profilePatch);
+        try {
+          await repository.updateOwnProfilePatch(patch);
+          _profilePatch.clear();
+          await _persistOutbox();
+          _lastSyncError = null;
+          notifyListeners();
+        } catch (error) {
+          if (!await _probe()) {
+            _isOnline = false;
+            notifyListeners();
+          } else {
+            _lastSyncError = 'A profile update needs your attention: $error';
+            notifyListeners();
+          }
+          return;
+        }
+      }
+
+      while (_messages.isNotEmpty && _isOnline) {
+        final message = _messages.first;
+        try {
+          await repository.sendChatMessage(
+            threadId: message.threadId,
+            text: message.text,
+            asChapter: message.asChapter,
+            clientMessageId: message.id,
+          );
+          _messages.removeAt(0);
+          await _persistOutbox();
+          _lastSyncError = null;
+          notifyListeners();
+        } catch (error) {
+          if (!await _probe()) {
+            _isOnline = false;
+            notifyListeners();
+          } else {
+            _lastSyncError = 'A queued message could not be sent: $error';
+            notifyListeners();
+          }
+          return;
+        }
+      }
+    } finally {
+      _isFlushing = false;
+    }
+  }
+
+  String _newUuid() {
+    final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes
+        .map((value) => value.toRadixString(16).padLeft(2, '0'))
+        .toList();
+    return '${hex.sublist(0, 4).join()}-${hex.sublist(4, 6).join()}-${hex.sublist(6, 8).join()}-${hex.sublist(8, 10).join()}-${hex.sublist(10, 16).join()}';
+  }
+}

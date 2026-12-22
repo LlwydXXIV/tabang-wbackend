@@ -5,6 +5,7 @@ import 'core/supabase/supabase_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/app_repo.dart';
+import 'core/offline_sync_service.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
@@ -19,6 +20,7 @@ import 'screens/admin/admin_shell.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/layout.dart';
+import 'widgets/offline_status_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -78,6 +80,7 @@ class _TabangAppState extends State<TabangApp> {
 
         try {
           if (event.userId == null) {
+            await OfflineSyncService.instance.stop();
             if (!mounted) return;
             setState(() {
               _user = null;
@@ -100,6 +103,14 @@ class _TabangAppState extends State<TabangApp> {
           }
 
           final user = await repository.currentUser();
+          if (user != null) {
+            unawaited(OfflineSyncService.instance.start(
+              userId: user.id,
+              repository: repository,
+            ));
+          } else {
+            await OfflineSyncService.instance.stop();
+          }
 
           if (!mounted || revision != _authStateRevision) return;
 
@@ -134,6 +145,14 @@ class _TabangAppState extends State<TabangApp> {
 
     try {
       final user = await repository.currentUser();
+      if (user != null) {
+        unawaited(OfflineSyncService.instance.start(
+          userId: user.id,
+          repository: repository,
+        ));
+      } else {
+        await OfflineSyncService.instance.stop();
+      }
 
       if (!mounted || revision != _authStateRevision) return;
 
@@ -155,6 +174,7 @@ class _TabangAppState extends State<TabangApp> {
   @override
   void dispose() {
     _authSubscription?.cancel();
+    unawaited(OfflineSyncService.instance.stop());
     super.dispose();
   }
 
@@ -184,7 +204,14 @@ class _TabangAppState extends State<TabangApp> {
           gradient: TabangGradients.page(context),
           color: Theme.of(context).scaffoldBackgroundColor,
         ),
-        child: SafeArea(child: child ?? const SizedBox.shrink()),
+        child: SafeArea(
+          child: Column(
+            children: [
+              const OfflineStatusBanner(),
+              Expanded(child: child ?? const SizedBox.shrink()),
+            ],
+          ),
+        ),
       ),
       home: _sessionLoading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))

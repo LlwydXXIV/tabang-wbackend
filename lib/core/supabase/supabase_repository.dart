@@ -337,6 +337,46 @@ class SupabaseRepository {
     );
   }
 
+  /// Verify actual Supabase reachability through the signed-in user's RLS row.
+  /// A Wi-Fi/mobile connection alone does not mean the backend is reachable.
+  Future<void> checkBackendConnection(String userId) async {
+    final c = client;
+    if (c == null) {
+      throw StateError('Backend reachability requires a SupabaseClient.');
+    }
+    if (auth.currentUser?.id != userId) {
+      throw StateError('The signed-in account changed.');
+    }
+    await c
+        .from('profiles')
+        .select('id')
+        .eq('id', userId)
+        .single()
+        .timeout(const Duration(seconds: 6));
+  }
+
+  /// Applies a patch containing only fields allowed by update_own_profile.
+  Future<AppUser> updateOwnProfilePatch(Map<String, dynamic> patch) async {
+    const allowed = <String>{
+      'first_name',
+      'middle_name',
+      'last_name',
+      'phone',
+      'share_barangay',
+      'notify_requests',
+      'notify_chat',
+      'notify_news',
+      'photo_path',
+    };
+    if (patch.isEmpty || patch.keys.any((key) => !allowed.contains(key))) {
+      throw ArgumentError('The profile patch contains unsupported fields.');
+    }
+    final result = await rpc.call('update_own_profile', params: patch);
+    return RowMappers.appUserFromRow(
+      _singleRpcRow(result, 'update_own_profile'),
+    );
+  }
+
   Map<String, dynamic> _singleRpcRow(Object? result, String functionName) {
     if (result is Map) return Map<String, dynamic>.from(result);
     if (result is List && result.isNotEmpty && result.first is Map) {
@@ -517,6 +557,7 @@ class SupabaseRepository {
     required String threadId,
     required String text,
     bool asChapter = false,
+    String? clientMessageId,
   }) async {
     final result = await rpc.call(
       'send_message',
@@ -524,6 +565,7 @@ class SupabaseRepository {
         'p_thread_id': threadId,
         'p_text': text,
         'p_as_chapter': asChapter,
+        if (clientMessageId != null) 'p_client_message_id': clientMessageId,
       },
     );
 
