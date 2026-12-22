@@ -99,6 +99,7 @@ class _OfflineStatusBannerState extends State<OfflineStatusBanner> {
             : colors.onSecondaryContainer;
 
         return AnimatedSize(
+          key: const ValueKey('offlineStatusBannerViewport'),
           duration: _fadeDuration,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
