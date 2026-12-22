@@ -150,18 +150,21 @@ class _OfflineStatusBannerState extends State<OfflineStatusBanner> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            IconButton(
-                              tooltip: 'Check connection',
-                              onPressed: offline.isChecking
-                                  ? null
-                                  : () {
-                                      _showAgain();
-                                      unawaited(
-                                        offline.checkNow(retryPending: true),
-                                      );
-                                    },
-                              icon: const Icon(Icons.refresh),
-                              color: foreground,
+                            Semantics(
+                              label: 'Check connection',
+                              button: true,
+                              child: IconButton(
+                                onPressed: offline.isChecking
+                                    ? null
+                                    : () {
+                                        _showAgain();
+                                        unawaited(
+                                          offline.checkNow(retryPending: true),
+                                        );
+                                      },
+                                icon: const Icon(Icons.refresh),
+                                color: foreground,
+                              ),
                             ),
                           ],
                         ),
