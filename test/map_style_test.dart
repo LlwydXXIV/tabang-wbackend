@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabang/widgets/digos_vector_map.dart';
+import 'package:tabang/theme.dart';
 
 /// Applies a Flutter [ColorFilter.matrix] (3x5, 0–255 offsets) to an RGB
 /// triple and clamps the result, mirroring what the raster layer renders.
@@ -42,14 +43,14 @@ void main() {
       expect((land[0] - land[2]).abs(), lessThan(15));
     });
 
-    test('keeps water blue and parks green', () {
+    test('converts water and parks to neutral grayscale', () {
       final water = _apply(filter, [170, 211, 223]);
-      expect(water[2], greaterThan(water[0]));
-      expect(water[2], greaterThan(water[1]));
-
       final forest = _apply(filter, [173, 209, 158]);
-      expect(forest[1], greaterThan(forest[0]));
-      expect(forest[1], greaterThan(forest[2]));
+
+      for (final pixel in [water, forest]) {
+        expect((pixel[0] - pixel[1]).abs(), lessThan(0.01));
+        expect((pixel[1] - pixel[2]).abs(), lessThan(0.01));
+      }
     });
 
     test('turns white roads dark and keeps baked-in labels muted', () {
@@ -200,4 +201,49 @@ void main() {
       expect(mask.contains(const Offset(1200, 1180)), isTrue);
     });
   });
+  group('dark app palette', () {
+    test('all Material semantic and surface roles are grayscale', () {
+      final scheme = TabangTheme.dark.colorScheme;
+      final colors = [
+        scheme.primary,
+        scheme.onPrimary,
+        scheme.primaryContainer,
+        scheme.onPrimaryContainer,
+        scheme.secondary,
+        scheme.onSecondary,
+        scheme.secondaryContainer,
+        scheme.onSecondaryContainer,
+        scheme.tertiary,
+        scheme.onTertiary,
+        scheme.tertiaryContainer,
+        scheme.onTertiaryContainer,
+        scheme.error,
+        scheme.onError,
+        scheme.errorContainer,
+        scheme.onErrorContainer,
+        scheme.surface,
+        scheme.onSurface,
+        scheme.surfaceDim,
+        scheme.surfaceBright,
+        scheme.surfaceContainerLowest,
+        scheme.surfaceContainerLow,
+        scheme.surfaceContainer,
+        scheme.surfaceContainerHigh,
+        scheme.surfaceContainerHighest,
+        scheme.onSurfaceVariant,
+        scheme.outline,
+        scheme.outlineVariant,
+        scheme.inverseSurface,
+        scheme.onInverseSurface,
+        scheme.inversePrimary,
+        scheme.surfaceTint,
+      ];
+
+      for (final color in colors) {
+        expect(color.red, color.green, reason: 'red/green differ for $color');
+        expect(color.green, color.blue, reason: 'green/blue differ for $color');
+      }
+    });
+  });
+
 }
