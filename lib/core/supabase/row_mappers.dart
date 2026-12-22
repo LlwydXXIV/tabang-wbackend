@@ -104,19 +104,19 @@ class RowMappers {
   /// not in this map must go through a dedicated RPC.
   static Map<String, dynamic> appUserToSelfUpdate(AppUser user) {
     return {
-      'first_name': user.firstName,
-      'middle_name': user.middleName,
-      'last_name': user.lastName,
-      'alias': user.alias,
-      'phone': user.phone,
-      'barangay': user.barangay,
-      'blood_type': _bloodTypeToDb(user.bloodType),
-      'weight_kg': user.weightKg,
-      'share_barangay': user.shareBarangay,
-      'notify_requests': user.notifyRequests,
-      'notify_chat': user.notifyChat,
-      'notify_news': user.notifyNews,
-      'photo_path': user.photoAsset,
+      'p_first_name': user.firstName,
+      'p_middle_name': user.middleName,
+      'p_last_name': user.lastName,
+      'p_alias': user.alias,
+      'p_phone': user.phone,
+      'p_barangay': user.barangay,
+      'p_blood_type': _bloodTypeToDb(user.bloodType),
+      'p_weight_kg': user.weightKg,
+      'p_share_barangay': user.shareBarangay,
+      'p_notify_requests': user.notifyRequests,
+      'p_notify_chat': user.notifyChat,
+      'p_notify_news': user.notifyNews,
+      'p_photo_path': user.photoAsset,
     };
   }
 
