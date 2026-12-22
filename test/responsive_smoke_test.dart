@@ -429,7 +429,10 @@ void main() {
     // the actual animated width is large enough, and the page must retain its
     // slim inset instead of being pushed by a temporary hover.
     final pinControl = find.byTooltip('Pin sidebar');
-    await tester.sendMouseMove(tester.getCenter(pinControl));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(pinControl));
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(pinControl));
     await tester.pump(const Duration(milliseconds: 70));
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
@@ -439,7 +442,7 @@ void main() {
       74,
       reason: 'hover expansion stays an overlay when the rail is not pinned',
     );
-    await tester.sendMouseMove(const Offset(500, 120));
+    await mouse.moveTo(const Offset(500, 120));
     await tester.pumpAndSettle();
     expect(find.text('Digos City'), findsNothing);
     expect(tester.takeException(), isNull);
