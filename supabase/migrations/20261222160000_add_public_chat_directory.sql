@@ -5,7 +5,7 @@
 -- returns email, legal name, phone, health information or deleted accounts.
 
 create or replace view public.chat_directory_public
-with (security_barrier = true)
+with (security_barrier = true, security_invoker = false)
 as
 select
   p.id as user_id,
