@@ -373,6 +373,25 @@ void main() {
     expect(itemRect.width, lessThan(80));
     expect(tester.takeException(), isNull);
 
+    // Hovering opens an unpinned rail as an overlay. Labels must wait until
+    // the actual animated width is large enough, and the page must retain its
+    // slim inset instead of being pushed by a temporary hover.
+    final pinControl = find.byTooltip('Pin sidebar');
+    await tester.sendMouseMove(tester.getCenter(pinControl));
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.text('Digos City'), findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
+      74,
+      reason: 'hover expansion stays an overlay when the rail is not pinned',
+    );
+    await tester.sendMouseMove(const Offset(500, 120));
+    await tester.pumpAndSettle();
+    expect(find.text('Digos City'), findsNothing);
+    expect(tester.takeException(), isNull);
+
     // Collapsing the rail used to remove the only pin control with it, so an
     // unpinned rail could never be pinned open again. The compact pin stays
     // reachable under the logo.
