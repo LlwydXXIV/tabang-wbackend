@@ -892,8 +892,8 @@ class _ProfilePageState extends State<ProfilePage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    LayoutBuilder(
-                      builder: (context, constraints) {
+                    Builder(
+                      builder: (context) {
                         final firstNameField = TextFormField(
                           controller: firstNameController,
                           textCapitalization: TextCapitalization.words,
@@ -917,22 +917,11 @@ class _ProfilePageState extends State<ProfilePage> {
                               : null,
                         );
 
-                        if (constraints.maxWidth < 400) {
-                          return Column(
-                            children: [
-                              firstNameField,
-                              const SizedBox(height: TabangSpace.md),
-                              lastNameField,
-                            ],
-                          );
-                        }
-
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        return Column(
                           children: [
-                            Expanded(child: firstNameField),
-                            const SizedBox(width: TabangSpace.md),
-                            Expanded(child: lastNameField),
+                            firstNameField,
+                            const SizedBox(height: TabangSpace.md),
+                            lastNameField,
                           ],
                         );
                       },
