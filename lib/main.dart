@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'core/supabase/supabase_repository.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -14,7 +13,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 
 import 'core/models.dart';
-import 'core/repository.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/donor/donor_shell.dart';
 import 'screens/admin/admin_shell.dart';
