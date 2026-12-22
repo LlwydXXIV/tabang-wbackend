@@ -936,7 +936,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // Barangay fills: donor density, with hover and selection states.
                       ValueListenableBuilder<int?>(
                         valueListenable: _hoveredId,
-                        builder: (context, hoveredId, child) => PolygonLayer(
+                        builder: (context, hoveredId, _) => PolygonLayer(
                           simplificationTolerance: 0.8,
                           polygons: [
                             for (final feature in _features)
@@ -951,7 +951,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // the stroke is near-opaque against the dark raster.
                       ValueListenableBuilder<double>(
                         valueListenable: _zoomNotifier,
-                        builder: (context, zoom, child) {
+                        builder: (context, zoom, _) {
                           final internalWidth = _lerp(zoom, 9, 1.5, 18, 3.0);
                           return PolylineLayer(
                             simplificationTolerance: 0.8,
@@ -976,7 +976,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // Heavy outer city border.
                       ValueListenableBuilder<double>(
                         valueListenable: _zoomNotifier,
-                        builder: (context, zoom, child) {
+                        builder: (context, zoom, _) {
                           final outerWidth = _lerp(zoom, 9, 2.6, 18, 4.6);
                           return PolylineLayer(
                             simplificationTolerance: 0.8,
@@ -1001,7 +1001,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       if (widget.drives.isNotEmpty)
                         ValueListenableBuilder<double>(
                           valueListenable: _zoomNotifier,
-                          builder: (context, zoom, child) {
+                          builder: (context, zoom, _) {
                             final pinScale = _lerp(zoom, 10.5, 0.62, 14, 1.0);
                             return MarkerLayer(
                               markers: _driveMarkers(dark, pinScale),
@@ -1014,7 +1014,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // rebased into the nudged map frame first.
                       ValueListenableBuilder<double>(
                         valueListenable: _zoomNotifier,
-                        builder: (context, zoom, child) {
+                        builder: (context, zoom, _) {
                           final pinScale = _lerp(zoom, 10.5, 0.62, 14, 1.0);
                           return MarkerLayer(
                             markers: [
@@ -1039,7 +1039,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // on the map at every zoom, exactly like the standalone map.
                       ValueListenableBuilder<double>(
                         valueListenable: _zoomNotifier,
-                        builder: (context, zoom, child) {
+                        builder: (context, zoom, _) {
                           final labelSize = _lerp(zoom, 10.5, 9.5, 18, 15);
                           return MarkerLayer(markers: _labelMarkers(labelSize));
                         },
