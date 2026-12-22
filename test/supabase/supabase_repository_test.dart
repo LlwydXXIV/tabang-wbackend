@@ -587,6 +587,28 @@ void main() {
       );
     });
 
+    test('chatDirectory reads only the safe public Supabase projection', () async {
+      reader.tables['chat_directory_public'] = [
+        {
+          'user_id': '11111111-1111-4111-8111-111111111111',
+          'alias': 'Donor #001',
+          'role': 'donor',
+          'barangay': 'Zone 1',
+          'photo_path': null,
+        },
+      ];
+
+      final contacts = await repo.chatDirectory();
+
+      expect(reader.calls.single.table, 'chat_directory_public');
+      expect(reader.calls.single.orderBy, 'alias');
+      expect(contacts, hasLength(1));
+      expect(contacts.single.id, '11111111-1111-4111-8111-111111111111');
+      expect(contacts.single.alias, 'Donor #001');
+      expect(contacts.single.role, UserRole.donor);
+      expect(contacts.single.barangay, 'Zone 1');
+    });
+
     test('getAllUsers returns only non-deleted Supabase profiles', () async {
       reader.tables['profiles'] = [
         {
