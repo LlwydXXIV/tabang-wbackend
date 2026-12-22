@@ -411,6 +411,9 @@ class _ChatPageState extends State<ChatPage> {
                   itemCount: pending.length,
                   itemBuilder: (context, index) {
                     final message = pending[index];
+                    final scheme = Theme.of(context).colorScheme;
+                    final dark =
+                        Theme.of(context).brightness == Brightness.dark;
                     return Align(
                       alignment: Alignment.centerRight,
                       child: Container(
@@ -421,17 +424,36 @@ class _ChatPageState extends State<ChatPage> {
                           vertical: 9,
                         ),
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.primaryContainer,
+                          color: dark
+                              ? const Color(0xFF454545)
+                              : scheme.primaryContainer,
                           borderRadius: BorderRadius.circular(14),
+                          border: dark
+                              ? Border.all(color: const Color(0xFF626262))
+                              : null,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text(message.text),
+                            Text(
+                              message.text,
+                              style: TextStyle(
+                                color: dark
+                                    ? const Color(0xFFF7F7F7)
+                                    : scheme.onSurface,
+                                fontSize: 14,
+                                height: 1.45,
+                              ),
+                            ),
                             const SizedBox(height: 3),
                             Text(
                               'Pending · will send when online',
-                              style: Theme.of(context).textTheme.labelSmall,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: dark
+                                        ? const Color(0xFFD0D0D0)
+                                        : scheme.onSurfaceVariant,
+                                  ),
                             ),
                           ],
                         ),
@@ -644,6 +666,11 @@ class _ChatPageState extends State<ChatPage> {
                                   final message = selected.messages[index];
                                   final mine =
                                       message.senderId == widget.user.id;
+                                  final scheme =
+                                      Theme.of(context).colorScheme;
+                                  final dark =
+                                      Theme.of(context).brightness ==
+                                      Brightness.dark;
                                   return Align(
                                     alignment: mine
                                         ? Alignment.centerRight
@@ -660,14 +687,19 @@ class _ChatPageState extends State<ChatPage> {
                                         vertical: 9,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: mine
-                                            ? Theme.of(context)
-                                                  .colorScheme
-                                                  .primaryContainer
-                                            : Theme.of(context)
-                                                  .colorScheme
-                                                  .surfaceContainerHighest,
+                                        color: dark
+                                            ? (mine
+                                                  ? const Color(0xFF454545)
+                                                  : const Color(0xFF292929))
+                                            : (mine
+                                                  ? scheme.primaryContainer
+                                                  : scheme.surfaceContainerHighest),
                                         borderRadius: BorderRadius.circular(14),
+                                        border: dark
+                                            ? Border.all(
+                                                color: const Color(0xFF626262),
+                                              )
+                                            : null,
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
@@ -678,9 +710,26 @@ class _ChatPageState extends State<ChatPage> {
                                               message.senderAlias,
                                               style: Theme.of(context)
                                                   .textTheme
-                                                  .labelSmall,
+                                                  .labelSmall
+                                                  ?.copyWith(
+                                                    color: dark
+                                                        ? const Color(
+                                                            0xFFDADADA,
+                                                          )
+                                                        : scheme.onSurfaceVariant,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
                                             ),
-                                          Text(message.text),
+                                          Text(
+                                            message.text,
+                                            style: TextStyle(
+                                              color: dark
+                                                  ? const Color(0xFFF7F7F7)
+                                                  : scheme.onSurface,
+                                              fontSize: 14,
+                                              height: 1.45,
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -1881,14 +1930,22 @@ class _ChatPageState extends State<ChatPage> {
               vertical: 10,
             ),
             decoration: BoxDecoration(
-              color: mine ? TabangColors.crimson : context.surface,
+              color: mine
+                  ? (context.isDark
+                        ? const Color(0xFF454545)
+                        : TabangColors.crimson)
+                  : context.surface,
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(TabangRadius.md),
                 topRight: const Radius.circular(TabangRadius.md),
                 bottomLeft: Radius.circular(mine ? TabangRadius.md : 3),
                 bottomRight: Radius.circular(mine ? 3 : TabangRadius.md),
               ),
-              border: mine ? null : Border.all(color: context.border),
+              border: mine && context.isDark
+                  ? Border.all(color: const Color(0xFF626262))
+                  : mine
+                  ? null
+                  : Border.all(color: context.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1929,7 +1986,7 @@ class _ChatPageState extends State<ChatPage> {
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
-                          color: mine
+                          color: mine || context.isDark
                               ? Colors.white.withValues(alpha: 0.88)
                               : TabangColors.info,
                         ),
