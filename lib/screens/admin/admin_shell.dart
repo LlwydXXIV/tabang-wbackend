@@ -409,6 +409,9 @@ class _AdminShellState extends State<AdminShell> {
     final slim = widget.compactNav;
     final railExpanded = wide && !slim && (_pinned || _hovering);
     final showLabels = railExpanded && _railSettled;
+    // Reserve the full rail only while pinned; hover expansion stays an overlay.
+    // The inset changes on pin/slim changes, never during the rail animation.
+    final contentInset = _pinned && !slim ? 232.0 : 68.0;
     final unreadMessages = _repoUnreadCount;
     final newIndices = _newIndices;
 
@@ -416,6 +419,7 @@ class _AdminShellState extends State<AdminShell> {
     // Desktop expansion overlays a fixed viewport, so maps and lists are not
     // re-laid out on every frame of the rail-width transition.
     final content = RepaintBoundary(
+      key: const ValueKey('adminShellPageViewport'),
       child: IndexedStack(
         index: _index,
         children: List<Widget>.generate(
@@ -537,7 +541,7 @@ class _AdminShellState extends State<AdminShell> {
           children: [
             Positioned.fill(
               child: Padding(
-                padding: const EdgeInsets.only(left: 74),
+                padding: EdgeInsets.only(left: contentInset),
                 child: content,
               ),
             ),
