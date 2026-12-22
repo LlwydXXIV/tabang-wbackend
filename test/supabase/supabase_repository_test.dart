@@ -594,7 +594,6 @@ void main() {
           'alias': 'Donor #001',
           'role': 'donor',
           'barangay': 'Zone 1',
-          'photo_path': null,
         },
       ];
 
