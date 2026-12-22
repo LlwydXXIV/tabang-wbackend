@@ -17,10 +17,11 @@ import '../../widgets/user_record_dialog.dart';
 /// alongside people; it is an organization, not an exception to the list.
 enum _ThreadSort { recent, alpha }
 
-/// Messaging between donors and recipients.
+/// Messaging between registered TABANG accounts.
 ///
-/// Preserves the original two-pane layout and search. Messages, reports and
-/// blocks persist in the repository. The double-blind rule from p.34 of the
+/// Live conversations are loaded from Supabase. The in-memory demo profiles
+/// are deliberately not exposed in this tab. The double-blind rule from p.34
+/// of the
 /// paper is enforced bilaterally: one participant requests a reveal, the other
 /// must accept before real names and contact details are shown. Reports appear
 /// in the staff moderation queue, and a 48-hour re-block cooldown matches the
@@ -708,6 +709,8 @@ class _ChatPageState extends State<ChatPage> {
     return _buildLiveChatView(context);
   }
 
+  // Kept for the older local chat components, but never called by build().
+  // ignore: unused_element
   Widget _legacyInMemoryBuild(BuildContext context) {
     final threads = _threads;
     final active = _active;
