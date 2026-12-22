@@ -13,6 +13,7 @@ import 'package:tabang/screens/donor/discover_page.dart';
 import 'package:tabang/screens/donor/donor_shell.dart';
 import 'package:tabang/screens/donor/find_donor_page.dart';
 import 'package:tabang/screens/shared/settings_page.dart';
+import 'package:tabang/screens/shared/profile_page.dart';
 import 'package:tabang/theme.dart';
 import 'package:tabang/widgets/offline_status_banner.dart';
 
@@ -796,6 +797,29 @@ void main() {
       0,
       reason: 'the notice should fade out and release its layout space',
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('profile editor and avatar picker fit a phone', (
+    tester,
+  ) async {
+    await usePhone(tester);
+    final user = repo.userById('USR-038')!;
+
+    await tester.pumpWidget(host(ProfilePage(user: user)));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Change avatar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose your profile photo'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Edit profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit profile'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
