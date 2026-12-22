@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -45,12 +46,12 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    if (!AppRepository.isLive) _repo.addListener(_refresh);
   }
 
   @override
   void dispose() {
-    _repo.removeListener(_refresh);
+    if (!AppRepository.isLive) _repo.removeListener(_refresh);
     _reply.dispose();
     _peopleSearch.dispose();
     super.dispose();
@@ -116,6 +117,25 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (AppRepository.isLive) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(TabangSpace.xl),
+            child: EmptyState(
+              art: TabangArt.search,
+              title: 'Live moderation is not connected',
+              message:
+                  'This moderation view only supports isolated test data. '
+                  'It will not display or change real Supabase conversations, '
+                  'reports, flags, or account warnings.',
+            ),
+          ),
+        ),
+      );
+    }
+
     final threads = _threads;
     final active = _active;
     final flaggedTotal = _repo.threads.fold<int>(
