@@ -867,7 +867,7 @@ void main() {
     tester,
   ) async {
     final reader = _MessagesDirectoryReader()
-      ..tables['chat_thread_members'] = const []
+      ..tables['chat_thread_members'] = const <Map<String, dynamic>>[]
       ..tables['chat_directory_public'] = [
         {
           'user_id': '11111111-1111-4111-8111-111111111111',
