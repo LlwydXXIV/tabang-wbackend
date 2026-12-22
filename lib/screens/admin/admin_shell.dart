@@ -195,7 +195,7 @@ class _AdminShellState extends State<AdminShell> {
 
   /// Labels are only built after the rail finishes sliding, so the wordmark
   /// and nav labels never wrap inside a narrow, mid-animation rail.
-  bool _railSettled = true;
+  late bool _railSettled = widget.railPinned && !widget.compactNav;
 
   /// Pages created so far, kept alive across tab switches so filters, scroll
   /// positions and form state survive navigation.
@@ -264,7 +264,16 @@ class _AdminShellState extends State<AdminShell> {
     }
 
     if (oldWidget.railPinned != widget.railPinned) {
+      final wasExpanded =
+          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
+      final willExpand =
+          !widget.compactNav && (widget.railPinned || _hovering);
       _pinned = widget.railPinned;
+      if (wasExpanded != willExpand) {
+        _railSettled = false;
+      } else if (willExpand) {
+        _railSettled = true;
+      }
     }
     if (oldWidget.compactNav != widget.compactNav) {
       if (widget.compactNav) {
@@ -539,11 +548,12 @@ class _AdminShellState extends State<AdminShell> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Positioned.fill(
-              child: Padding(
-                padding: EdgeInsets.only(left: contentInset),
-                child: content,
-              ),
+            Positioned(
+              left: contentInset,
+              top: 0,
+              right: 0,
+              bottom: 0,
+              child: content,
             ),
             Positioned(
               left: 0,
@@ -551,7 +561,10 @@ class _AdminShellState extends State<AdminShell> {
               bottom: 0,
               child: MouseRegion(
                 onEnter: wide && !slim
-                    ? (_) => setState(() => _hovering = true)
+                    ? (_) => setState(() {
+                        _hovering = true;
+                        if (!_pinned) _railSettled = false;
+                      })
                     : null,
                 onExit: wide && !slim
                     ? (_) => setState(() {
@@ -874,8 +887,13 @@ class _AdminSidebar extends StatelessWidget {
             : TabangColors.crimsonDark,
         border: Border(right: BorderSide(color: context.border)),
       ),
-      child: Column(
-        children: [
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // A target width can be expanded while AnimatedContainer is still
+          // narrow. Only lay out labels once the real rail has enough room.
+          final contentExpanded = expanded && constraints.maxWidth >= 220;
+          return Column(
+            children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(
               TabangSpace.lg,
@@ -884,6 +902,9 @@ class _AdminSidebar extends StatelessWidget {
               TabangSpace.sm,
             ),
             child: Row(
+              mainAxisAlignment: contentExpanded
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
               children: [
                 Container(
                   width: 34,
@@ -898,7 +919,7 @@ class _AdminSidebar extends StatelessWidget {
                     size: 18,
                   ),
                 ),
-                if (expanded) ...[
+                if (contentExpanded) ...[
                   const SizedBox(width: TabangSpace.md),
                   const Expanded(
                     child: Column(
@@ -943,7 +964,7 @@ class _AdminSidebar extends StatelessWidget {
           // Keep the pin reachable after the rail collapses. Previously the
           // control only existed in the expanded brand row, so an unpinned
           // rail could not be pinned open again without hovering.
-          if (!expanded && showPinControl)
+          if (!contentExpanded && showPinControl)
             IconButton(
               tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
               visualDensity: VisualDensity.compact,
@@ -983,11 +1004,11 @@ class _AdminSidebar extends StatelessWidget {
                       onTap: () => onSelect(i),
                       child: Padding(
                         padding: EdgeInsets.symmetric(
-                          horizontal: expanded ? TabangSpace.md : 0,
+                          horizontal: contentExpanded ? TabangSpace.md : 0,
                           vertical: 10,
                         ),
                         child: Row(
-                          mainAxisAlignment: expanded
+                          mainAxisAlignment: contentExpanded
                               ? MainAxisAlignment.start
                               : MainAxisAlignment.center,
                           children: [
@@ -999,7 +1020,7 @@ class _AdminSidebar extends StatelessWidget {
                                 : newIndices.contains(i)
                                 ? _NewDot(child: icon)
                                 : icon,
-                            if (expanded) ...[
+                            if (contentExpanded) ...[
                               const SizedBox(width: TabangSpace.md),
                               Expanded(
                                 child: Text(
@@ -1037,7 +1058,7 @@ class _AdminSidebar extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(TabangSpace.sm),
                   child: Row(
-                    mainAxisAlignment: expanded
+                    mainAxisAlignment: contentExpanded
                         ? MainAxisAlignment.start
                         : MainAxisAlignment.center,
                     children: [
@@ -1054,7 +1075,7 @@ class _AdminSidebar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (expanded) ...[
+                      if (contentExpanded) ...[
                         const SizedBox(width: TabangSpace.sm),
                         // Desktop rail: the alias and the position get a line
                         // each, so a long role label stays full size instead of
@@ -1093,7 +1114,9 @@ class _AdminSidebar extends StatelessWidget {
               ),
             ),
           ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
