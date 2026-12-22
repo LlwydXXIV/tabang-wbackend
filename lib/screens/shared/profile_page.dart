@@ -55,8 +55,24 @@ class _ProfilePageState extends State<ProfilePage> {
     if (mounted) setState(() {});
   }
 
-  AppUser get _user =>
-      _profileOverride ?? _repo.userById(widget.user.id) ?? widget.user;
+  AppUser get _user {
+    // In live mode, the authenticated profile passed by the root shell is the
+    // source of truth. The in-memory repository may contain demo records with
+    // the same identity key but incomplete name fields; preferring it here
+    // makes a real user's first and last name disappear from this screen.
+    final override = _profileOverride;
+    if (override != null) return override;
+    if (AppRepository.isLive) return widget.user;
+    return _repo.userById(widget.user.id) ?? widget.user;
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfilePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.id != widget.user.id) {
+      _profileOverride = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
