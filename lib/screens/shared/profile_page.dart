@@ -7,7 +7,6 @@ import 'package:flutter/rendering.dart';
 
 import '../../core/models.dart';
 import '../../core/app_repo.dart';
-import '../../core/offline_sync_service.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/account_warning.dart';
@@ -642,6 +641,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             return;
                           }
                           _repo.updateUser(updated);
+                          widget.onUserUpdated?.call(updated);
                           _repo.logProfileActivity(
                             userId: user.id,
                             kind: ActivityKind.avatar,
@@ -1070,6 +1070,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 }
 
                 _repo.updateUser(updated);
+                widget.onUserUpdated?.call(updated);
                 _repo.logProfileActivity(
                   userId: user.id,
                   kind: ActivityKind.profile,
