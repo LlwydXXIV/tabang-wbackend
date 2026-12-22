@@ -87,6 +87,9 @@ class _DonorShellState extends State<DonorShell> {
   /// is embedded without a preference owner (widget tests, previews).
   late bool _pinned = widget.railPinned;
 
+  /// Temporarily expands an unpinned desktop rail while the pointer is over it.
+  bool _hovering = false;
+
   /// The bottom bar slides away while the page scrolls toward its end and
   /// comes back on the first scroll up or tab change.
   bool _navHidden = false;
@@ -234,8 +237,10 @@ class _DonorShellState extends State<DonorShell> {
     }
 
     if (oldWidget.railPinned != widget.railPinned) {
-      final wasExpanded = !oldWidget.compactNav && oldWidget.railPinned;
-      final willExpand = !widget.compactNav && widget.railPinned;
+      final wasExpanded =
+          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
+      final willExpand =
+          !widget.compactNav && (widget.railPinned || _hovering);
       _pinned = widget.railPinned;
       if (wasExpanded != willExpand) {
         _railSettled = false;
@@ -456,7 +461,7 @@ class _DonorShellState extends State<DonorShell> {
     // `railExpanded` is the width target; `showLabels` waits for the slide to
     // finish before labels are built. Only pinning expands the rail.
     final slim = widget.compactNav;
-    final railExpanded = wide && !slim && _pinned;
+    final railExpanded = wide && !slim && (_pinned || _hovering);
     final showLabels = railExpanded && _railSettled;
     // The full rail width is reserved only while pinned.
     // The inset changes on pin/slim changes, never during the rail animation.
@@ -603,6 +608,14 @@ class _DonorShellState extends State<DonorShell> {
                 top: 0,
                 bottom: 0,
                 child: MouseRegion(
+                  onEnter: (_) {
+                    if (wide && !slim && !_pinned && !_hovering) {
+                      setState(() => _hovering = true);
+                    }
+                  },
+                  onExit: (_) {
+                    if (_hovering) setState(() => _hovering = false);
+                  },
                   child: _Sidebar(
                     user: widget.user,
                     unreadMessages: unreadMessages,
