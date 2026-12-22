@@ -33,31 +33,34 @@ class AdminOverviewPage extends StatefulWidget {
   State<AdminOverviewPage> createState() => _AdminOverviewPageState();
 }
 
+typedef _AdminLiveData = ({
+  AnalyticsSummary summary,
+  List<BloodTypeStat> types,
+  List<BarangayStat> barangays,
+  List<BloodUnit> expiring,
+  List<BloodRequest> openRequests,
+  List<ActivityEvent> activity,
+  Map<String, AppUser> users,
+});
+
 class _AdminOverviewPageState extends State<AdminOverviewPage> {
   final TabangRepository _repo = TabangRepository.instance;
 
-  Future<
-    ({
-      AnalyticsSummary summary,
-      List<BloodTypeStat> types,
-      List<BarangayStat> barangays,
-    })
-  >?
-  _liveData;
+  Future<_AdminLiveData>? _liveData;
 
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
-
     if (AppRepository.isLive) {
-      _liveData = _fetchLiveData(); // <--- Make sure this is here
+      _liveData = _fetchLiveData();
+    } else {
+      _repo.addListener(_refresh);
     }
   }
 
   @override
   void dispose() {
-    _repo.removeListener(_refresh);
+    if (!AppRepository.isLive) _repo.removeListener(_refresh);
     super.dispose();
   }
 
@@ -66,19 +69,40 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     if (mounted) setState(() {});
   }
 
-  // This fetches the live data from Supabase
-  Future<
-    ({
-      AnalyticsSummary summary,
-      List<BloodTypeStat> types,
-      List<BarangayStat> barangays,
-    })
-  >
-  _fetchLiveData() async {
-    final summary = await AppRepository.supabase!.summary() ?? _repo.summary();
-    final types = await AppRepository.supabase!.bloodTypeStats();
-    final barangays = await AppRepository.supabase!.barangayStats();
-    return (summary: summary, types: types, barangays: barangays);
+  Future<_AdminLiveData> _fetchLiveData() async {
+    final repository = AppRepository.supabase;
+    if (repository == null) {
+      throw StateError('Supabase is unavailable.');
+    }
+
+    final values = await Future.wait<Object?>([
+      repository.summary(),
+      repository.bloodTypeStats(),
+      repository.barangayStats(),
+      repository.expiringSoon(days: 7),
+      repository.getAllRequests(),
+      repository.recentActivity(limit: 12),
+      repository.getAllUsers(),
+    ]);
+
+    final summary = values[0] as AnalyticsSummary?;
+    if (summary == null) {
+      throw StateError('The chapter analytics summary is not available.');
+    }
+
+    final requests = values[4] as List<BloodRequest>;
+    final users = values[6] as List<AppUser>;
+    return (
+      summary: summary,
+      types: values[1] as List<BloodTypeStat>,
+      barangays: values[2] as List<BarangayStat>,
+      expiring: values[3] as List<BloodUnit>,
+      openRequests: requests
+          .where((request) => request.status == RequestStatus.open)
+          .toList(growable: false),
+      activity: values[5] as List<ActivityEvent>,
+      users: {for (final user in users) user.id: user},
+    );
   }
 
   /// Shows every position on the platform, one disclosure per role. Opening a
@@ -191,8 +215,10 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             summary: data.summary,
             typeStats: data.types,
             barangayStats: data.barangays,
-            expiring: _repo.expiringSoon(days: 7),
-            openRequests: _repo.openRequests,
+            expiring: data.expiring,
+            openRequests: data.openRequests,
+            activity: data.activity,
+            users: data.users,
             targets: _repo.readinessTargets,
           );
         },
@@ -206,6 +232,8 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
       barangayStats: _repo.barangayStats(),
       expiring: _repo.expiringSoon(days: 7),
       openRequests: _repo.openRequests,
+      activity: _repo.activityLog,
+      users: {for (final user in _repo.users) user.id: user},
       targets: _repo.readinessTargets,
     );
   }
@@ -218,6 +246,8 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     required List<BarangayStat> barangayStats,
     required List<BloodUnit> expiring,
     required List<BloodRequest> openRequests,
+    required List<ActivityEvent> activity,
+    required Map<String, AppUser> users,
     required ReadinessTargets targets,
   }) {
     final score = _ReadinessScore.compute(
@@ -297,6 +327,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
               final requestsCard = _buildOpenRequestsCard(
                 context,
                 openRequests,
+                users,
               );
               if (stacked) {
                 return Column(
@@ -324,7 +355,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             'Latest transfusions and account changes.',
           ),
           const SizedBox(height: TabangSpace.md),
-          _buildActivityCard(context),
+          _buildActivityCard(context, activity, users),
           const SizedBox(height: TabangSpace.lg),
         ],
       ),
@@ -1094,8 +1125,12 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   /// Read-only audit trail for the chapter: recorded transfusions, donation
   /// window corrections and profile/avatar edits. Answers "who did what and
   /// when" without opening every account.
-  Widget _buildActivityCard(BuildContext context) {
-    final events = _repo.recentActivity(limit: 6);
+  Widget _buildActivityCard(
+    BuildContext context,
+    List<ActivityEvent> activity,
+    Map<String, AppUser> users,
+  ) {
+    final events = activity.take(6).toList(growable: false);
     return SurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1113,7 +1148,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
                 ),
               ),
               TextButton(
-                onPressed: () => _showActivityDialog(context),
+                onPressed: () => _showActivityDialog(context, activity),
                 child: const Text('View all'),
               ),
             ],
@@ -1177,7 +1212,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             ),
           ),
           if (event.subjectId != null &&
-              _repo.userById(event.subjectId!) != null)
+              users[event.subjectId!] != null)
             IconButton(
               tooltip: 'Show details for ${event.subjectAlias ?? 'account'}',
               visualDensity: VisualDensity.compact,
@@ -1188,7 +1223,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
               ),
               onPressed: () => showUserRecordDialog(
                 context,
-                _repo.userById(event.subjectId!)!,
+                users[event.subjectId!]!,
               ),
             ),
         ],
@@ -1242,20 +1277,23 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     ActivityKind.readinessTargets => TabangColors.crimson,
   };
 
-  void _showActivityDialog(BuildContext context) {
+  void _showActivityDialog(
+    BuildContext context,
+    List<ActivityEvent> activity,
+  ) {
     var filter = _ActivityFilter.all;
     showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           final events = switch (filter) {
-            _ActivityFilter.all => _repo.activityLog,
+            _ActivityFilter.all => activity,
             _ActivityFilter.transfusions =>
-              _repo.activityLog
+              activity
                   .where((event) => event.isDonation)
                   .toList(growable: false),
             _ActivityFilter.changes =>
-              _repo.activityLog
+              activity
                   .where((event) => !event.isDonation)
                   .toList(growable: false),
           };
@@ -1618,6 +1656,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   Widget _buildOpenRequestsCard(
     BuildContext context,
     List<BloodRequest> requests,
+    Map<String, AppUser> users,
   ) {
     return SurfaceCard(
       child: Column(
@@ -1662,7 +1701,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
                 padding: const EdgeInsets.only(bottom: TabangSpace.sm),
                 child: RequestListCard(
                   request: request,
-                  requester: _repo.userById(request.requesterId),
+                  requester: users[request.requesterId],
                   onTap: widget.onOpenInventory,
                   onTapHint: widget.onOpenInventory == null
                       ? null
