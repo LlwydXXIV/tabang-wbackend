@@ -259,15 +259,17 @@ void main() {
     expect(find.textContaining('Available donors'), findsOneWidget);
   });
 
-  testWidgets('find donor map style follows the active theme', (tester) async {
+  testWidgets('find donor map follows the active theme without a theme toggle', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1600, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     final donor = repo.userById('USR-001')!;
 
-    // Dark app theme (system dark): the map opens dark, so the style button
-    // offers to switch back to light.
+    // The Community map opens in dark mode with the dark app theme, but does
+    // not expose a separate map-theme control.
     await tester.pumpWidget(
       MaterialApp(
         theme: TabangTheme.dark,
@@ -275,9 +277,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+    expect(
+      tester.widget<DigosVectorMap>(find.byType(DigosVectorMap)).mapDark,
+      isTrue,
+    );
+    expect(find.byIcon(Icons.light_mode_outlined), findsNothing);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsNothing);
 
-    // A live theme change re-syncs the map when the user has not overridden.
+    // Changing the app theme updates the map style automatically.
     await tester.pumpWidget(
       MaterialApp(
         theme: TabangTheme.light,
@@ -285,12 +292,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
-
-    // The style button still pins a per-visit override.
-    await tester.tap(find.byIcon(Icons.dark_mode_outlined));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+    expect(
+      tester.widget<DigosVectorMap>(find.byType(DigosVectorMap)).mapDark,
+      isFalse,
+    );
+    expect(find.byIcon(Icons.light_mode_outlined), findsNothing);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsNothing);
   });
 
   testWidgets('empty states render the vector illustration', (tester) async {
