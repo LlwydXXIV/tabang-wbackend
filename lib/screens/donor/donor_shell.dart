@@ -462,8 +462,8 @@ class _DonorShellState extends State<DonorShell> {
     final newIndices = _newIndices;
 
     // Isolate expensive page painting from shell chrome and rail animation.
-    // Desktop expansion overlays a fixed viewport, so maps and lists are not
-    // re-laid out on every frame of the rail-width transition.
+    // A pinned rail reserves its width in one layout update; an unpinned
+    // hover expansion remains an overlay, not a per-frame page relayout.
     final content = RepaintBoundary(
       key: const ValueKey('donorShellPageViewport'),
       child: IndexedStack(
