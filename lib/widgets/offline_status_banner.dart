@@ -87,6 +87,12 @@ Future<bool> showInternetRequiredDialog(
   BuildContext context, {
   required String action,
 }) async {
+  // Injected repositories used by widget tests have no real SupabaseClient;
+  // their RPC/reader fakes are the backend for that test and must not be
+  // blocked by a real network probe.
+  final repository = AppRepository.supabase;
+  if (repository != null && repository.client == null) return true;
+
   final offline = OfflineSyncService.instance;
   if (await offline.checkNow()) return true;
 
