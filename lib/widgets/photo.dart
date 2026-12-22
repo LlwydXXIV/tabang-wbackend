@@ -4,12 +4,11 @@ import '../core/image_credits.dart';
 import '../core/app_repo.dart';
 import '../theme.dart';
 
-/// A locally bundled TABANG photograph with a themed fallback.
+/// A bundled TABANG photograph or a public, user-uploaded avatar.
 ///
-/// Every photo ships in `assets/images`, so the widget never makes a network
-/// request. If an asset is missing from a stripped-down build, the fallback
-/// keeps the layout stable and on-brand instead of showing Flutter's red
-/// error box. The brief fade-in only affects paint, not layout.
+/// Bundled assets stay local; paths under the Supabase `avatars` bucket are
+/// resolved to public image URLs. Missing images use a themed fallback so
+/// profile cards and directory rows keep their layout stable.
 class TabangPhoto extends StatelessWidget {
   const TabangPhoto(
     this.asset, {
