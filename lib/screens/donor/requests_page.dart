@@ -259,10 +259,21 @@ class _RequestsPageState extends State<RequestsPage> {
     } catch (error, stackTrace) {
       debugPrint('Failed to update drive interest: $error');
       debugPrintStack(stackTrace: stackTrace);
+      final registrationClosed = error
+          .toString()
+          .toLowerCase()
+          .contains('drive_registration_closed');
+      if (registrationClosed) {
+        await _loadLiveDonationData();
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not update your drive registration.'),
+        TabangSnackBar(
+          content: Text(
+            registrationClosed
+                ? 'Registration for this drive has closed. The drive details were refreshed.'
+                : 'Could not update your drive registration. Please try again.',
+          ),
         ),
       );
     } finally {
@@ -1069,6 +1080,8 @@ class _RequestsPageState extends State<RequestsPage> {
         ? (_liveDriveInterestCounts[drive.id] ?? 0)
         : _repo.driveInterestCount(drive.id);
     final pending = _pendingDriveInterestIds.contains(drive.id);
+    final registrationOpen =
+        drive.isOpenForRegistration && drive.endsAt.isAfter(DateTime.now());
 
     return SurfaceCard(
       child: Column(
@@ -1144,18 +1157,24 @@ class _RequestsPageState extends State<RequestsPage> {
                     label: const Text('On the list — tap to leave'),
                   )
                 : FilledButton.tonalIcon(
-                    onPressed: pending
+                    onPressed: pending || !registrationOpen
                         ? null
                         : live
                         ? () => _toggleLiveDriveInterest(drive)
                         : () => setState(
                             () => _repo.toggleDriveInterest(drive.id, _user.id),
                           ),
-                    icon: const Icon(
-                      Icons.volunteer_activism_outlined,
+                    icon: Icon(
+                      registrationOpen
+                          ? Icons.volunteer_activism_outlined
+                          : Icons.event_busy_outlined,
                       size: 16,
                     ),
-                    label: const Text('Join this drive'),
+                    label: Text(
+                      registrationOpen
+                          ? 'Join this drive'
+                          : 'Registration closed',
+                    ),
                   ),
           ),
         ],
