@@ -826,50 +826,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('staff chat can start a new conversation from search', (
+  testWidgets('Messages never exposes local demo conversations without Supabase', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1100, 850);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
     final staff = repo.userById('USR-010')!;
     await tester.pumpWidget(
       MaterialApp(
         theme: TabangTheme.light,
-        home: Scaffold(body: ChatPage(user: staff, allowNewConversation: true)),
+        home: Scaffold(
+          body: ChatPage(user: staff, allowNewConversation: true),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    // The staff room is listed for staff with its staff-only marker (the
-    // auto-opened header repeats the name, hence findsWidgets).
-    expect(find.text('Staff room'), findsWidgets);
-    expect(find.text('Staff only'), findsWidgets);
-
-    await tester.tap(find.byTooltip('New conversation'));
-    await tester.pumpAndSettle();
-    expect(find.text('New conversation'), findsWidgets);
-
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byType(TextField),
-      ),
-      'Juan',
-    );
-    await tester.pumpAndSettle();
-
-    final donorTile = find.byKey(const ValueKey('newConversation-USR-001'));
-    expect(donorTile, findsOneWidget);
-    await tester.tap(donorTile);
-    await tester.pumpAndSettle();
-
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(find.text('Write a message'), findsOneWidget);
-    // Staff can choose the chapter identity or their own account; the safe
-    // default is the chapter.
-    expect(find.text('Sending as the PRC chapter identity'), findsOneWidget);
+    expect(find.text('Messages require Supabase'), findsOneWidget);
+    expect(find.text('Local demo accounts are not available in Messages.'), findsOneWidget);
+    expect(find.text('Staff room'), findsNothing);
+    expect(find.text('Juan Dela Cruz'), findsNothing);
+    expect(find.byTooltip('Start a conversation'), findsNothing);
+    expect(find.text('New conversation'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
