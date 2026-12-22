@@ -1,7 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Native platforms keep Supabase's normal persistent auth storage.
-FlutterAuthClientOptions? get tabangWebAuthOptions => null;
+FlutterAuthClientOptions get tabangWebAuthOptions =>
+    FlutterAuthClientOptions();
 
 /// Session navigation is intentionally web-only.
 int? readAppSessionInt(String key) => null;
