@@ -85,11 +85,11 @@ class DigosMapColors {
   static const Color selectionBorderDark = Color(0xFFBDBDBD);
   static const Color selectionStroke = Color(0xFFFFFFFF);
   static const Color drive = Color(0xFFB3261E);
-  static const Color driveDark = Color(0xFFFFA694);
+  static const Color driveDark = Color(0xFFD0D0D0);
   static const Color hospital = Color(0xFF1F5FA8);
-  static const Color hospitalDark = Color(0xFF9CC4F0);
+  static const Color hospitalDark = Color(0xFFA6A6A6);
   static const Color chapter = Color(0xFFB3261E);
-  static const Color chapterDark = Color(0xFFFFB4A8);
+  static const Color chapterDark = Color(0xFFE5E5E5);
   static const Color attribution = Color(0xFF5A4F4B);
 
   /// Light tiles are the OSM-France style, whose trunk roads are drawn in
@@ -124,31 +124,25 @@ class DigosMapColors {
     0,
   ];
 
-  /// Inverted, hue-rotated tiles for the dark map style.
-  ///
-  /// This is the classic `invert(1) hue-rotate(180deg)` recipe folded into one
-  /// matrix, then compressed and lifted so the dark map still reads as a map:
-  /// pale OSM land becomes a warm charcoal just above the canvas gradient
-  /// (rather than the near-black it used to be, which made the city interior
-  /// look empty), water stays blue, parks stay green and roads read as lighter
-  /// grey lines. OSM place names land in the mid greys instead of glowing
-  /// white, so TABANG's own halo labels stay the brightest text.
+  /// Grayscale inversion for the dark map. Every output channel uses
+  /// the same luminance equation, so rivers, parks, labels and roads all become
+  /// neutral grey while retaining enough contrast to read the street layout.
   static const List<double> darkTileFilter = <double>[
-    0.360,
-    -0.897,
-    -0.090,
+    -0.11715,
+    -0.39325,
+    -0.03960,
     0,
-    203,
-    -0.267,
-    -0.270,
-    -0.090,
+    190,
+    -0.11715,
+    -0.39325,
+    -0.03960,
     0,
-    202,
-    -0.267,
-    -0.897,
-    0.537,
+    190,
+    -0.11715,
+    -0.39325,
+    -0.03960,
     0,
-    200,
+    190,
     0.000,
     0.000,
     0.000,
@@ -253,11 +247,11 @@ double digosHeatOpacity(int count, {bool dark = false}) {
 /// these bands stay warm but step clearly from charcoal to coral.
 Color digosHeatColor(int count, {required bool dark}) {
   if (dark) {
-    if (count == 0) return const Color(0xFF3A2C27);
-    if (count <= 2) return const Color(0xFF8F3A2C);
-    if (count <= 5) return const Color(0xFFC4472F);
-    if (count <= 9) return const Color(0xFFE85E43);
-    return const Color(0xFFFF8B6C);
+    if (count == 0) return const Color(0xFF363636);
+    if (count <= 2) return const Color(0xFF656565);
+    if (count <= 5) return const Color(0xFF8A8A8A);
+    if (count <= 9) return const Color(0xFFB0B0B0);
+    return const Color(0xFFD6D6D6);
   }
   if (count == 0) return const Color(0xFFEDE4DF);
   if (count <= 2) return const Color(0xFFF2C0A6);
@@ -274,11 +268,11 @@ Color digosHeatColor(int count, {required bool dark}) {
 /// ramp instead of disappearing into the map.
 Color digosRequestColor(int count, {required bool dark}) {
   if (dark) {
-    if (count == 0) return const Color(0xFF3A3022);
-    if (count <= 1) return const Color(0xFF8A651F);
-    if (count <= 3) return const Color(0xFFC08A24);
-    if (count <= 6) return const Color(0xFFE8AC3A);
-    return const Color(0xFFFFCB66);
+    if (count == 0) return const Color(0xFF303030);
+    if (count <= 1) return const Color(0xFF555555);
+    if (count <= 3) return const Color(0xFF777777);
+    if (count <= 6) return const Color(0xFF999999);
+    return const Color(0xFFBBBBBB);
   }
   if (count == 0) return const Color(0xFFEDE4DF);
   if (count <= 1) return const Color(0xFFF7DFA8);
