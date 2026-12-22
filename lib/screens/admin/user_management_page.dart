@@ -48,6 +48,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   List<AppUser>? _liveUsers;
   bool _loading = true;
+  String? _loadError;
   Future<void> Function()? _detachProfiles;
 
   int _section = 0;
@@ -90,7 +91,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    if (!AppRepository.isLive) _repo.addListener(_refresh);
 
     if (AppRepository.isLive) {
       _detachProfiles = AppRepository.supabase!.listenToProfiles(() {
@@ -110,6 +111,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
         if (mounted) {
           setState(() {
             _liveUsers = users;
+            _loadError = null;
             _loading = false;
           });
 
@@ -117,7 +119,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
         }
       } catch (e) {
         debugPrint('Failed to load users: $e');
-        if (mounted) setState(() => _loading = false);
+        if (mounted) {
+          setState(() {
+            _loadError = e.toString();
+            _loading = false;
+          });
+        }
       }
     } else {
       _loading = false;
@@ -126,7 +133,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   @override
   void dispose() {
-    _repo.removeListener(_refresh);
+    if (!AppRepository.isLive) _repo.removeListener(_refresh);
 
     final detachProfiles = _detachProfiles;
     _detachProfiles = null;
@@ -201,6 +208,17 @@ class _UserManagementPageState extends State<UserManagementPage> {
   /// registration data. Role options follow the privilege rules: staff may
   /// create community accounts, and only an admin sees the staff option.
   void _showCreateUserDialog(BuildContext context) {
+    if (AppRepository.isLive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text(
+            'Live account provisioning must be completed through the '
+            'authorized Supabase account workflow.',
+          ),
+        ),
+      );
+      return;
+    }
     final actor = _repo.userById(widget.currentUser.id) ?? widget.currentUser;
     final formKey = GlobalKey<FormState>();
     final firstNameController = TextEditingController();
@@ -578,8 +596,43 @@ class _UserManagementPageState extends State<UserManagementPage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    // Use live users if available, otherwise fallback to in-memory
-    final sourceUsers = _liveUsers ?? _repo.users;
+    if (AppRepository.isLive && _liveUsers == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.cloud_off_outlined, size: 34),
+              const SizedBox(height: TabangSpace.sm),
+              const Text(
+                'Live accounts could not be loaded',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _loadError ?? 'Supabase did not return account records.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: context.textMuted,
+                ),
+              ),
+              const SizedBox(height: TabangSpace.md),
+              OutlinedButton.icon(
+                onPressed: _loadUsers,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final sourceUsers = AppRepository.isLive
+        ? _liveUsers!
+        : _repo.users;
 
     return _buildPage(context, sourceUsers);
   }
@@ -659,11 +712,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
             subtitle:
                 'Verify donors, issue warnings and manage account standing.',
             actions: [
-              OutlinedButton.icon(
-                onPressed: () => _showCreateUserDialog(context),
-                icon: const Icon(Icons.person_add_alt_1_outlined, size: 15),
-                label: const Text('Create user'),
-              ),
+              if (!AppRepository.isLive)
+                OutlinedButton.icon(
+                  onPressed: () => _showCreateUserDialog(context),
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 15),
+                  label: const Text('Create user'),
+                ),
               if (pending > 0)
                 StatusPill(
                   '$pending awaiting verification',
@@ -1478,49 +1532,66 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
-  void _openConversation(BuildContext context, AppUser user) {
-    final thread = _repo.startConversation(
-      initiatorId: widget.currentUser.id,
-      otherId: user.id,
-    );
-    if (thread == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const TabangSnackBar(
-          content: Text(
+  Future<void> _openConversation(
+    BuildContext context,
+    AppUser user,
+  ) async {
+    try {
+      final String threadId;
+      if (AppRepository.isLive) {
+        final repository = AppRepository.supabase;
+        if (repository == null) {
+          throw StateError('Supabase is unavailable.');
+        }
+        threadId = await repository.getOrCreateChatThread(
+          otherUserId: user.id,
+        );
+      } else {
+        final thread = _repo.startConversation(
+          initiatorId: widget.currentUser.id,
+          otherId: user.id,
+        );
+        if (thread == null) {
+          throw StateError(
             'That conversation cannot be opened. The account may be blocked.',
-          ),
-        ),
-      );
-      return;
-    }
+          );
+        }
+        threadId = thread.id;
+      }
 
-    // The shell owns the Messages tab: hand the thread over so the chat opens
-    // there with the same UI staff get from the rail, instead of stacking a
-    // second, differently framed chat screen on top of Users.
-    final openInShell = widget.onOpenMessages;
-    if (openInShell != null) {
-      openInShell(thread.id);
-      return;
-    }
+      if (!context.mounted) return;
+      // The shell owns the Messages tab: hand the thread over so the chat opens
+      // there with the same UI staff get from the rail.
+      final openInShell = widget.onOpenMessages;
+      if (openInShell != null) {
+        openInShell(threadId);
+        return;
+      }
 
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          appBar: AppBar(
-            title: Text('Message ${user.alias}'),
-            leading: const BackButton(),
-          ),
-          body: DecoratedBox(
-            decoration: BoxDecoration(gradient: TabangGradients.page(context)),
-            child: ChatPage(
-              user: widget.currentUser,
-              allowNewConversation: true,
-              initialThreadId: thread.id,
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (context) => Scaffold(
+            appBar: AppBar(
+              title: Text('Message ${user.alias}'),
+              leading: const BackButton(),
+            ),
+            body: DecoratedBox(
+              decoration: BoxDecoration(gradient: TabangGradients.page(context)),
+              child: ChatPage(
+                user: widget.currentUser,
+                allowNewConversation: true,
+                initialThreadId: threadId,
+              ),
             ),
           ),
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not open conversation: $error')),
+      );
+    }
   }
 
   Future<void> _editUserProfile(BuildContext context, AppUser user) async {
