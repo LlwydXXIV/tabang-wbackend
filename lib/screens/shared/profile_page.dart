@@ -707,15 +707,11 @@ class _ProfilePageState extends State<ProfilePage> {
   }) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        allowMultiple: false,
-        withData: true,
-      );
-      if (!mounted || result == null || result.files.isEmpty) return;
-      final file = result.files.single;
-      final bytes = file.bytes;
-      if (bytes == null || bytes.isEmpty) {
+      final file = await FilePicker.pickFile(type: FileType.image);
+      if (!mounted || file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      if (bytes.isEmpty) {
         throw StateError('The selected image could not be read.');
       }
       if (bytes.length > 5 * 1024 * 1024) {
