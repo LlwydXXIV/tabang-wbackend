@@ -31,7 +31,6 @@ class RowMappers {
       alias: row['alias'] as String,
       role: EnumMaps.userRoleFromDb[row['role'] as String] ?? UserRole.user,
       barangay: row['barangay'] as String?,
-      photoPath: row['photo_path'] as String?,
     );
   }
 
