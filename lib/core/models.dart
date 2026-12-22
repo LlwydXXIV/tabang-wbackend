@@ -586,6 +586,24 @@ class AppUser {
   }
 }
 
+/// A deliberately limited public profile used by the direct-message recipient
+/// picker. It contains no legal name, email, phone or health information.
+class ChatContact {
+  const ChatContact({
+    required this.id,
+    required this.alias,
+    required this.role,
+    this.barangay,
+    this.photoPath,
+  });
+
+  final String id;
+  final String alias;
+  final UserRole role;
+  final String? barangay;
+  final String? photoPath;
+}
+
 /// Urgency of a blood request, stated as a response window rather than a bare
 /// label so requesters and staff read the same expectation.
 enum RequestUrgency {
