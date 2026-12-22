@@ -1042,61 +1042,22 @@ class _ProfilePageState extends State<ProfilePage> {
                 );
 
                 if (AppRepository.isLive) {
-                  final unsupported = <String>[
-                    if (newAlias != user.alias) 'alias',
-                    if (barangay != user.barangay) 'barangay',
-                    if (bloodType != user.bloodType) 'blood type',
-                    if (user.role == UserRole.donor && newWeight != user.weightKg)
-                      'weight',
-                  ];
-                  if (unsupported.isNotEmpty) {
-                    Navigator.pop(dialogContext);
-                    await showDialog<void>(
-                      context: context,
-                      builder: (alertContext) => AlertDialog(
-                        icon: const Icon(Icons.wifi_off_outlined),
-                        title: const Text('Online update required'),
-                        content: Text(
-                          '${unsupported.join(', ')} are not accepted by the self-service profile RPC. Nothing has been submitted. Use their designated online update workflow; supported name/contact fields can be saved separately.',
-                        ),
-                        actions: [
-                          FilledButton(
-                            onPressed: () => Navigator.pop(alertContext),
-                            child: const Text('Got it'),
-                          ),
-                        ],
-                      ),
-                    );
-                    return;
-                  }
-
                   try {
-                    final queued = await OfflineSyncService.instance
-                        .saveProfilePatch({
-                          'first_name': newFirst,
-                          'middle_name': newMiddle.isEmpty ? '' : newMiddle,
-                          'last_name': newLast,
-                          'phone': newPhone,
-                        });
+                    final saved = await AppRepository.supabase!
+                        .updateOwnProfile(updated);
                     if (!mounted) return;
-                    setState(() => _profileOverride = updated);
+                    setState(() => _profileOverride = saved);
                     Navigator.pop(dialogContext);
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          queued
-                              ? 'Profile changes saved securely and will sync when online.'
-                              : 'Profile changes saved.',
-                        ),
+                      const TabangSnackBar(
+                        content: Text('Profile details updated.'),
                       ),
                     );
                   } catch (error) {
                     if (!mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Profile changes were not saved. Check your internet connection. $error',
-                        ),
+                      TabangSnackBar(
+                        content: Text('Profile update failed: $error'),
                       ),
                     );
                   }
