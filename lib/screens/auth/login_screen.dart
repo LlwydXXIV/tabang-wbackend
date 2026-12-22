@@ -445,12 +445,6 @@ const List<_DemoAccount> _demoAccounts = [
     password: 'recipient1234',
   ),
   _DemoAccount(
-    name: 'Community account',
-    role: 'Community',
-    email: 'community@tabang.app',
-    password: 'community1234',
-  ),
-  _DemoAccount(
     name: 'Marco Villanueva',
     role: 'Staff',
     email: 'marco.villanueva@tabang.app',
