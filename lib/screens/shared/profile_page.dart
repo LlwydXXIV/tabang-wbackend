@@ -763,7 +763,7 @@ class _ProfilePageState extends State<ProfilePage> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Position your profile photo'),
         content: SizedBox(
-          width: MediaQuery.sizeOf(dialogContext).width.clamp(220, 300),
+          width: MediaQuery.sizeOf(dialogContext).width.clamp(220, 300).toDouble(),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
