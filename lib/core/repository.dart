@@ -103,19 +103,12 @@ class DigosFacilities {
   ];
 }
 
-/// In-memory data store for the TABANG prototype.
+/// In-memory repository for transient/offline UI state and isolated tests.
 ///
-/// The study is explicitly scoped to simulated data (paper p.10, p.14), so
-/// this repository *is* the data layer: it holds synthetic donor records,
-/// inventory and request workflows. It is deliberately the only place seed
-/// data lives — the previous build scattered copies across five files and the
-/// donor and admin surfaces disagreed about what was in stock.
-///
-/// Every mutating method notifies listeners so both dashboards stay in sync.
+/// The running TABANG application uses Supabase as its source of truth. The
+/// synthetic fixture is loaded only by [resetForTesting], never at app startup.
 class TabangRepository {
-  TabangRepository._() {
-    _seed();
-  }
+  TabangRepository._();
 
   static final TabangRepository instance = TabangRepository._();
 
@@ -2757,8 +2750,8 @@ class TabangRepository {
 
   // ------------------------------------------------------------- internals
 
-  /// Reset the simulated store to its seed state. Intended for tests so one
-  /// lifecycle test cannot leak responses or reports into the next.
+  /// Reset the test fixture so one lifecycle test cannot leak responses or
+  /// reports into the next. This is never called by application startup.
   void resetForTesting() {
     _users.clear();
     _units.clear();
