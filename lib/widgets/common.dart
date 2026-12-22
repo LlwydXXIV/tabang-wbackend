@@ -512,7 +512,7 @@ class CountBadge extends StatelessWidget {
         : (dark ? TabangColors.brandOnDark : TabangColors.crimson);
     final foreground = empty
         ? context.textMuted
-        : (dark ? const Color(0xFF56100B) : Colors.white);
+        : (dark ? const Color(0xFF181818) : Colors.white);
     return Semantics(
       label: semanticLabel ?? '$count',
       excludeSemantics: true,
