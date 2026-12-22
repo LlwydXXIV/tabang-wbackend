@@ -82,7 +82,7 @@ class DigosMapColors {
   static const Color selectionFill = Color(0xFFD3E8E2);
   static const Color selectionFillDark = Color(0xFF3A3A3A);
   static const Color selectionBorder = Color(0xFF23695E);
-  static const Color selectionBorderDark = Color(0xFF9CD5CA);
+  static const Color selectionBorderDark = Color(0xFFBDBDBD);
   static const Color selectionStroke = Color(0xFFFFFFFF);
   static const Color drive = Color(0xFFB3261E);
   static const Color driveDark = Color(0xFFFFA694);
