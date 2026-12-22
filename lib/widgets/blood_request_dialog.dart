@@ -72,7 +72,42 @@ Future<void> showBloodRequestDialog(
   var urgency = RequestUrgency.urgent;
   var barangay =
       DigosBarangays.canonical(user.barangay) ?? DigosBarangays.all.first;
-  var hospital = DigosFacilities.names.first;
+
+  List<String> facilityNames;
+  if (AppRepository.isLive) {
+    try {
+      final facilities = await liveRepo.facilities();
+      facilityNames = facilities
+          .map((row) => (row['name'] as String?)?.trim() ?? '')
+          .where((name) => name.isNotEmpty)
+          .toSet()
+          .toList(growable: false)
+        ..sort();
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not load participating facilities: $error'),
+        ),
+      );
+      return;
+    }
+  } else {
+    facilityNames = DigosFacilities.names;
+  }
+
+  if (facilityNames.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const TabangSnackBar(
+        content: Text(
+          'No participating facilities are configured. Please contact the chapter.',
+        ),
+      ),
+    );
+    return;
+  }
+
+  var hospital = facilityNames.first;
 
   // Actual files attached by the requester, keyed by document kind. Nothing
   // is pre-ticked: a checkbox is not evidence, so every required document
@@ -344,7 +379,7 @@ Future<void> showBloodRequestDialog(
                       decoration: const InputDecoration(
                         labelText: 'Participating facility',
                       ),
-                      items: DigosFacilities.names
+                      items: facilityNames
                           .map(
                             (h) => DropdownMenuItem(
                               value: h,
