@@ -594,14 +594,12 @@ class ChatContact {
     required this.alias,
     required this.role,
     this.barangay,
-    this.photoPath,
   });
 
   final String id;
   final String alias;
   final UserRole role;
   final String? barangay;
-  final String? photoPath;
 }
 
 /// Urgency of a blood request, stated as a response window rather than a bare
