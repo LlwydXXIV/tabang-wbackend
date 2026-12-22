@@ -67,6 +67,14 @@ class _TabangAppState extends State<TabangApp> {
   void initState() {
     super.initState();
 
+    _themeMode = switch (readAppSessionInt('app.themeMode')) {
+      0 => ThemeMode.system,
+      2 => ThemeMode.dark,
+      _ => ThemeMode.light,
+    };
+    _compactNav = readAppSessionInt('app.compactNav') == 1;
+    _railPinned = (readAppSessionInt('app.railPinned') ?? 1) == 1;
+
     final repository = AppRepository.supabase;
 
     if (repository == null) {
@@ -182,6 +190,12 @@ class _TabangAppState extends State<TabangApp> {
   }
 
   void _setThemeMode(ThemeMode mode) {
+    final storedValue = switch (mode) {
+      ThemeMode.system => 0,
+      ThemeMode.light => 1,
+      ThemeMode.dark => 2,
+    };
+    writeAppSessionInt('app.themeMode', storedValue);
     setState(() => _themeMode = mode);
   }
 
@@ -191,10 +205,12 @@ class _TabangAppState extends State<TabangApp> {
   }
 
   void _setCompactNav(bool value) {
+    writeAppSessionInt('app.compactNav', value ? 1 : 0);
     setState(() => _compactNav = value);
   }
 
   void _setRailPinned(bool value) {
+    writeAppSessionInt('app.railPinned', value ? 1 : 0);
     setState(() => _railPinned = value);
   }
 
