@@ -1826,6 +1826,21 @@ join public.profiles p on p.id = a.user_id
 where a.status in ('pending','documents_requested')
 group by p.barangay;
 
+-- Authenticated, double-blind recipient picker. The view owner bypasses
+-- profiles_select_own, but this projection deliberately omits private columns.
+create or replace view public.chat_directory_public
+with (security_barrier = true) as
+select
+  p.id as user_id,
+  p.alias,
+  p.role,
+  case when p.share_barangay then p.barangay else null end as barangay,
+  p.photo_path
+from public.profiles p
+where p.deleted_at is null
+  and p.status <> 'suspended'::public.account_status
+  and p.id <> auth.uid();
+
 create or replace view public.thread_unread_counts
 with (security_invoker = true) as
 select
@@ -2048,6 +2063,9 @@ revoke select (
 revoke all privileges on table public.donor_directory_public
   from public, anon, authenticated, service_role;
 grant select on table public.donor_directory_public to authenticated, service_role;
+revoke all privileges on table public.chat_directory_public
+  from public, anon, authenticated, service_role;
+grant select on table public.chat_directory_public to authenticated;
 revoke all privileges on table public.blood_drives_public
   from public, anon, authenticated, service_role;
 grant select on table public.blood_drives_public to anon, authenticated, service_role;
