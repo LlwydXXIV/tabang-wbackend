@@ -48,15 +48,13 @@ class TabangColors {
   // the AA line and looked washed out at 11–12 px with a light font weight.
   static const Color lightTextMuted = Color(0xFF5A4F4B);
 
-  // Dark surfaces. Warm charcoal rather than near-black: the previous #100E0D
-  // read as a black hole on OLED and made every card boundary disappear.
-  // The muted tone clears WCAG AA on all three dark surface levels.
+  // Neutral charcoal surfaces. The blue cast has been removed from the dark
+  // palette; layered greys keep cards distinct without introducing a tint.
   static const Color darkBg = Color(0xFF111111);
   static const Color darkSurface = Color(0xFF1B1B1B);
   static const Color darkSurfaceAlt = Color(0xFF282828);
-  // #4A403C was nearly invisible on #211B19, so cards and outlined controls
-  // read as disabled in dark mode. This is the lightest border that still
-  // looks like a quiet divider rather than a bright wire.
+  // A restrained neutral border separates cards and controls without
+  // competing with the content.
   static const Color darkBorder = Color(0xFF414141);
   static const Color darkText = Color(0xFFF5F5F5);
   static const Color darkTextMuted = Color(0xFFBDBDBD);
@@ -84,13 +82,12 @@ class TabangGradients {
     colors: [Color(0xFF303030), Color(0xFF1C1C1C)],
   );
 
-  /// Donor hub identity card. A deep maroon rather than a full crimson field:
-  /// the page already uses crimson for actions, and a large saturated block
-  /// made the whole tab feel like an alert.
+  /// Donor hub identity card uses the same neutral charcoal treatment as the
+  /// dark surfaces, keeping the dashboard from becoming a large accent block.
   static const LinearGradient donorHero = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF421916), Color(0xFF251312)],
+    colors: [Color(0xFF353535), Color(0xFF202020)],
   );
 
   static const LinearGradient gold = LinearGradient(
