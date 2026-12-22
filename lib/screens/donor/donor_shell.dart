@@ -360,7 +360,7 @@ class _DonorShellState extends State<DonorShell> {
     );
   }
 
-  void _openProfile() => _pushPage('Profile', ProfilePage(user: widget.user));
+  void _openProfile() => _pushPage('Profile', ProfilePage(user: widget.user, onUserUpdated: widget.onUserUpdated));
 
   void _openSettings() {
     _pushPage(
