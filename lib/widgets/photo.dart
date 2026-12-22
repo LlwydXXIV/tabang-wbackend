@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/image_credits.dart';
+import '../core/app_repo.dart';
 import '../theme.dart';
 
 /// A locally bundled TABANG photograph with a themed fallback.
@@ -45,11 +46,33 @@ class TabangPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final credit = creditForAsset(asset, label: creditLabel);
+    final isUploadedAvatar = asset?.startsWith('avatars/') ?? false;
+    final credit = isUploadedAvatar
+        ? null
+        : creditForAsset(asset, label: creditLabel);
+    final imageUrl = isUploadedAvatar
+        ? AppRepository.supabase?.client?.storage
+              .from('avatars')
+              .getPublicUrl(asset!)
+        : null;
     final image = asset == null
         ? _fallback(context)
+        : isUploadedAvatar
+        ? imageUrl == null
+              ? _fallback(context)
+              : Image.network(
+                  imageUrl,
+                  fit: fit,
+                  alignment: alignment,
+                  width: width,
+                  height: height,
+                  semanticLabel: semanticLabel,
+                  filterQuality: FilterQuality.medium,
+                  errorBuilder: (context, error, stackTrace) =>
+                      _fallback(context),
+                )
         : Image.asset(
-            asset!,
+            asset,
             fit: fit,
             alignment: alignment,
             width: width,
