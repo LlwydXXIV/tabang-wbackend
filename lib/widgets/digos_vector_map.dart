@@ -456,6 +456,48 @@ class DigosVectorMap extends StatefulWidget {
     const LatLng(6.9874, 125.3930),
   );
 
+  /// Hard lower bound used only when the map is too small to fit the city.
+  static const double minimumZoomFloor = 10.5;
+
+  /// The zoom level at which the full city just fits the visible map pane.
+  ///
+  /// The FlutterMap canvas is expanded by [baseMapMargin] on each side and its
+  /// fit padding includes that same margin. Those cancel out, leaving the
+  /// visible pane minus the 40 px inset on each edge.
+  static double minimumZoomForPane(Size paneSize) {
+    const fitInset = 40.0;
+    const maximumFitZoom = 13.0;
+    final availableWidth = paneSize.width - 2 * fitInset;
+    final availableHeight = paneSize.height - 2 * fitInset;
+
+    if (availableWidth <= 0 || availableHeight <= 0) {
+      return minimumZoomFloor;
+    }
+
+    final southWest = cityBounds.southWest;
+    final northEast = cityBounds.northEast;
+    final longitudeFraction =
+        (northEast.longitude - southWest.longitude).abs() / 360;
+
+    double mercatorY(double latitude) {
+      final radians = latitude * math.pi / 180;
+      return math.log(math.tan(math.pi / 4 + radians / 2)) / (2 * math.pi);
+    }
+
+    final latitudeFraction =
+        (mercatorY(northEast.latitude) - mercatorY(southWest.latitude)).abs();
+    final zoomForWidth = math.log(
+      availableWidth / (baseMapTileSize * longitudeFraction),
+    ) / math.ln2;
+    final zoomForHeight = math.log(
+      availableHeight / (baseMapTileSize * latitudeFraction),
+    ) / math.ln2;
+
+    return math.min(zoomForWidth, zoomForHeight)
+        .clamp(minimumZoomFloor, maximumFitZoom)
+        .toDouble();
+  }
+
   /// Moves a true OpenStreetMap coordinate into the hand-traced map frame.
   ///
   /// Facility pins and drive venues are stored at their real coordinates, but
@@ -662,7 +704,8 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     final pinScale = _lerp(10.5, 0.62, 14, 1.0);
 
     return LayoutBuilder(
-      builder: (context, _) {
+      builder: (context, constraints) {
+        final minimumZoom = minimumZoomForPane(constraints.biggest);
         return Stack(
           clipBehavior: Clip.hardEdge,
           children: [
@@ -696,10 +739,9 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                     options: MapOptions(
                       initialCenter: const LatLng(6.80, 125.34),
                       initialZoom: 11,
-                      // Below 10.5 the whole city is barely a hundred pixels wide;
-                      // above 18 the raster base has no more detail to show. Both
-                      // zoom buttons use the same clamp.
-                      minZoom: 10.5,
+                      // Keep the city filling the available pane when zoomed
+                      // all the way out. This floor follows phone/desktop sizing.
+                      minZoom: minimumZoom,
                       maxZoom: 18,
                       cameraConstraint: CameraConstraint.containCenter(
                         bounds: LatLngBounds(
