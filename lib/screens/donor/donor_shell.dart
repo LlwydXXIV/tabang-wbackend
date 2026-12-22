@@ -118,7 +118,7 @@ class _DonorShellState extends State<DonorShell> {
   /// True once the rail has finished sliding to its target width. Labels are
   /// only laid out then, so the "TABANG" wordmark and nav labels can never be
   /// squeezed into a narrow, wrapping column while the rail animates.
-  bool _railSettled = true;
+  late bool _railSettled = widget.railPinned && !widget.compactNav;
 
   final Map<int, Widget> _pages = {};
 
@@ -236,7 +236,16 @@ class _DonorShellState extends State<DonorShell> {
     }
 
     if (oldWidget.railPinned != widget.railPinned) {
+      final wasExpanded =
+          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
+      final willExpand =
+          !widget.compactNav && (widget.railPinned || _hovering);
       _pinned = widget.railPinned;
+      if (wasExpanded != willExpand) {
+        _railSettled = false;
+      } else if (willExpand) {
+        _railSettled = true;
+      }
     }
     if (oldWidget.compactNav != widget.compactNav) {
       if (widget.compactNav) {
@@ -588,11 +597,12 @@ class _DonorShellState extends State<DonorShell> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Positioned.fill(
-                child: Padding(
-                  padding: EdgeInsets.only(left: contentInset),
-                  child: content,
-                ),
+              Positioned(
+                left: contentInset,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                child: content,
               ),
               Positioned(
                 left: 0,
@@ -600,7 +610,10 @@ class _DonorShellState extends State<DonorShell> {
                 bottom: 0,
                 child: MouseRegion(
                   onEnter: wide && !slim
-                      ? (_) => setState(() => _hovering = true)
+                      ? (_) => setState(() {
+                          _hovering = true;
+                          if (!_pinned) _railSettled = false;
+                        })
                       : null,
                   onExit: wide && !slim
                       ? (_) => setState(() {
@@ -901,14 +914,20 @@ class _Sidebar extends StatelessWidget {
         color: context.surface,
         border: Border(right: BorderSide(color: context.border)),
       ),
-      child: Column(
-        children: [
-          _buildBrand(context),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // During hover/pin animation the target may be expanded while the
+          // actual rail is still narrow. Keep every row icon-only until the
+          // rail has enough width for its labels and account details.
+          final contentExpanded = expanded && constraints.maxWidth >= 220;
+          return Column(
+            children: [
+              _buildBrand(context, expanded: contentExpanded),
           // The pin is the only way back from an unpinned, collapsed rail.
           // It used to live inside the expanded brand row, so collapsing the
           // rail removed the control that could pin it open again. Keep a
           // compact copy under the logo whenever the labels are hidden.
-          if (!expanded && wide && showPinControl)
+          if (!contentExpanded && wide && showPinControl)
             IconButton(
               tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
               visualDensity: VisualDensity.compact,
@@ -927,17 +946,20 @@ class _Sidebar extends StatelessWidget {
                 vertical: TabangSpace.xs,
               ),
               itemCount: destinations.length,
-              itemBuilder: (context, i) => _buildItem(context, i),
+              itemBuilder: (context, i) =>
+                  _buildItem(context, i, expanded: contentExpanded),
             ),
           ),
-          _buildQuickLinks(context),
-          _buildProfile(context),
-        ],
+              _buildQuickLinks(context, expanded: contentExpanded),
+              _buildProfile(context, expanded: contentExpanded),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildBrand(BuildContext context) {
+  Widget _buildBrand(BuildContext context, {required bool expanded}) {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         expanded ? TabangSpace.md : 0,
@@ -1021,7 +1043,7 @@ class _Sidebar extends StatelessWidget {
     );
   }
 
-  Widget _buildItem(BuildContext context, int index) {
+  Widget _buildItem(BuildContext context, int index, {required bool expanded}) {
     final destination = destinations[index];
     final selected = index == selectedIndex;
     final primary = Theme.of(context).colorScheme.primary;
@@ -1094,7 +1116,7 @@ class _Sidebar extends StatelessWidget {
     return expanded ? item : Tooltip(message: destination.label, child: item);
   }
 
-  Widget _buildQuickLinks(BuildContext context) {
+  Widget _buildQuickLinks(BuildContext context, {required bool expanded}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: TabangSpace.sm),
       child: Column(
@@ -1134,7 +1156,7 @@ class _Sidebar extends StatelessWidget {
     );
   }
 
-  Widget _buildProfile(BuildContext context) {
+  Widget _buildProfile(BuildContext context, {required bool expanded}) {
     return Padding(
       padding: const EdgeInsets.all(TabangSpace.sm),
       child: PopupMenuButton<String>(
