@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'eligibility.dart';
 import 'models.dart';
 
@@ -2750,8 +2752,12 @@ class TabangRepository {
 
   // ------------------------------------------------------------- internals
 
-  /// Reset the test fixture so one lifecycle test cannot leak responses or
-  /// reports into the next. This is never called by application startup.
+  /// Reset the synthetic fixture between isolated tests.
+  ///
+  /// The app constructor does not load these records. Tests opt in explicitly
+  /// through this helper so fake users, requests and inventory cannot appear
+  /// during normal application startup.
+  @visibleForTesting
   void resetForTesting() {
     _users.clear();
     _units.clear();
