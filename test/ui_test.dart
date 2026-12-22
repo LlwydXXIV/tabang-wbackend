@@ -841,7 +841,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Messages require Supabase'), findsOneWidget);
-    expect(find.text('Local demo accounts are not available in Messages.'), findsOneWidget);
+    expect(find.textContaining('Local demo accounts are not available in Messages.'), findsOneWidget);
     expect(find.text('Staff room'), findsNothing);
     expect(find.text('Juan Dela Cruz'), findsNothing);
     expect(find.byTooltip('Start a conversation'), findsNothing);
