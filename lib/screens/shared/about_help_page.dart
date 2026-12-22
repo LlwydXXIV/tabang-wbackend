@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/image_credits.dart';
 import '../../core/models.dart';
@@ -10,6 +11,7 @@ import '../../widgets/common.dart';
 import '../../widgets/onboarding.dart';
 import '../../widgets/photo.dart';
 import '../../widgets/tabang_dropdown.dart';
+import '../../widgets/offline_status_banner.dart';
 
 /// Guides, FAQ and About TABANG.
 ///
@@ -21,10 +23,20 @@ import '../../widgets/tabang_dropdown.dart';
 ///  * **About** is the platform summary, with SDG alignment and per-image
 ///    credits as supporting content rather than the headline.
 class AboutHelpPage extends StatefulWidget {
-  const AboutHelpPage({super.key, this.onOpenMessages});
+  const AboutHelpPage({
+    super.key,
+    this.user,
+    this.onOpenMessages,
+    this.onOpenConversation,
+  });
 
-  /// Opens the Messages tab, where the chapter support thread lives.
+  final AppUser? user;
+
+  /// Opens Messages without selecting a specific thread.
   final VoidCallback? onOpenMessages;
+
+  /// Opens Messages on a newly created support conversation.
+  final ValueChanged<String>? onOpenConversation;
 
   @override
   State<AboutHelpPage> createState() => _AboutHelpPageState();
@@ -39,7 +51,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
   String? _openCategory;
   String? _openGuide;
 
-  AppUser? get _user => _repo.currentUser;
+  AppUser? get _user =>
+      widget.user ??
+      _user ??
+      _repo.userById(AppRepository.supabase?.auth.currentUser?.id ?? '');
 
   static const _guides = <_Guide>[
     _Guide(
@@ -286,10 +301,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       faqs: [
         _Faq(
           'Is TABANG connected to real hospital data?',
-          'No. This build runs entirely on simulated donor records, inventory '
-              'and request workflows, as specified in the study scope. It is '
-              'not connected to live blood service databases, hospital '
-              'electronic health records, or Philippine Red Cross systems.',
+          'TABANG uses a live Supabase backend for account authentication, profiles, '
+              'donor directory data, blood requests, inventory, drives and messaging. '
+              'It is not integrated with hospital electronic health records, '
+              'Philippine Red Cross systems or other external clinical databases. '
+              'Records in this development project may include synthetic test data.',
         ),
         _Faq(
           'Where do the barangay boundaries come from?',
@@ -315,11 +331,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         ),
         _Faq(
           'What is not implemented in this build?',
-          'Google OAuth, the Supabase/PostgreSQL backend, voice calls, '
-              'profile-picture upload, push notifications and multi-facility '
-              'stock are documented gaps. The prototype uses simulated data and '
-              'does not connect to PRC, hospital or EHR systems. See the README '
-              'for the full alignment matrix.',
+          'External hospital, EHR and Philippine Red Cross integrations are not connected. '
+              'Browser/mobile push notifications, voice and video calls, and profile-photo '
+              'uploads are not available. Inventory is managed for the Davao del Sur '
+              'chapter rather than synchronized across independent facilities. '
+              'TABANG’s own authentication, database, messaging and request workflows are live.',
         ),
       ],
     ),
@@ -759,7 +775,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         // questions, data corrections and feedback. Admin-side users reply to
         // that thread in Moderation, so they do not get a second send form
         // addressed to themselves.
-        if (_repo.currentUser?.role.isAdminSide != true) ...[
+        if (_user?.role.isAdminSide != true) ...[
           _buildFeedbackCard(context),
           const SizedBox(height: TabangSpace.lg),
         ],
@@ -844,12 +860,16 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
           title: const Text('Message the chapter'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 460,
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.62,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                 TabangDropdown<String>(
                   initialValue: category,
                   isExpanded: true,
@@ -885,7 +905,8 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                     ),
                   ),
                 ],
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -916,31 +937,74 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       return;
     }
 
-    final user = _repo.currentUser;
-    final thread = user == null
-        ? null
-        : _repo.sendStaffFeedback(
-            userId: user.id,
-            category: category,
-            message: controller.text.trim(),
-          );
+    final user = _user;
+    final message = controller.text.trim();
     controller.dispose();
     if (!context.mounted) return;
 
+    String? failure;
+    String? conversationId;
+    try {
+      if (user == null) {
+        failure = 'Sign in again before sending feedback.';
+      } else if (AppRepository.isLive) {
+        if (!await showInternetRequiredDialog(
+          context,
+          action: 'send feedback to chapter staff',
+        )) {
+          return;
+        }
+        final backend = AppRepository.supabase;
+        if (backend == null) {
+          throw StateError('The TABANG backend is unavailable.');
+        }
+        conversationId = await backend.submitChapterFeedback(
+          category: category,
+          message: message,
+        );
+      } else {
+        conversationId = _repo
+            .sendStaffFeedback(
+              userId: user.id,
+              category: category,
+              message: message,
+            )
+            ?.id;
+        if (conversationId == null) {
+          failure = 'The chapter support thread is unavailable right now.';
+        }
+      }
+    } catch (error) {
+      final raw = error.toString().toLowerCase();
+      failure = raw.contains('support_not_available')
+          ? 'Chapter support is temporarily unavailable. Please try again later.'
+          : raw.contains('messaging_blocked')
+          ? 'Feedback could not be sent because messaging with the support account is blocked.'
+          : 'Feedback was not sent. Check your connection and try again.';
+    }
+
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         TabangSnackBar(
           content: Text(
-            thread == null
-                ? 'The chapter thread is unavailable right now.'
-                : 'Sent to chapter staff. Their reply appears in Messages.',
+            conversationId != null
+                ? 'Feedback sent to chapter staff. Their reply will appear in Messages.'
+                : (failure ?? 'Feedback could not be sent.'),
           ),
-          action: thread == null || widget.onOpenMessages == null
+          action: conversationId == null
               ? null
               : SnackBarAction(
-                  label: 'Open',
-                  onPressed: widget.onOpenMessages!,
+                  label: 'Open Messages',
+                  onPressed: () {
+                    final openConversation = widget.onOpenConversation;
+                    if (openConversation != null) {
+                      openConversation(conversationId!);
+                    } else {
+                      widget.onOpenMessages?.call();
+                    }
+                  },
                 ),
         ),
       );
@@ -1322,8 +1386,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.science_outlined,
               'Simulated data',
-              'All donors, recipients, units and appointments are simulated. '
-                  'No hospital, PRC or EHR system is connected.',
+              'The development project contains synthetic donor, recipient and inventory '
+                  'records for testing. These records are stored in the live TABANG '
+                  'database; they are not imported from a hospital, PRC or EHR system.',
             ),
             const _Pillar(
               Icons.school_outlined,
@@ -1338,30 +1403,43 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         _buildCredits(context),
 
         const SizedBox(height: TabangSpace.xl),
-        _aboutSection(context, 'Known gaps', 'Documented rather than hidden.', [
-          const _Pillar(
-            Icons.key_outlined,
-            'Production authentication',
-            'Sign-in is local to the device. Google OAuth 2.0 and a '
-                'production password KDF, plus release signing, are the next '
-                'step.',
-          ),
-          const _Pillar(
-            Icons.cloud_outlined,
-            'Backend and hosting',
-            'There is no server yet: records live in the app. A backend '
-                '(Supabase/PostgreSQL) and Cloudflare hosting for the web '
-                'build are planned, and push notifications and multi-facility '
-                'inventory need that service.',
-          ),
-          const _Pillar(
-            Icons.phone_iphone_outlined,
-            'iOS',
-            'No iOS build is produced because the team has no Apple device to '
-                'compile and test on. Android and web are both built and '
-                'handed out.',
-          ),
-        ]),
+        _aboutSection(
+          context,
+          'Current integration boundaries',
+          'What TABANG does today, and what remains outside this deployment.',
+          [
+            const _Pillar(
+              Icons.cloud_done_outlined,
+              'Live application backend',
+              'Supabase provides sign-in, profiles, database records, secure RPC '
+                  'workflows, realtime updates and request-document storage. '
+                  'Offline support queues selected existing-chat messages and '
+                  'whitelisted profile preferences; other server actions still '
+                  'require a connection.',
+            ),
+            const _Pillar(
+              Icons.local_hospital_outlined,
+              'External clinical systems',
+              'The app is not connected to hospital EHRs, blood-bank instruments '
+                  'or Philippine Red Cross systems. Staff-entered TABANG records '
+                  'remain the source of truth, and clinical screening and release '
+                  'decisions stay with authorized healthcare personnel.',
+            ),
+            const _Pillar(
+              Icons.notifications_outlined,
+              'Device integrations',
+              'Push notifications, voice/video calls and profile-photo uploads '
+                  'are not available. In-app summaries and secure messaging are '
+                  'available when the account is signed in.',
+            ),
+            const _Pillar(
+              Icons.phone_iphone_outlined,
+              'iOS release',
+              'No iOS build is currently produced or tested. Android and web are '
+                  'the supported app targets for this project.',
+            ),
+          ],
+        ),
         const SizedBox(height: TabangSpace.xl),
         _aboutSection(
           context,
@@ -1379,25 +1457,29 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.language_outlined,
               'Web browser',
-              'A current Chrome, Edge, Firefox or Safari, on desktop or '
-                  'mobile. Nothing to install: the whole app is about 10 MB on '
-                  'first visit and is cached afterwards.',
+              'A current Chrome, Edge, Firefox or Safari on desktop or mobile. '
+                  'The web app runs in the browser; the first visit downloads '
+                  'the app assets and later visits can reuse the browser cache.',
             ),
             const _Pillar(
               Icons.wifi_outlined,
               'Connection',
-              'Internet is needed for the map base tiles, and 500 kbps is '
-                  'enough. Everything else - accounts, requests, inventory and '
-                  'the barangay map itself - works with the network off.',
+              'Internet is required for live account data, requests, drives, inventory, '
+                  'new conversations and uploads. Barangay geometry and the simplified '
+                  'offline map remain local. Existing chat messages and supported '
+                  'profile preferences can be queued securely for later sync; '
+                  'map base tiles require an internet connection.',
             ),
             const _Pillar(
               Icons.storage_outlined,
               'Under the hood',
-              'No server and no database are required: the records are '
-                  'simulated and held in the app for the session, so nothing is '
-                  'sent to a third party and no account has to be created. The '
-                  'backend and Cloudflare hosting noted above are the planned '
-                  'next step.',
+              'The Flutter client uses Supabase Auth, PostgreSQL, authenticated RPCs, '
+                  'Realtime subscriptions and Storage for protected documents. '
+                  'A small encrypted local outbox supports selected offline '
+                  'message and profile updates. OpenStreetMap provides the map '
+                  'base tiles; TABANG’s barangay and donor layers are rendered '
+                  'by the app. External hospital and EHR connections are not '
+                  'part of this deployment.',
             ),
           ],
         ),
@@ -1406,8 +1488,8 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         Center(
           child: Text(
             'TABANG · Cor Jesu College, Inc. · Digos City · 2026\n'
-            'Built as a research prototype. Not a medical device and not a '
-            'substitute for clinical judgement.',
+            'Research prototype with a live application backend. Not a medical '
+            'device and not a substitute for clinical judgement.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,
