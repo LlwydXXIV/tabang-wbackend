@@ -705,7 +705,8 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final minimumZoom = minimumZoomForPane(constraints.biggest);
+        final minimumZoom =
+            DigosVectorMap.minimumZoomForPane(constraints.biggest);
         return Stack(
           clipBehavior: Clip.hardEdge,
           children: [
