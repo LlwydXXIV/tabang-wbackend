@@ -14,9 +14,11 @@ import 'package:tabang/screens/donor/donor_shell.dart';
 import 'package:tabang/screens/donor/find_donor_page.dart';
 import 'package:tabang/screens/shared/settings_page.dart';
 import 'package:tabang/theme.dart';
+import 'package:tabang/widgets/offline_status_banner.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient;
 import 'package:tabang/core/app_repo.dart';
+import 'package:tabang/core/offline_sync_service.dart';
 import 'package:tabang/core/supabase/supabase_repository.dart';
 
 /// Narrow-screen smoke tests for the three densest surfaces.
@@ -727,6 +729,57 @@ void main() {
     expect(find.byTooltip('Unpin sidebar'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('offline status notice fades after ten seconds', (
+    tester,
+  ) async {
+    final offline = OfflineSyncService.instance;
+    await offline.stop();
+
+    final repository = SupabaseRepository(
+      auth: _ResponsiveSmokeAuth(),
+      rpc: _ResponsiveSmokeRpc(),
+    );
+    await AppRepository.initializeSupabaseForTesting(repository);
+    addTearDown(() async {
+      await offline.stop();
+      await AppRepository.disposeSupabase();
+    });
+
+    // A repository without a real client deterministically reports the
+    // backend as unreachable, exercising the offline notice without network.
+    await offline.start(userId: 'USR-001', repository: repository);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TabangTheme.light,
+        home: const Scaffold(
+          body: Column(
+            children: [
+              OfflineStatusBanner(),
+              Expanded(child: SizedBox.expand()),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final notice = find.byKey(
+      const ValueKey('offlineStatusBannerViewport'),
+    );
+    expect(notice, findsOneWidget);
+    expect(tester.getSize(notice).height, greaterThan(0));
+
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(
+      tester.getSize(notice).height,
+      0,
+      reason: 'the notice should fade out and release its layout space',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('settings and feedback dialog fit a 320 px phone', (
     tester,
   ) async {
