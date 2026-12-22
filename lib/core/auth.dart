@@ -81,23 +81,11 @@ class AuthService {
     return sha256.convert(utf8.encode('$_salt|$password')).toString();
   }
 
-  /// Seed credentials for the demo accounts.
+  /// No demo credentials are provisioned in the application.
   ///
-  /// These are intentionally documented so the panel can sign in. In a real
-  /// deployment they would be provisioned, not hardcoded.
-  void bootstrap() {
-    if (_credentials.isNotEmpty) return;
-
-    // Demo passwords — documented in README.
-    _credentials['juan.delacruz@tabang.app'] = _hash('donor1234');
-    _credentials['tere.santos@tabang.app'] = _hash('donor1234');
-    // Inactive donor: signs in to demonstrate the automatic "away" state.
-    _credentials['rafael.mendoza@tabang.app'] = _hash('donor1234');
-    _credentials['maria.santos@tabang.app'] = _hash('recipient1234');
-    _credentials['community@tabang.app'] = _hash('community1234');
-    _credentials['marco.villanueva@tabang.app'] = _hash('staff1234');
-    _credentials['admin@tabang.app'] = _hash('admin1234');
-  }
+  /// This remains as a no-op for compatibility with local auth tests; live
+  /// authentication is handled exclusively by Supabase.
+  void bootstrap() {}
 
   /// Validate credentials and start a session.
   AuthResult signIn({required String email, required String password}) {
