@@ -372,21 +372,21 @@ and backend blueprint. See [`docs/releases/2.2.0.md`](docs/releases/2.2.0.md).
 | Expiry-aware inventory (p.15) | `BloodUnit.effectiveStatus` marks expired stock even if its stored status is still `available`; expired units are excluded from usable stock, compatibility counts and expiring-soon lists. |
 | Donor eligibility: age 18–65, weight, availability, standing (p.17) | `EligibilityEngine` enforces the rules; registration computes exact age, rejects donors outside 18–65, and requires a self-reported weight. Donors below 50 kg or without a recorded weight are blocked from matching. |
 | Registration fields (p.22) | A three-step community-account wizard collects first name, an optional middle name, last name, a unique nickname, email, contact number, birth date, blood type, weight and barangay. The name parts are stored separately; the nickname is the only public identity. Donor status is a separate opt-in upgrade in Donor Hub. |
-| Email credential authentication (p.28) | Salted SHA-256 credential store, session routing by role, and no self-service admin/staff registration. |
+| Email credential authentication (p.28) | Supabase Auth email/password sessions, profile-backed role routing, and no self-service admin/staff registration. |
 | Request lifecycle and staff-only fulfilment | Donor-network: open → matched (after chat-first selection) → fulfilled (staff/admin only). A donor already committed to one active request cannot be selected for another until it closes. Blood-bank: staff process the request and fulfil it directly. Cancellation is guarded; fulfilled/cancelled requests cannot be re-opened or fulfilled twice. |
 | Appointment with blood | Appointment booking is merged into the blood request: the requester uploads the required documents and books a published slot in the same dialog, and staff confirm the slot when they verify the request. A slot does not allocate a specific bag. |
 | Image attribution | Every bundled file has its own entry in `lib/core/image_credits.dart`, a visible caption under the image and a hover/detail credit with title, author, licence and source URL. |
 | SUS / SEIPS evaluation (external) | The app supplies the workflow and criteria; the SUS/SEIPS surveys are conducted externally and are not embedded. |
-| Simulated data only, no live PRC/EHR integration | The repository is in-memory synthetic data. No live integration exists. |
+| Live TABANG database, no external PRC/EHR integration | Operational accounts and records are read from the configured Supabase project under database permissions. The app does not connect to external donor registries, hospital EHRs, or Philippine Red Cross systems. |
 
 ### Known gaps against the paper
 
 | Paper reference | Status |
 |---|---|
 | Google OAuth 2.0 (p.28) | **Not implemented.** Requires a provisioned OAuth client. Email credential auth is fully functional. |
-| Supabase/PostgreSQL backend (p.27) | **Not implemented.** The app uses the in-memory repository; no Supabase client is shipped. |
+| Supabase/PostgreSQL backend (p.27) | **Implemented for TABANG data.** Supabase Auth, Postgres, Storage, RPCs and Realtime are wired to the configured project. External PRC and hospital systems remain separate. |
 | Voice calls (p.24) | **Not implemented.** Messaging works; the call affordance is absent rather than dead. |
-| Profile picture upload (p.26) | **Not implemented.** No image-picker dependency. |
+| Profile picture upload (p.26) | **Implemented.** Users can upload and crop a profile photo into their own Supabase avatar path. |
 | Push notifications | **Not implemented.** Home shows in-app summaries; delivery requires a deployed backend and notification service. |
 | Multi-facility inventory | **Partial.** The app has a participating-facility list and a request-source branch, but no per-facility stock ledger or inter-facility transfer workflow. |
 | Clinical screening | **Not implemented.** Weight is self-reported and there is no pre-donation physical examination, hemoglobin check, or clinician clearance. The app enforces the recorded eligibility rules only. |
@@ -405,7 +405,7 @@ lib/
 ├── core/
 │   ├── models.dart            # domain models, expiry, holds, request documents
 │   ├── eligibility.dart       # component compatibility + cooldown engine
-│   ├── repository.dart        # in-memory store, seed data, lifecycle, analytics
+│   ├── repository.dart        # in-memory test fixture and pure domain helpers
 │   ├── auth.dart              # credential auth, role gating, donor upgrade
 │   ├── digos_geodata.dart     # 75 shared arcs → 26 barangays + city ring
 │   └── image_credits.dart     # per-asset provenance registry
@@ -428,9 +428,9 @@ lib/
 
 ### Key design decisions
 
-**One data layer.** `TabangRepository` is the only place seed data lives. Donor,
-recipient and staff surfaces read the same objects and stay in sync through a
-listener.
+**Live source of truth.** The running app reads account and operational records
+from Supabase. `TabangRepository` retains synthetic fixtures only for isolated
+Flutter tests and is not populated during application startup.
 
 **Eligibility is enforced, not displayed.** `EligibilityEngine` computes
 cooldowns from `lastDonationDate` against per-component intervals. Donors in
@@ -595,13 +595,14 @@ photographs instead.
 
 Per the study's stated limitations, this build:
 
-- runs exclusively on **simulated data**;
-- does **not** connect to live donor registries, hospital EHR systems, or
-  Philippine Red Cross inventory;
+- uses a configured **Supabase project** for TABANG accounts, requests, inventory,
+  donor data, messages and other operational records;
+- does **not** connect to external donor registries, hospital EHR systems, or
+  Philippine Red Cross production inventory;
 - is **not** a replacement for authorized blood-service procedures;
 - does not claim clinical validity for its component/cooldown rules. Those
-  rules are simplified for the prototype and must be reviewed by a licensed
-  blood-service professional before any real use.
+  rules are simplified for the research project and require review by authorized
+  blood-service professionals before operational use.
 
 ### Barangay boundaries
 
@@ -677,7 +678,7 @@ complete vector map still work.
 | Recipient story | `assets/images/Announcements & Stories/A stranger's donation saved my daughter's life.jpg` |
 | Donor spotlight (Meet Mark) | `assets/images/Announcements & Stories/daniel-article-1000x800px.png` |
 | Learn and prepare articles | `assets/images/Learn & Prepare/*.jpg` — hydration, iron-rich foods, post-donation rest, basic requirements, tattoo, donation interval, privacy, donation day, recovery plan |
-| Blood drive cards | `assets/images/Blood Drives/*.jpg` — one per seeded drive (Digos City Gym, Barangay Matti, Cor Jesu College, Aplaya, San Jose) |
+| Blood drive cards | `assets/images/Blood Drives/*.jpg` — illustrative local photography used when a published drive does not supply a photo |
 | Profile portraits | `assets/images/avatars/avatar_001.png` … `avatar_048.png` |
 | App icon / PWA icons | `assets/branding/app_icon.png` (the TABANG logo: blood drop, heart and hand), regenerated with `tools/make_logo_assets.py` from the transparent `assets/logo.png` (the JPEG is a fallback only), which also writes `assets/branding/tabang_logo_{512,256,128,64}.png`, the web/PWA icons and the Android launcher icons |
 | Chapter emblem | `assets/branding/prc_logo.png` (Philippine Red Cross; public domain/PD-ineligible, symbol use regulated by the Geneva Conventions) |
@@ -709,7 +710,7 @@ python tools/make_media_assets.py
 
 Profile portraits are regenerated with `tools/make_avatars.py`. The photographs are illustrative:
 they do not depict TABANG users or patients, and the people shown have no
-connection to the simulated records.
+connection to real TABANG account records.
 
 ---
 
@@ -721,9 +722,8 @@ flutter test
 
 **216 tests** cover:
 
-- **Seed data** — exactly 15 currently eligible donors (plus two deliberately
-  away donors), 15 recipients, the community demo account, and a unique bundled
-  avatar per seeded user.
+- **Test-only fixture data** — synthetic donors, recipients, requests and other
+  records are loaded only by test setup; the application does not seed them at startup.
 - **ABO/Rh compatibility matrix** — universal donor/recipient properties,
   per-type donor sets, and the inverse relationship between `donorsFor` and
   `recipientsFor`.
@@ -782,14 +782,13 @@ flutter test
   denominators, invalid values (zero or negative) are refused, staff attempts
   are rejected, an admin can restore the shipped defaults, and every change is
   written to the activity log.
-- **Chapter activity log** — the seeded feed covers transfusions and account
+- **Chapter activity log** — fixture tests cover transfusions and account
   changes; recorded donations, donation-window corrections and profile/avatar
   changes each append an entry, per-user filtering returns only that account's
   events, and a signed-in staff session is attributed as the actor.
 - **Automatic away availability** — a donor inactive for 30+ days is blocked
   with the `away` reason and never reaches the directory; `markActive` clears
-  it, and the seed keeps exactly 15 eligible donors alongside the two
-  deliberate away cases.
+  it. Test fixtures cover both away and eligible donor states.
 - **Chapter identity and staff stock** — a donor registration opens exactly one
   official chapter thread and status decisions post updates there; a donor
   verified from the queue is matchable because birth date and weight were
@@ -900,8 +899,9 @@ flutter build web --release                    # static web bundle
   folder, not the folder itself, to Cloudflare Pages or any static host. It is
   built for the site root; for a sub-path deployment rebuild with
   `flutter build web --release --base-href /your-path/`.
-- The web build is a static single-page app. No server process, database or
-  environment file is required for this simulated-data build.
+- The web build is a static single-page app. It connects directly to the
+  configured Supabase project; protect the project with RLS and never expose
+  secret or service-role keys in the client.
 
 Android is intentionally pinned to **AGP 8.13.2 / Gradle 8.14.3 / Kotlin
 2.4.0**. Flutter 3.47's Gradle plugin still casts AGP 9's new DSL extension to
