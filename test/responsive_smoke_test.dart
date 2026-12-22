@@ -43,6 +43,24 @@ class _ResponsiveSmokeRpc implements RpcExecutor {
     );
   }
 }
+
+class _ResponsiveSmokeReader implements PostgrestReader {
+  @override
+  Future<List<Map<String, dynamic>>> select(
+    String table, {
+    Map<String, dynamic>? eq,
+    String? orderBy,
+    bool ascending = false,
+    int? limit,
+  }) async {
+    if (table == 'facilities') {
+      return [
+        {'name': 'Digos City Medical Center', 'is_active': true},
+      ];
+    }
+    return const <Map<String, dynamic>>[];
+  }
+}
 void main() {
   final repo = TabangRepository.instance;
 
@@ -156,6 +174,7 @@ void main() {
       SupabaseRepository(
         auth: _ResponsiveSmokeAuth(),
         rpc: _ResponsiveSmokeRpc(),
+        reader: _ResponsiveSmokeReader(),
       ),
     );
 
