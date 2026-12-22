@@ -572,6 +572,10 @@ void main() {
       expect(p.containsKey('role'), isFalse);
       expect(p.containsKey('status'), isFalse);
       expect(p.containsKey('email'), isFalse);
+      expect(p['p_first_name'], 'Juan');
+      expect(p['p_alias'], 'JuanDC');
+      expect(p['p_barangay'], 'Zone 1');
+      expect(p.containsKey('first_name'), isFalse);
     });
   });
 
