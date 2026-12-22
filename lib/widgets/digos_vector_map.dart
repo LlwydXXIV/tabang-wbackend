@@ -21,7 +21,7 @@ import '../theme.dart';
 /// Where to edit the map's colours:
 /// - canvas under the raster: [paperGradient] / [paperGradientDark] and
 ///   [outsideGradient] / [outsideGradientDark];
-/// - the raster street base itself: [lightTileFilter] / [darkTileFilter];
+/// - the raster street base itself: [lightTileFilter] (shared by both themes);
 /// - barangay data fills: [digosHeatColor], [digosRequestColor] and
 ///   [digosHeatOpacity] in this same file;
 /// - borders, selection, pins and labels: [internalBorder], [cityBorder],
