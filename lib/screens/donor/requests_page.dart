@@ -1136,8 +1136,8 @@ class _RequestsPageState extends State<RequestsPage> {
                               title: 'Leave this drive?',
                               message:
                                   'You will be taken off the chapter list for '
-                                  '${drive.title}. You can join again any time before '
-                                  'the drive ends.',
+                                  '${drive.title}. You can join again only while '
+                                  'registration is open.',
                               confirmLabel: 'Leave',
                               destructive: true,
                             );
