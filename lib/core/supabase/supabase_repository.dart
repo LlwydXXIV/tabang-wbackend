@@ -408,7 +408,11 @@ class SupabaseRepository {
     required String contentType,
   }) async {
     final uid = auth.currentUser?.id;
+    final storageClient = client;
     if (uid == null) throw StateError('Sign in before uploading a profile photo.');
+    if (storageClient == null) {
+      throw StateError('Profile photo uploads require a Supabase client.');
+    }
     if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
       throw ArgumentError('Profile photos must be between 1 byte and 5 MB.');
     }
@@ -416,7 +420,7 @@ class SupabaseRepository {
       throw ArgumentError('Choose a JPG, PNG or WebP image.');
     }
     final path = '$uid/${DateTime.now().microsecondsSinceEpoch}.$extension';
-    await client.storage.from('avatars').uploadBinary(
+    await storageClient.storage.from('avatars').uploadBinary(
       path,
       bytes,
       fileOptions: FileOptions(contentType: contentType, upsert: false),
