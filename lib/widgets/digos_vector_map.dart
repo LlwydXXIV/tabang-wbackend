@@ -80,7 +80,7 @@ class DigosMapColors {
   /// no longer competes with the warm donor ramp. (Polygon fills cannot take a
   /// gradient in flutter_map, so this is the flat two-tone treatment.)
   static const Color selectionFill = Color(0xFFD3E8E2);
-  static const Color selectionFillDark = Color(0xFF1E4A42);
+  static const Color selectionFillDark = Color(0xFF3A3A3A);
   static const Color selectionBorder = Color(0xFF23695E);
   static const Color selectionBorderDark = Color(0xFF9CD5CA);
   static const Color selectionStroke = Color(0xFFFFFFFF);
