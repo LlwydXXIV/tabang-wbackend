@@ -394,6 +394,7 @@ class _DonorShellState extends State<DonorShell> {
       case 4:
         return ChatPage(
           user: widget.user,
+          allowNewConversation: true,
           initialThreadId: _chatInitialThreadId,
         );
       case 5:
