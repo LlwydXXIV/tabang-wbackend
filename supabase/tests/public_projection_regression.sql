@@ -96,7 +96,7 @@ DECLARE
     'user_id', 'blood_type', 'barangay'
   ];
   expected_chat_directory_columns constant text[] := ARRAY[
-    'user_id', 'alias', 'role', 'barangay', 'photo_path'
+    'user_id', 'alias', 'role', 'barangay'
   ];
   publication_tables text[];
 BEGIN
@@ -153,7 +153,7 @@ BEGIN
       AND column_name IN (
         'full_name', 'first_name', 'middle_name', 'last_name',
         'email', 'phone', 'birth_date', 'weight_kg', 'blood_type',
-        'suspension_reason', 'deleted_at'
+        'suspension_reason', 'deleted_at', 'photo_path'
       )
   ) THEN
     RAISE EXCEPTION 'private profile data leaked into chat recipient projection';
