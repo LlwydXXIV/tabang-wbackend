@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
@@ -576,6 +580,19 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ),
               const SizedBox(height: TabangSpace.md),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () => _pickAndUploadProfilePhoto(
+                    context,
+                    user,
+                    pickerContext: dialogContext,
+                  ),
+                  icon: const Icon(Icons.upload_outlined, size: 17),
+                  label: const Text('Upload and crop a photo'),
+                ),
+              ),
+              const SizedBox(height: TabangSpace.sm),
               Expanded(
                 child: GridView.builder(
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -595,22 +612,26 @@ class _ProfilePageState extends State<ProfilePage> {
                           final messenger = ScaffoldMessenger.of(context);
                           final updated = user.copyWith(photoAsset: asset);
                           if (AppRepository.isLive) {
-                            showDialog<void>(
-                              context: context,
-                              builder: (alertContext) => AlertDialog(
-                                icon: const Icon(Icons.info_outline),
-                                title: const Text('Avatar upload unavailable'),
-                                content: const Text(
-                                  'This picker uses bundled illustrations. Live accounts require an uploaded image in their private storage folder, so this choice cannot be saved or queued yet.',
+                            try {
+                              final saved = await AppRepository.supabase!
+                                  .updateOwnProfilePhoto(asset);
+                              if (!mounted) return;
+                              setState(() => _profileOverride = saved);
+                              Navigator.pop(dialogContext);
+                              messenger.showSnackBar(
+                                const TabangSnackBar(
+                                  content: Text('Profile picture updated.'),
                                 ),
-                                actions: [
-                                  FilledButton(
-                                    onPressed: () => Navigator.pop(alertContext),
-                                    child: const Text('Got it'),
+                              );
+                            } catch (error) {
+                              messenger.showSnackBar(
+                                TabangSnackBar(
+                                  content: Text(
+                                    'Could not update profile picture: $error',
                                   ),
-                                ],
-                              ),
-                            );
+                                ),
+                              );
+                            }
                             return;
                           }
                           _repo.updateUser(updated);
@@ -662,6 +683,159 @@ class _ProfilePageState extends State<ProfilePage> {
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickAndUploadProfilePhoto(
+    BuildContext context,
+    AppUser user, {
+    required BuildContext pickerContext,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        allowMultiple: false,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        throw StateError('The selected image could not be read.');
+      }
+      if (bytes.length > 5 * 1024 * 1024) {
+        throw ArgumentError('Choose an image smaller than 5 MB.');
+      }
+      final extension = (file.extension ?? '').toLowerCase();
+      if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+        throw ArgumentError('Choose a JPG, PNG or WebP image.');
+      }
+      final cropped = await _showPhotoCropper(context, bytes);
+      if (cropped == null || !mounted) return;
+      if (!AppRepository.isLive) {
+        final updated = user.copyWith(photoAsset: null);
+        _repo.updateUser(updated);
+        setState(() => _profileOverride = updated);
+        Navigator.pop(pickerContext);
+        messenger.showSnackBar(
+          const TabangSnackBar(content: Text('Profile photo updated.')),
+        );
+        return;
+      }
+
+      final storagePath = await AppRepository.supabase!.uploadProfilePhoto(
+        bytes: cropped,
+        extension: 'png',
+        contentType: 'image/png',
+      );
+      final saved = await AppRepository.supabase!.updateOwnProfilePhoto(
+        storagePath,
+      );
+      if (!mounted) return;
+      setState(() => _profileOverride = saved);
+      Navigator.pop(pickerContext);
+      messenger.showSnackBar(
+        const TabangSnackBar(content: Text('Profile photo uploaded.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        TabangSnackBar(content: Text('Photo upload failed: $error')),
+      );
+    }
+  }
+
+  Future<Uint8List?> _showPhotoCropper(
+    BuildContext context,
+    Uint8List bytes,
+  ) {
+    final boundaryKey = GlobalKey();
+    return showDialog<Uint8List>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Position your profile photo'),
+        content: SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Pinch or scroll to zoom, then drag to position the part '
+                'you want in the square.',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: ClipRect(
+                    child: SizedBox(
+                      width: 260,
+                      height: 260,
+                      child: InteractiveViewer(
+                        constrained: false,
+                        minScale: 0.6,
+                        maxScale: 3.5,
+                        boundaryMargin: const EdgeInsets.all(150),
+                        child: Image.memory(
+                          bytes,
+                          width: 320,
+                          height: 320,
+                          fit: BoxFit.cover,
+                          filterQuality: FilterQuality.high,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              try {
+                final renderObject =
+                    boundaryKey.currentContext?.findRenderObject();
+                if (renderObject is! RenderRepaintBoundary) {
+                  throw StateError('The photo crop preview is not ready.');
+                }
+                final image = await renderObject.toImage(pixelRatio: 2);
+                final data = await image.toByteData(
+                  format: ui.ImageByteFormat.png,
+                );
+                image.dispose();
+                if (data == null) {
+                  throw StateError('Could not create the cropped image.');
+                }
+                if (dialogContext.mounted) {
+                  Navigator.pop(
+                    dialogContext,
+                    data.buffer.asUint8List(
+                      data.offsetInBytes,
+                      data.lengthInBytes,
+                    ),
+                  );
+                }
+              } catch (error) {
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    SnackBar(content: Text('Could not crop image: $error')),
+                  );
+                }
+              }
+            },
+            icon: const Icon(Icons.check, size: 16),
+            label: const Text('Use photo'),
           ),
         ],
       ),
