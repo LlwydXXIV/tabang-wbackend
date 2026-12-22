@@ -399,6 +399,47 @@ class SupabaseRepository {
     );
   }
 
+  /// Uploads a cropped profile image to the signed-in user's own avatar folder.
+  /// Public read is intentional: avatars appear beside aliases in directories;
+  /// writes remain owner-only through Storage RLS.
+  Future<String> uploadProfilePhoto({
+    required Uint8List bytes,
+    required String extension,
+    required String contentType,
+  }) async {
+    final uid = auth.currentUser?.id;
+    if (uid == null) throw StateError('Sign in before uploading a profile photo.');
+    if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+      throw ArgumentError('Profile photos must be between 1 byte and 5 MB.');
+    }
+    if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension.toLowerCase())) {
+      throw ArgumentError('Choose a JPG, PNG or WebP image.');
+    }
+    final path = '$uid/${DateTime.now().microsecondsSinceEpoch}.$extension';
+    await client.storage.from('avatars').uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: contentType, upsert: false),
+    );
+    return path;
+  }
+
+  Future<AppUser> updateOwnProfilePhoto(String photoPath) async {
+    final uid = auth.currentUser?.id;
+    if (uid == null) throw StateError('Sign in before changing your photo.');
+    if (!(photoPath.startsWith('$uid/') ||
+        photoPath.startsWith('assets/images/avatars/'))) {
+      throw ArgumentError('Invalid profile photo path.');
+    }
+    final result = await rpc.call(
+      'update_own_profile',
+      params: {'p_photo_path': photoPath},
+    );
+    return RowMappers.appUserFromRow(
+      _singleRpcRow(result, 'update_own_profile'),
+    );
+  }
+
   /// Verify actual Supabase reachability through the signed-in user's RLS row.
   /// A Wi-Fi/mobile connection alone does not mean the backend is reachable.
   Future<void> checkBackendConnection(String userId) async {
