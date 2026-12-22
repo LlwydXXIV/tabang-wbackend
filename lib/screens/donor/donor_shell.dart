@@ -1062,7 +1062,7 @@ class _Sidebar extends StatelessWidget {
       child: Material(
         color: selected
             ? (context.isDark
-                  ? const Color(0xFF4A1C18)
+                  ? const Color(0xFF343434)
                   : TabangColors.crimsonSoft)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(TabangRadius.sm),
