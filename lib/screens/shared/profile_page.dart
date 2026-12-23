@@ -184,20 +184,22 @@ class _ProfilePageState extends State<ProfilePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Wrap(
-                        spacing: TabangSpace.sm,
-                        runSpacing: TabangSpace.xs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      Row(
                         children: [
-                          Text(
-                            user.fullName,
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                              color: context.textColor,
+                          Expanded(
+                            child: Text(
+                              user.fullName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: context.textColor,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: TabangSpace.sm),
                           StatusPill(
                             user.status.label,
                             tone: toneForAccount(user.status),
