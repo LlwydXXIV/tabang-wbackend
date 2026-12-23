@@ -86,6 +86,14 @@ ON CONFLICT (legacy_id) DO UPDATE SET
 -- account used for the earlier request test rows. No documents or inventory
 -- holds are created by these synthetic donor-network rows.
 
+DO $sample_requests$
+BEGIN
+  -- Fresh database resets apply migrations before auth/profile demo seeds. Skip
+  -- these optional public test rows until the existing demo requester exists.
+  IF EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = 'b40859a4-90f1-47bc-843e-fe964c0c8204'::uuid
+  ) THEN
 INSERT INTO public.requests (
   legacy_id, requester_id, patient_alias, blood_type, component,
   units_needed, units_fulfilled, hospital, barangay, urgency, status,
@@ -183,3 +191,6 @@ ON CONFLICT (legacy_id) DO UPDATE SET
   cancelled_at = NULL,
   fulfilled_at = NULL,
   updated_at = now();
+  END IF;
+END;
+$sample_requests$;
