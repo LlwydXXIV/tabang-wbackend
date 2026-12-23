@@ -108,6 +108,7 @@ class _ProfilePageState extends State<ProfilePage> {
           // Identity card
           SurfaceCard(
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Tooltip(
                   message: 'Change profile photo',
