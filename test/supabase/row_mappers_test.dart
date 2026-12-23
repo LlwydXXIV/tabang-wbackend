@@ -126,13 +126,28 @@ void main() {
       expect(payload.containsKey('first_name'), isFalse);
     });
 
+    test('public chat directory row includes the selected avatar path', () {
+      final contact = RowMappers.chatContactFromPublicDirectoryRow({
+        'user_id': 'user-123',
+        'alias': 'Donor 123',
+        'role': 'donor',
+        'barangay': 'Zone 1',
+        'photo_path': 'user-123/avatar.png',
+      });
+
+      expect(contact.alias, 'Donor 123');
+      expect(contact.photoAsset, 'user-123/avatar.png');
+    });
+
     test('public donor row carries only eligible map data', () {
       final donor = RowMappers.donorFromPublicDirectoryRow({
         'user_id': '11111111-1111-1111-1111-111111111111',
         'blood_type': 'O_POS',
         'barangay': null,
+        'photo_path': 'user-123/avatar.png',
       });
 
+      expect(donor.photoAsset, 'user-123/avatar.png');
       expect(donor.directoryIsEligible, isTrue);
       expect(donor.mapHandle, 'Donor #11111111111111111111111111111111');
       expect(donor.bloodType, BloodType.oPos);
