@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -41,6 +42,9 @@ class DiscoverPage extends StatefulWidget {
 class _DiscoverPageState extends State<DiscoverPage> {
   final TabangRepository _repo = TabangRepository.instance;
   final TextEditingController _searchController = TextEditingController();
+  final PageController _heroPageController = PageController();
+  Timer? _heroRotationTimer;
+  int _heroIndex = 0;
 
   List<ContentItem> _liveContent = const [];
   List<BloodDrive> _liveDrives = const [];
@@ -56,6 +60,10 @@ class _DiscoverPageState extends State<DiscoverPage> {
   @override
   void initState() {
     super.initState();
+    _heroRotationTimer = Timer.periodic(
+      const Duration(seconds: 7),
+      (_) => _advanceFeaturedContent(),
+    );
     if (AppRepository.isLive) {
       _loadLiveFeed();
     } else {
@@ -66,8 +74,30 @@ class _DiscoverPageState extends State<DiscoverPage> {
   @override
   void dispose() {
     if (!AppRepository.isLive) _repo.removeListener(_refresh);
+    _heroRotationTimer?.cancel();
+    _heroPageController.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _advanceFeaturedContent() {
+    final count = _allContent.length;
+    if (!mounted || count < 2 || !_heroPageController.hasClients) return;
+    final next = (_heroIndex + 1) % count;
+    _heroPageController.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 560),
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  void _selectFeaturedContent(int index) {
+    if (!_heroPageController.hasClients || index == _heroIndex) return;
+    _heroPageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _refresh() {
@@ -155,7 +185,11 @@ class _DiscoverPageState extends State<DiscoverPage> {
   }
 
   List<BloodDrive> get _upcomingDrives => _allDrives
-      .where((d) => d.status != 'Completed')
+      .where(
+        (d) =>
+            d.status != 'Completed' &&
+            !d.title.startsWith('TEST ONLY'),
+      )
       .toList(growable: false);
 
   @override
@@ -165,18 +199,13 @@ class _DiscoverPageState extends State<DiscoverPage> {
     // The hero is evergreen encouragement, never the shortage alert. Stock
     // alerts belong beside the inventory in Blood Bank.
     final allContent = _allContent;
-    final hero = allContent.isEmpty
-        ? null
-        : allContent.firstWhere(
-            (c) => c.category == ContentCategory.explore,
-            orElse: () => allContent.first,
-          );
+    final featuredItems = allContent;
+    if (_heroIndex >= featuredItems.length) _heroIndex = 0;
     final announcements = allContent
         .where(
           (c) =>
-              c.id != hero?.id &&
-              (c.category == ContentCategory.explore ||
-                  c.category == ContentCategory.stories),
+              c.category == ContentCategory.explore ||
+              c.category == ContentCategory.stories,
         )
         .toList(growable: false);
     final learning = allContent
@@ -251,8 +280,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 ],
               ),
             )
-          else if (hero != null)
-            _buildHero(context, hero)
+          else if (featuredItems.isNotEmpty)
+            _buildHero(context, featuredItems)
           else
             const EmptyState(
               art: TabangArt.search,
@@ -553,11 +582,66 @@ class _DiscoverPageState extends State<DiscoverPage> {
 
   // --------------------------------------------------------------- hero card
 
-  Widget _buildHero(BuildContext context, ContentItem item) {
+  Widget _buildHero(BuildContext context, List<ContentItem> items) {
+    return Column(
+      children: [
+        SizedBox(
+          height: context.isPhone ? 360 : 320,
+          child: PageView.builder(
+            controller: _heroPageController,
+            itemCount: items.length,
+            onPageChanged: (index) {
+              if (_heroIndex != index) setState(() => _heroIndex = index);
+            },
+            itemBuilder: (context, index) => Padding(
+              padding: const EdgeInsets.only(right: TabangSpace.xs),
+              child: _buildHeroCard(context, items[index]),
+            ),
+          ),
+        ),
+        if (items.length > 1) ...[
+          const SizedBox(height: TabangSpace.md),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var index = 0; index < items.length; index++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: Semantics(
+                    button: true,
+                    selected: index == _heroIndex,
+                    label: 'Featured update ${index + 1} of ${items.length}',
+                    child: InkWell(
+                      onTap: () => _selectFeaturedContent(index),
+                      customBorder: const CircleBorder(),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        width: index == _heroIndex ? 20 : 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: index == _heroIndex
+                              ? TabangColors.crimson
+                              : context.border,
+                          borderRadius: BorderRadius.circular(
+                            TabangRadius.pill,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildHeroCard(BuildContext context, ContentItem item) {
     return Container(
-      // Content-sized with a minimum, so a long headline wraps instead of
-      // overflowing the card at narrow widths.
-      constraints: BoxConstraints(minHeight: context.isPhone ? 280 : 250),
+      // Fixed page height keeps the carousel swipeable while long headlines
+      // wrap naturally inside the responsive content column.
+      constraints: const BoxConstraints(minHeight: 250),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(TabangRadius.lg),
@@ -641,7 +725,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                       FilledButton.icon(
                         onPressed: () => _openContent(context, item),
                         icon: const Icon(Icons.arrow_forward, size: 17),
-                        label: const Text('Read the story'),
+                        label: const Text('Read more'),
                         style: FilledButton.styleFrom(
                           backgroundColor: Colors.white,
                           foregroundColor: TabangColors.crimsonDark,
