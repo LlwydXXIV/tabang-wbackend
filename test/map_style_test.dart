@@ -109,7 +109,7 @@ void main() {
     });
 
     test('barangay outlines use the deeper opaque terracotta', () {
-      expect(DigosMapColors.internalBorder, const Color(0xFFB85C42));
+      expect(DigosMapColors.internalBorder, const Color(0xFF7F271E));
       expect(DigosMapColors.cityBorder, const Color(0xFF5A1512));
     });
   });
