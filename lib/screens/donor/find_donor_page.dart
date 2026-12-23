@@ -23,10 +23,9 @@ import '../../widgets/request_list_card.dart';
 
 /// How the map and donor directory share a screen.
 ///
-/// The draggable divider between them snaps between three states: [mapOnly]
-/// (the list steps aside and its restore bubble appears), [half] (the default
-/// 50/50 split) and [hidden] (the map steps aside and the directory fills the
-/// page).
+/// On narrow screens, tapping the divider cycles through [mapOnly]
+/// (the map fills the page), [hidden] (the directory fills the page), and
+/// [half] (the default balanced split). On wide screens it toggles map/list.
 enum _DonorMapMode { mapOnly, half, hidden }
 
 List<DigosFacilityPin> _facilityPinsFromRows(
@@ -1036,8 +1035,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
       ],
       legend: _buildLegend(context, compact: compact),
       listCollapsed: _mapMode == _DonorMapMode.mapOnly,
-      // The restore bubble always returns to the normal half split, whichever
-      // way the divider was dragged before.
+      // The restore bubble returns to the normal half split.
       onToggleList: () => setState(() {
         _mapMode = _mapMode == _DonorMapMode.mapOnly
             ? _DonorMapMode.half
