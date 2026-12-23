@@ -78,6 +78,8 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final user = _user;
     final isDonor = user.role == UserRole.donor;
+    final alias = user.alias.trim();
+    final profileHandle = alias.isEmpty ? 'Account' : '@$alias';
     final warnings = _repo.warningsFor(user.id);
 
     return SingleChildScrollView(
@@ -184,32 +186,22 @@ class _ProfilePageState extends State<ProfilePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              user.fullName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                                color: context.textColor,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: TabangSpace.sm),
-                          StatusPill(
-                            user.status.label,
-                            tone: toneForAccount(user.status),
-                            dense: true,
-                          ),
-                        ],
+                      Text(
+                        profileHandle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                          color: context.textColor,
+                        ),
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Alias "${user.alias}" · ${user.role.label}',
+                        user.role.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.5,
                           color: context.textMuted,
@@ -218,16 +210,26 @@ class _ProfilePageState extends State<ProfilePage> {
                       const SizedBox(height: 2),
                       Text(
                         user.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.5,
                           color: context.textMuted,
                         ),
                       ),
+                      if (isDonor && user.bloodType != null) ...[
+                        const SizedBox(height: TabangSpace.sm),
+                        BloodTypeChip(user.bloodType!, size: 34),
+                      ],
                     ],
                   ),
                 ),
-                if (isDonor && user.bloodType != null)
-                  BloodTypeChip(user.bloodType!, size: 46),
+                const SizedBox(width: TabangSpace.sm),
+                StatusPill(
+                  user.status.label,
+                  tone: toneForAccount(user.status),
+                  dense: true,
+                ),
               ],
             ),
           ),
