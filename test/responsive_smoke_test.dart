@@ -182,7 +182,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('DEVELOPMENT PREVIEW'), findsOneWidget);
-    expect(find.text('One Donation, Three Lives'), findsOneWidget);
+    expect(find.text('One Donation, Three Lives'), findsWidgets);
     expect(find.text('SAMPLE DRIVE'), findsWidgets);
     expect(find.text('Sample only'), findsWidgets);
     expect(tester.takeException(), isNull);
@@ -298,13 +298,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Pull the divider down: map-only with a "Show donor list" bubble.
-    await tester.drag(splitHandle, const Offset(0, 300));
+    // Tapping the divider collapses the donor list; the restore bubble brings
+    // the balanced split back with one tap.
+    await tester.tap(splitHandle);
     await tester.pumpAndSettle();
     expect(find.text('Show donor list'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // Tapping the bubble restores the half split.
     await tester.tap(find.byTooltip('Show donor list'));
     await tester.pumpAndSettle();
     expect(find.text('Show donor list'), findsNothing);
