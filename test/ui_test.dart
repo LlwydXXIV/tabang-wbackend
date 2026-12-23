@@ -1376,6 +1376,7 @@ void main() {
     expect(find.text('Patient 209'), findsOneWidget);
     expect(find.text('· your request'), findsNothing);
 
+    await tester.ensureVisible(find.text('Mine'));
     await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
     expect(find.text('Patient 209'), findsNothing);
@@ -1436,6 +1437,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    // The feed is priority-sorted and lazily built. Scroll to the recently
+    // published item instead of assuming it is inside the initial viewport.
+    await tester.scrollUntilVisible(
+      find.text('Juan’s request'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
 
     // Requests is the public feed: a donor's own published item is still
     // visible, clearly marked as theirs, and cannot receive their own offer.
