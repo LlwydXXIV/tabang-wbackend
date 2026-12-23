@@ -1040,10 +1040,10 @@ void main() {
       matching: find.byType(StatusPill),
     );
     expect(status, findsOneWidget);
-    expect(
-      tester.getRect(status).center.dx,
-      greaterThan(tester.getRect(identityCard).center.dx),
-    );
+    final statusRect = tester.getRect(status);
+    final cardRect = tester.getRect(identityCard);
+    expect(statusRect.center.dx, greaterThan(cardRect.center.dx));
+    expect(statusRect.top, lessThan(cardRect.top + 40));
     expect(tester.takeException(), isNull);
   });
 
