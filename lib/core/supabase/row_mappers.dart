@@ -31,6 +31,7 @@ class RowMappers {
       alias: row['alias'] as String,
       role: EnumMaps.userRoleFromDb[row['role'] as String] ?? UserRole.user,
       barangay: row['barangay'] as String?,
+      photoAsset: row['photo_path'] as String?,
     );
   }
 
@@ -494,6 +495,7 @@ class RowMappers {
       phone: '',
       barangay: (row['barangay'] as String?) ?? '',
       role: UserRole.donor,
+      photoAsset: row['photo_path'] as String?,
       registeredOn: DateTime.now(),
       bloodType: _bloodType(row['blood_type']),
       isAvailable: true,
