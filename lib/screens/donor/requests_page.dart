@@ -29,8 +29,9 @@ import '../../widgets/offline_status_banner.dart';
 /// serve. A response is an offer, not a fulfilled unit: the requester selects a
 /// donor, a private coordination thread is created, and only staff can mark the
 /// request fulfilled after the donation is recorded.
-/// Donors need both sides of the board: requests they can serve, the requests
-/// they posted themselves, and the donation side.
+/// Donors get three distinct views: the public donor-network feed (including
+/// their own published posts, marked as theirs), their private submissions,
+/// and the donation side.
 enum _DonorRequestsTab { serve, mine, donate }
 
 class RequestsPage extends StatefulWidget {
@@ -85,8 +86,8 @@ class _RequestsPageState extends State<RequestsPage> {
   /// the requester narrow their own records.
   RequestStatus? _statusFilter;
 
-  /// Donors get three tabs: requests they can serve, requests they posted
-  /// themselves, and the donation side (drives, eligibility, what to bring).
+  /// Donors get three tabs: public requests, their own submissions, and the
+  /// donation side (drives, eligibility, what to bring).
   _DonorRequestsTab _donorTab = _DonorRequestsTab.serve;
 
   /// The request currently highlighted as the jump target.
@@ -643,9 +644,9 @@ class _RequestsPageState extends State<RequestsPage> {
                               : _donorTab == _DonorRequestsTab.mine
                               ? 'Requests you posted, with donor responses and '
                                     'fulfilment progress.'
-                              : 'Community requests across Digos City. Respond '
-                                    'to the ones your blood type and component '
-                                    'can serve.'
+                              : 'Public donor-network requests across Digos '
+                                    'City. Your own published posts are marked '
+                                    'as yours and cannot receive your response.'
                         : 'Community requests across Digos City, plus the ones '
                               'you posted. Only chapter staff can verify and '
                               'fulfil a request.',
