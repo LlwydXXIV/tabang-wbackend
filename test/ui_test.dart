@@ -91,7 +91,10 @@ class _MessagesDirectoryReader implements PostgrestReader {
 void main() {
   final repo = TabangRepository.instance;
 
-  setUp(() {
+  setUp(() async {
+    // A Supabase-backed widget test must never leak live mode into the next
+    // in-memory fixture. Dispose the global repository before every test.
+    await AppRepository.disposeSupabase();
     repo.resetForTesting();
     // Widget tests must not attempt OpenStreetMap tile requests.
     DigosVectorMap.tilesEnabled = false;
@@ -1420,6 +1423,11 @@ void main() {
     );
     expect(request, isNotNull);
     expect(repo.verifyRequest(request!.id, actorId: staff.id), isTrue);
+    expect(request.acceptsDonorResponses, isFalse);
+    final publishedRequest = repo.requests.firstWhere(
+      (item) => item.id == request.id,
+    );
+    expect(publishedRequest.acceptsDonorResponses, isTrue);
 
     await tester.pumpWidget(
       MaterialApp(
