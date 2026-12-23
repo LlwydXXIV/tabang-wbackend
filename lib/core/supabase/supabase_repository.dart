@@ -1056,6 +1056,8 @@ class SupabaseRepository {
     final rows = await _resolvedReader.select(
       'content_items',
       eq: {'is_published': true},
+      orderBy: 'legacy_id',
+      ascending: true,
     );
     return rows.map(RowMappers.contentItemFromRow).toList(growable: false);
   }
