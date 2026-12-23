@@ -531,16 +531,23 @@ class _RequestsPageState extends State<RequestsPage> {
 
     final own = source.where(_ownsRequest).toList(growable: false);
 
-    return _isDonor
-        ? _donorTab == _DonorRequestsTab.mine
-              ? own
-              : source
-                    .where((r) => !_ownsRequest(r) && r.acceptsDonorResponses)
-                    .toList()
-        : [
-            ...own,
-            ...source.where((r) => !_ownsRequest(r) && r.acceptsDonorResponses),
-          ];
+    if (_isDonor) {
+      if (_donorTab == _DonorRequestsTab.mine) return own;
+
+      // Requests is the public donor-network feed, not "other people's
+      // requests". A donor's own published request remains visible here too;
+      // _buildRequestCard marks it as theirs and suppresses response actions.
+      return source
+          .where((request) => request.acceptsDonorResponses)
+          .toList(growable: false);
+    }
+
+    return [
+      ...own,
+      ...source.where(
+        (request) => !_ownsRequest(request) && request.acceptsDonorResponses,
+      ),
+    ];
   }
 
   /// Faceted count: applies the candidate value for one of the two filters
