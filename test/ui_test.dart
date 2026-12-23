@@ -1376,7 +1376,6 @@ void main() {
     expect(find.text('Patient 209'), findsOneWidget);
     expect(find.text('· your request'), findsNothing);
 
-    await tester.ensureVisible(find.text('Mine'));
     await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
     expect(find.text('Patient 209'), findsNothing);
@@ -1463,6 +1462,7 @@ void main() {
       findsNothing,
     );
 
+    await tester.ensureVisible(find.text('Mine'));
     await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
 
