@@ -871,8 +871,8 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // Preload one adjacent ring so short pans and direction
                             // reversals have fewer blank frames while retaining
                             // a small, bounded cache around the viewport.
-                            panBuffer: 1,
-                            keepBuffer: 1,
+                            panBuffer: 2,
+                            keepBuffer: 2,
                             // The offset is re-evaluated inside the tile builder so
                             // it tracks the live camera during zoom animations.
                             // Whole-tile shifts are fetched by the provider; only
