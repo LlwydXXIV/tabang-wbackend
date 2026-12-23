@@ -54,9 +54,8 @@ List<DigosFacilityPin> _facilityPinsFromRows(
 
 /// How the map and the request panel share a screen.
 ///
-/// The draggable divider between them snaps between three states: [mapOnly]
-/// (the list steps aside and its restore bubble appears), [half] (the default
-/// 50/50 split) and [hidden] (the map steps aside and the list fills the page).
+/// The divider cycles between map-only, list-only and the balanced split on
+/// narrow screens. On wide screens it toggles between map-only and the list.
 enum _OperationsMapMode { mapOnly, half, hidden }
 
 /// Staff/admin operational map.
@@ -142,7 +141,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// Width of the desktop request panel. Dragging the vertical divider left
   /// shrinks it to zero (map only), which shows the same restore bubble.
   double _panelWidth = _widePanelWidth;
-  bool _draggingSplit = false;
 
   /// Staff can switch the heat ramp between the amber request-workload view
   /// (default) and the community donor-density view. The legend switch and the
@@ -401,7 +399,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     };
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: mapTarget, end: mapTarget),
-      duration: _draggingSplit ? Duration.zero : _paneAnimation,
+      duration: _paneAnimation,
       curve: Curves.easeOutCubic,
       builder: (context, animatedHeight, _) {
         final mapHeight = animatedHeight.clamp(0.0, available);
@@ -419,12 +417,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
               key: const ValueKey('mapSplitHandle'),
               vertical: false,
               tooltip: _mapMode == _OperationsMapMode.mapOnly
-                  ? 'Drag up to show the request list'
+                  ? 'Tap to show the request list'
                   : _mapMode == _OperationsMapMode.hidden
-                  ? 'Drag down to show the map'
-                  : 'Drag to resize the map and request list',
-              onDelta: (delta) => _dragNarrowSplit(delta, available),
-              onDragEnd: _endNarrowSplitDrag,
+                  ? 'Tap to show the map'
+                  : 'Tap to switch the map and request list',
+              onTap: _toggleNarrowSplit,
             ),
             Expanded(
               child: listHeight < 1
@@ -444,30 +441,13 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     );
   }
 
-  void _dragNarrowSplit(double delta, double available) {
-    if (available <= 0) return;
-    final next = (_mapFraction + delta / available).clamp(0.0, 1.0);
+  /// On narrow screens the divider cycles map-only -> list-only -> split.
+  void _toggleNarrowSplit() {
     setState(() {
-      _draggingSplit = true;
-      _mapFraction = next;
-      if (next >= 0.985) {
-        _mapMode = _OperationsMapMode.mapOnly;
-      } else if (next <= 0.015) {
-        _mapMode = _OperationsMapMode.hidden;
-      } else {
-        _mapMode = _OperationsMapMode.half;
-      }
-    });
-  }
-
-  void _endNarrowSplitDrag() {
-    if (!_draggingSplit) return;
-    setState(() {
-      _draggingSplit = false;
-      if (_mapFraction >= 0.82) {
+      if (_mapMode == _OperationsMapMode.half) {
         _mapMode = _OperationsMapMode.mapOnly;
         _mapFraction = 1;
-      } else if (_mapFraction <= 0.25) {
+      } else if (_mapMode == _OperationsMapMode.mapOnly) {
         _mapMode = _OperationsMapMode.hidden;
         _mapFraction = 0;
       } else {
@@ -477,9 +457,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     });
   }
 
-  /// Wide arrangement: the divider is a vertical bar between the map and the
-  /// request panel. Drag it left to shrink the panel to zero (map only), or
-  /// right to widen it.
+  /// Wide arrangement: tapping the vertical divider toggles the request list.
   Widget _buildWideLayout(BuildContext context, {required double width}) {
     final maxPanel = math.max(260.0, math.min(520.0, width * 0.55));
     final panelTarget = _mapMode == _OperationsMapMode.mapOnly
@@ -487,7 +465,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         : _panelWidth.clamp(0.0, maxPanel);
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: panelTarget, end: panelTarget),
-      duration: _draggingSplit ? Duration.zero : _paneAnimation,
+      duration: _paneAnimation,
       curve: Curves.easeOutCubic,
       builder: (context, animatedWidth, _) {
         final panelWidth = animatedWidth.clamp(0.0, maxPanel);
@@ -501,10 +479,9 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
               key: const ValueKey('mapSplitHandle'),
               vertical: true,
               tooltip: panelWidth < 1
-                  ? 'Drag right to show the request list'
-                  : 'Drag to resize the map and request list',
-              onDelta: (delta) => _dragWideSplit(delta, maxPanel),
-              onDragEnd: _endWideSplitDrag,
+                  ? 'Tap to show the request list'
+                  : 'Tap to hide the request list',
+              onTap: _toggleWideSplit,
             ),
             SizedBox(
               width: panelWidth,
@@ -536,30 +513,15 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     );
   }
 
-  void _dragWideSplit(double delta, double maxPanel) {
-    // Dragging left (negative dx) grows the panel.
-    final next = (_panelWidth - delta).clamp(0.0, maxPanel);
+  /// On wide screens the divider toggles between the map and request list.
+  void _toggleWideSplit() {
     setState(() {
-      _draggingSplit = true;
-      _panelWidth = next;
-      _mapMode = next < 0.5
-          ? _OperationsMapMode.mapOnly
-          : _OperationsMapMode.half;
-    });
-  }
-
-  void _endWideSplitDrag() {
-    if (!_draggingSplit) return;
-    setState(() {
-      _draggingSplit = false;
-      if (_panelWidth < 80) {
-        _mapMode = _OperationsMapMode.mapOnly;
-        _panelWidth = 0;
-      } else if (_panelWidth < 280) {
+      if (_mapMode == _OperationsMapMode.mapOnly || _panelWidth < 1) {
         _mapMode = _OperationsMapMode.half;
         _panelWidth = _widePanelWidth;
       } else {
-        _mapMode = _OperationsMapMode.half;
+        _mapMode = _OperationsMapMode.mapOnly;
+        _panelWidth = 0;
       }
     });
   }
