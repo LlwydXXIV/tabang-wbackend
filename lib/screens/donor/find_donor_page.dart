@@ -136,14 +136,11 @@ class _FindDonorPageState extends State<FindDonorPage> {
   String _query = '';
   _DonorMapMode _mapMode = _DonorMapMode.half;
 
-  /// Fraction of the phone's body height given to the map (0–1). The draggable
-  /// divider updates it live; on release it snaps to 0, 0.52 or 1.
-  double _mapFraction = 0.52;
+  /// The phone map returns to this balanced split after a tap transition.
+  double _mapFraction = _halfFraction;
 
-  /// Width of the desktop donor panel. Dragging the vertical divider left
-  /// shrinks it to zero (map only), showing the same restore bubble.
+  /// Width of the desktop donor panel in its normal visible state.
   double _panelWidth = _widePanelWidth;
-  bool _draggingSplit = false;
 
   /// The Community map always follows the app's effective theme.
   bool _mapDark = false;
@@ -220,7 +217,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    if (!AppRepository.isLive) _repo.addListener(_refresh);
     OfflineSyncService.instance.addListener(_onBackendStatusChanged);
     _refreshCounts();
 
@@ -243,7 +240,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
   void dispose() {
     _publicChangeSubscription?.cancel();
     _liveRefreshTimer?.cancel();
-    _repo.removeListener(_refresh);
+    if (!AppRepository.isLive) _repo.removeListener(_refresh);
     OfflineSyncService.instance.removeListener(_onBackendStatusChanged);
     _mapController.dispose();
     super.dispose();
@@ -855,10 +852,8 @@ class _FindDonorPageState extends State<FindDonorPage> {
   /// The map fraction that the narrow split snaps back to.
   static const double _halfFraction = 0.52;
 
-  /// Phone arrangement: a draggable bar between the stacked map and directory.
-  /// Pull it down to grow the map (the restore bubble appears at map-only);
-  /// pull it up to grow the list. Releasing near the middle restores the
-  /// normal half-and-half split.
+  /// Phone arrangement: tapping the divider cycles through map-only,
+  /// list-only and the normal balanced split.
   Widget _buildNarrowLayout(
     BuildContext context, {
     required double width,
@@ -878,7 +873,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
       // without animating from zero. Later target changes animate from the
       // current height.
       tween: Tween<double>(begin: mapTarget, end: mapTarget),
-      duration: _draggingSplit ? Duration.zero : _paneAnimation,
+      duration: _paneAnimation,
       curve: Curves.easeOutCubic,
       builder: (context, animatedHeight, _) {
         final mapHeight = animatedHeight.clamp(0.0, available);
@@ -898,12 +893,11 @@ class _FindDonorPageState extends State<FindDonorPage> {
               key: const ValueKey('mapSplitHandle'),
               vertical: false,
               tooltip: _mapMode == _DonorMapMode.mapOnly
-                  ? 'Drag up to show the donor list'
+                  ? 'Tap to show the donor list'
                   : _mapMode == _DonorMapMode.hidden
-                  ? 'Drag down to show the map'
-                  : 'Drag to resize the map and donor list',
-              onDelta: (delta) => _dragNarrowSplit(delta, available),
-              onDragEnd: _endNarrowSplitDrag,
+                  ? 'Tap to show the map'
+                  : 'Tap to show the map or donor list',
+              onTap: _toggleNarrowSplit,
             ),
             Expanded(
               child: listHeight < 1
@@ -923,30 +917,12 @@ class _FindDonorPageState extends State<FindDonorPage> {
     );
   }
 
-  void _dragNarrowSplit(double delta, double available) {
-    if (available <= 0) return;
-    final next = (_mapFraction + delta / available).clamp(0.0, 1.0);
+  void _toggleNarrowSplit() {
     setState(() {
-      _draggingSplit = true;
-      _mapFraction = next;
-      if (next >= 0.985) {
-        _mapMode = _DonorMapMode.mapOnly;
-      } else if (next <= 0.015) {
-        _mapMode = _DonorMapMode.hidden;
-      } else {
-        _mapMode = _DonorMapMode.half;
-      }
-    });
-  }
-
-  void _endNarrowSplitDrag() {
-    if (!_draggingSplit) return;
-    setState(() {
-      _draggingSplit = false;
-      if (_mapFraction >= 0.82) {
+      if (_mapMode == _DonorMapMode.half) {
         _mapMode = _DonorMapMode.mapOnly;
         _mapFraction = 1;
-      } else if (_mapFraction <= 0.25) {
+      } else if (_mapMode == _DonorMapMode.mapOnly) {
         _mapMode = _DonorMapMode.hidden;
         _mapFraction = 0;
       } else {
@@ -956,9 +932,8 @@ class _FindDonorPageState extends State<FindDonorPage> {
     });
   }
 
-  /// Wide arrangement. The divider is a vertical bar between the map and the
-  /// directory; drag it left to shrink the panel to zero (map only), or right
-  /// to widen it.
+  /// Wide arrangement. Tapping the vertical divider toggles the list
+  /// between its normal width and map-only mode.
   Widget _buildWideLayout(BuildContext context, {required double width}) {
     final maxPanel = math.max(260.0, math.min(520.0, width * 0.55));
     final panelTarget = _mapMode == _DonorMapMode.mapOnly
@@ -966,7 +941,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
         : _panelWidth.clamp(0.0, maxPanel);
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: panelTarget, end: panelTarget),
-      duration: _draggingSplit ? Duration.zero : _paneAnimation,
+      duration: _paneAnimation,
       curve: Curves.easeOutCubic,
       builder: (context, animatedWidth, _) {
         final panelWidth = animatedWidth.clamp(0.0, maxPanel);
@@ -981,10 +956,9 @@ class _FindDonorPageState extends State<FindDonorPage> {
               key: const ValueKey('mapSplitHandle'),
               vertical: true,
               tooltip: panelWidth < 1
-                  ? 'Drag right to show the donor list'
-                  : 'Drag to resize the map and donor list',
-              onDelta: (delta) => _dragWideSplit(delta, maxPanel),
-              onDragEnd: _endWideSplitDrag,
+                  ? 'Tap to show the donor list'
+                  : 'Tap to hide the donor list',
+              onTap: _toggleWideSplit,
             ),
             SizedBox(
               width: panelWidth,
@@ -1019,28 +993,14 @@ class _FindDonorPageState extends State<FindDonorPage> {
     );
   }
 
-  void _dragWideSplit(double delta, double maxPanel) {
-    // Dragging left (negative dx) grows the panel.
-    final next = (_panelWidth - delta).clamp(0.0, maxPanel);
+  void _toggleWideSplit() {
     setState(() {
-      _draggingSplit = true;
-      _panelWidth = next;
-      _mapMode = next < 0.5 ? _DonorMapMode.mapOnly : _DonorMapMode.half;
-    });
-  }
-
-  void _endWideSplitDrag() {
-    if (!_draggingSplit) return;
-    setState(() {
-      _draggingSplit = false;
-      if (_panelWidth < 80) {
-        _mapMode = _DonorMapMode.mapOnly;
-        _panelWidth = 0;
-      } else if (_panelWidth < 280) {
+      if (_mapMode == _DonorMapMode.mapOnly || _panelWidth < 1) {
         _mapMode = _DonorMapMode.half;
         _panelWidth = _widePanelWidth;
       } else {
-        _mapMode = _DonorMapMode.half;
+        _mapMode = _DonorMapMode.mapOnly;
+        _panelWidth = 0;
       }
     });
   }
