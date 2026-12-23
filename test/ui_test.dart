@@ -507,9 +507,9 @@ void main() {
       // the details dialog that opens when a card is tapped.
       expect(find.byType(PhotoCredit), findsNothing);
 
-      await tester.ensureVisible(find.text('Read the story'));
+      await tester.ensureVisible(find.text('Read more'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Read the story'));
+      await tester.tap(find.text('Read more'));
       await tester.pumpAndSettle();
       expect(find.byType(TabangPhoto), findsWidgets);
       expect(find.byType(PhotoCredit), findsOneWidget);
