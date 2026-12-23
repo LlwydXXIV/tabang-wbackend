@@ -868,10 +868,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             urlTemplate: 'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
                             userAgentPackageName: 'ph.edu.cjc.tabang',
                             maxNativeZoom: 19,
-                            // Preload one adjacent ring so short pans and direction
-                            // reversals have fewer blank frames while retaining
-                            // a small, bounded cache around the viewport.
-                            panBuffer: 2,
+                            // Load one adjacent ring ahead and retain two rows
+                            // and columns of recently visible tiles. This smooths
+                            // short pans and reversals without over-prefetching.
+                            panBuffer: 1,
                             keepBuffer: 2,
                             // The offset is re-evaluated inside the tile builder so
                             // it tracks the live camera during zoom animations.
