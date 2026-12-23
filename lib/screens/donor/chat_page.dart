@@ -58,6 +58,8 @@ class _ChatPageState extends State<ChatPage> {
   final TextEditingController _liveComposer = TextEditingController();
 
   List<ChatThread> _liveThreads = const [];
+  Map<String, ChatContact> _liveContactsById = const {};
+  bool _liveContactsLoaded = false;
   bool _liveLoading = false;
   String? _liveError;
   bool _liveSending = false;
@@ -91,6 +93,8 @@ class _ChatPageState extends State<ChatPage> {
       setState(() {
         // Never keep a last-known server snapshot visible while disconnected.
         _liveThreads = const [];
+        _liveContactsById = const {};
+        _liveContactsLoaded = false;
         _liveLoading = false;
         _liveError = 'Connect to the internet to reload conversations.';
       });
@@ -148,8 +152,21 @@ class _ChatPageState extends State<ChatPage> {
     }
     try {
       final threads = await live.threadsFor(widget.user.id);
+      Map<String, ChatContact>? contactsById;
+      if (!_liveContactsLoaded) {
+        try {
+          final contacts = await live.chatDirectory();
+          contactsById = {for (final contact in contacts) contact.id: contact};
+        } catch (_) {
+          // Conversations remain usable if the optional avatar directory fails.
+        }
+      }
       if (!mounted) return;
       setState(() {
+        if (contactsById != null) {
+          _liveContactsById = contactsById;
+          _liveContactsLoaded = true;
+        }
         _liveThreads = threads;
         _liveLoading = false;
         if (selectThreadId != null) _selectedThreadId = selectThreadId;
@@ -167,6 +184,40 @@ class _ChatPageState extends State<ChatPage> {
       });
       unawaited(OfflineSyncService.instance.checkNow());
     }
+  }
+
+  ChatContact? _liveContactForThread(ChatThread thread) {
+    if (thread.isGroup) return null;
+    final otherId = thread.participantAId == widget.user.id
+        ? thread.participantBId
+        : thread.participantAId;
+    return _liveContactsById[otherId];
+  }
+
+  Widget _liveThreadAvatar(ChatThread thread, {double size = 40}) {
+    if (thread.isGroup) {
+      return CircleAvatar(
+        radius: size / 2,
+        child: const Icon(Icons.groups_outlined),
+      );
+    }
+    final contact = _liveContactForThread(thread);
+    final alias = contact?.alias.isNotEmpty == true
+        ? contact!.alias
+        : 'TABANG member';
+    return ClipOval(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: TabangPhoto(
+          contact?.photoAsset,
+          semanticLabel: alias + ' profile photo',
+          creditLabel: alias,
+          fallbackIcon: Icons.person_outline,
+          fallbackIconSize: size * 0.5,
+        ),
+      ),
+    );
   }
 
   Future<void> _sendLiveMessage() async {
@@ -615,9 +666,7 @@ class _ChatPageState extends State<ChatPage> {
                             final last = thread.lastMessage;
                             return ListTile(
                               selected: thread.id == _selectedThreadId,
-                              leading: const CircleAvatar(
-                                child: Icon(Icons.person_outline),
-                              ),
+                              leading: _liveThreadAvatar(thread),
                               title: Text(
                                 alias.isEmpty ? 'TABANG member' : alias,
                               ),
@@ -654,9 +703,7 @@ class _ChatPageState extends State<ChatPage> {
                                 onPressed: () =>
                                     setState(() => _selectedThreadId = null),
                               )
-                            : const CircleAvatar(
-                                child: Icon(Icons.person_outline),
-                              ),
+                            : _liveThreadAvatar(selected, size: 42),
                         title: Text(
                           selected.isGroup
                               ? (selected.groupName ?? 'Group')
