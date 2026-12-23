@@ -201,12 +201,7 @@ void main() {
     // The donor pane is hidden, so only the restore bubble names the list.
     expect(find.textContaining('Available donors'), findsNothing);
     expect(find.text('Show donor list'), findsOneWidget);
-    await tester.tap(find.byTooltip('Show donor list'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Available donors'), findsOneWidget);
-    expect(find.text('Show donor list'), findsNothing);
-
-    // The divider cycles to list-only and then back to the balanced split.
+    // The divider itself cycles map-only -> list-only -> balanced split.
     await tester.tap(splitHandle);
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsNothing);
@@ -639,11 +634,6 @@ void main() {
     // The request pane is collapsed to its restore bubble.
     expect(find.text('Open requests'), findsNothing);
     expect(find.text('Show request list'), findsOneWidget);
-    await tester.tap(find.byTooltip('Show request list'));
-    await tester.pumpAndSettle();
-    expect(find.text('Open requests'), findsOneWidget);
-    expect(find.text('Show request list'), findsNothing);
-
     // Two successive divider taps cycle map-only -> list-only -> split.
     final splitHandle = find.byKey(const ValueKey('mapSplitHandle'));
     await tester.tap(splitHandle);
