@@ -226,12 +226,13 @@ class _TabangAppState extends State<TabangApp> {
       theme: TabangTheme.light,
       darkTheme: TabangTheme.dark,
       themeMode: _themeMode,
+      themeAnimationDuration: const Duration(milliseconds: 420),
+      themeAnimationCurve: Curves.easeInOutCubic,
       scrollBehavior: const TabangScrollBehavior(),
-      builder: (context, child) => DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: TabangGradients.page(context),
-          color: Theme.of(context).scaffoldBackgroundColor,
-        ),
+      builder: (context, child) => AnimatedContainer(
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeInOutCubic,
+        decoration: BoxDecoration(gradient: TabangGradients.page(context)),
         child: SafeArea(
           child: Column(
             children: [
