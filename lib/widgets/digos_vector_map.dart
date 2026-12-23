@@ -67,8 +67,8 @@ class DigosMapColors {
   /// fills instead of washing out. The dark tone is much lighter and is stroked
   /// at near-full opacity, because a faint terracotta line on a near-black
   /// raster made the barangay cutouts disappear in dark mode.
-  static const Color internalBorder = Color(0xFFB85C42);
-  static const Color internalBorderDark = Color(0xFFBDBDBD);
+  static const Color internalBorder = Color(0xFF7F271E);
+  static const Color internalBorderDark = Color(0xFFF5F5F5);
   static const Color cityBorder = Color(0xFF5A1512);
   static const Color cityBorderDark = Color(0xFFF0F0F0);
   static const Color label = ui.Color.fromARGB(255, 43, 40, 39);
@@ -868,10 +868,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             urlTemplate: 'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
                             userAgentPackageName: 'ph.edu.cjc.tabang',
                             maxNativeZoom: 19,
-                            // Load only visible tiles; the paper backdrop covers
-                            // any brief edge gaps while panning. Retain one ring
-                            // of loaded tiles to make short reversals cheaper.
-                            panBuffer: 0,
+                            // Preload one adjacent ring so short pans and direction
+                            // reversals have fewer blank frames while retaining
+                            // a small, bounded cache around the viewport.
+                            panBuffer: 1,
                             keepBuffer: 1,
                             // The offset is re-evaluated inside the tile builder so
                             // it tracks the live camera during zoom animations.
@@ -906,41 +906,82 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // inverse ring is drawn by a small custom map layer.
                       _OutsideCityMask(cityRing: _cityRing, dark: dark),
 
-                      // Barangay fills: donor density, with hover and selection states.
-                      ValueListenableBuilder<int?>(
-                        valueListenable: _hoveredId,
-                        builder: (context, hoveredId, _) => PolygonLayer(
+                      // Static barangay fills are painted independently of hover.
+                      // Only the one hovered feature is rebuilt on pointer moves,
+                      // rather than regenerating all 26 polygons every frame.
+                      RepaintBoundary(
+                        child: PolygonLayer(
                           simplificationTolerance: 0.8,
                           polygons: [
                             for (final feature in _features)
-                              _barangayPolygon(feature, dark, hoveredId),
+                              _barangayPolygon(feature, dark, null),
                           ],
                         ),
                       ),
+                      ValueListenableBuilder<int?>(
+                        valueListenable: _hoveredId,
+                        builder: (context, hoveredId, _) {
+                          if (hoveredId == null) {
+                            return const SizedBox.shrink();
+                          }
+                          for (final feature in _features) {
+                            if (feature.id != hoveredId) continue;
+                            if (widget.selectedBarangay ==
+                                _canonicalNames[feature.name]) {
+                              return const SizedBox.shrink();
+                            }
+                            return PolygonLayer(
+                              simplificationTolerance: 0.8,
+                              polygons: [
+                                _barangayPolygon(feature, dark, hoveredId),
+                              ],
+                            );
+                          }
+                          return const SizedBox.shrink();
+                        },
+                      ),
 
-                      // Internal boundaries. Each ring is drawn once, so a shared
-                      // edge doubles up. The light map can afford a soft
-                      // hairline, but the dark map needs the cutouts to read, so
-                      // the stroke is near-opaque against the dark raster.
+                      // High-contrast casing keeps the separators distinct from
+                      // both the raster roads and every barangay heat colour.
                       ValueListenableBuilder<double>(
                         valueListenable: _zoomNotifier,
                         builder: (context, zoom, _) {
-                          final internalWidth = _lerp(zoom, 9, 1.5, 18, 3.0);
-                          return PolylineLayer(
-                            simplificationTolerance: 0.8,
-                            polylines: [
-                              for (final arc in _internalBorders)
-                                Polyline(
-                                  points: arc,
-                                  color:
-                                      (dark
+                          final internalWidth = _lerp(zoom, 9, 1.8, 18, 3.2);
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              PolylineLayer(
+                                simplificationTolerance: 0.8,
+                                polylines: [
+                                  for (final arc in _internalBorders)
+                                    Polyline(
+                                      points: arc,
+                                      color: (dark
+                                              ? DigosMapColors.haloDark
+                                              : DigosMapColors.halo)
+                                          .withValues(alpha: 0.96),
+                                      strokeWidth: internalWidth + 2.4,
+                                      strokeCap: StrokeCap.round,
+                                      strokeJoin: StrokeJoin.round,
+                                    ),
+                                ],
+                              ),
+                              PolylineLayer(
+                                simplificationTolerance: 0.8,
+                                polylines: [
+                                  for (final arc in _internalBorders)
+                                    Polyline(
+                                      points: arc,
+                                      color: (dark
                                               ? DigosMapColors.internalBorderDark
                                               : DigosMapColors.internalBorder)
-                                          .withValues(alpha: dark ? 0.92 : 0.55),
-                                  strokeWidth: internalWidth,
-                                  strokeCap: StrokeCap.round,
-                                  strokeJoin: StrokeJoin.round,
-                                ),
+                                          .withValues(alpha: 0.98),
+                                      strokeWidth: internalWidth,
+                                      strokeCap: StrokeCap.round,
+                                      strokeJoin: StrokeJoin.round,
+                                    ),
+                                ],
+                              ),
                             ],
                           );
                         },
