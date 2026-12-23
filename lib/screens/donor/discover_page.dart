@@ -196,8 +196,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
   Widget build(BuildContext context) {
     final user = _user;
     final items = _filtered;
-    // The hero is evergreen encouragement, never the shortage alert. Stock
-    // alerts belong beside the inventory in Blood Bank.
+    // The featured carousel rotates through all published Home information.
+    // Stock alerts remain beside the inventory in Blood Bank.
     final allContent = _allContent;
     final featuredItems = allContent;
     if (_heroIndex >= featuredItems.length) _heroIndex = 0;
