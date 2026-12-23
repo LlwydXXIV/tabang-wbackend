@@ -1462,7 +1462,11 @@ void main() {
       findsNothing,
     );
 
-    await tester.ensureVisible(find.text('Mine'));
+    await tester.scrollUntilVisible(
+      find.text('Mine'),
+      -400,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
 
