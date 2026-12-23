@@ -1003,6 +1003,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('profile identity shows alias with status aligned right', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final user = repo.userById('USR-001')!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TabangTheme.light,
+        home: Scaffold(body: ProfilePage(user: user)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final identityCard = find.byType(SurfaceCard).first;
+    expect(
+      find.descendant(
+        of: identityCard,
+        matching: find.text('@${user.alias}'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: identityCard,
+        matching: find.text(user.fullName),
+      ),
+      findsNothing,
+    );
+
+    final status = find.descendant(
+      of: identityCard,
+      matching: find.byType(StatusPill),
+    );
+    expect(status, findsOneWidget);
+    expect(
+      tester.getRect(status).center.dx,
+      greaterThan(tester.getRect(identityCard).center.dx),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('profile carries the account standing history', (tester) async {
     tester.view.physicalSize = const Size(1200, 1400);
     tester.view.devicePixelRatio = 1;
@@ -1336,7 +1380,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Mine marks a request created by Juan as his own', (
+  testWidgets('published own requests appear in Requests and Mine', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1000, 1400);
@@ -1344,7 +1388,8 @@ void main() {
     addTearDown(tester.view.reset);
 
     final juan = repo.userById('USR-001')!;
-    repo.addRequest(
+    final staff = repo.userById('USR-010')!;
+    final request = repo.addRequest(
       requesterId: juan.id,
       patientAlias: 'Juan’s request',
       bloodType: BloodType.oNeg,
@@ -1371,7 +1416,10 @@ void main() {
         ),
       ],
       scheduledFor: repo.bloodBankSlots(days: 7).first,
+      postToDonorNetwork: true,
     );
+    expect(request, isNotNull);
+    expect(repo.verifyRequest(request!.id, actorId: staff.id), isTrue);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1380,6 +1428,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    // Requests is the public feed: a donor's own published item is still
+    // visible, clearly marked as theirs, and cannot receive their own offer.
+    expect(find.text('Juan’s request'), findsOneWidget);
+    expect(find.text('· your request'), findsOneWidget);
+    expect(find.text('Respond'), findsNothing);
+
     await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
 
