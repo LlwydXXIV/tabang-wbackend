@@ -1,9 +1,8 @@
 import '../../core/home_content_catalog.dart';
 import '../../core/models.dart';
 
-/// Bundled fallback content for the debug Home preview when Supabase has no
-/// published Home feed yet. Live demo equivalents are separately seeded and
-/// explicitly labelled in Supabase; production builds never use this fallback.
+/// Home preview fixtures. Content comes from the shared canonical catalog;
+/// drive fixtures are generated relative to today and are never bookable.
 class HomePreviewData {
   const HomePreviewData._();
 
