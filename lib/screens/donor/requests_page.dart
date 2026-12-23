@@ -429,9 +429,9 @@ class _RequestsPageState extends State<RequestsPage> {
     }
   }
 
-  /// Makes the focused request visible before scrolling: filters may hide it,
-  /// and a donor's own request lives on the Mine tab instead of the community
-  /// serve list.
+  /// Makes the focused request visible before scrolling. Filters may hide it;
+  /// for a donor, focusing an owned request opens Mine so private details and
+  /// requester actions are shown even when that request is also public.
   void _beginFocus(String? requestId) {
     _focusClearTimer?.cancel();
     if (requestId == null) {
