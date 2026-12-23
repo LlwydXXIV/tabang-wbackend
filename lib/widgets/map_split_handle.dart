@@ -2,72 +2,58 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// Draggable divider between a map and its list panel.
+/// Tap divider between the Community map and its list panel.
 ///
-/// Replaces the old Expand / Collapse and panel-chevron buttons. On a phone the
-/// handle is a horizontal grab bar between the stacked map and list; on a wide
-/// window it is a vertical grab bar between the map and the side panel.
-///
-/// The page owns the split state (snap points, restore bubble); this widget
-/// only reports drag deltas in logical pixels.
+/// The compact grip keeps the original visual language, while a Material
+/// ripple and button semantics make the resize action discoverable on touch,
+/// mouse and keyboard without requiring a precision drag gesture.
 class MapSplitHandle extends StatelessWidget {
   const MapSplitHandle({
     super.key,
     required this.vertical,
-    required this.onDelta,
-    required this.onDragEnd,
+    required this.onTap,
     required this.tooltip,
   });
 
-  /// Thickness of the handle along the drag axis.
+  /// Thickness of the handle along the axis that separates the panes.
   static const double extent = 18;
 
-  /// Length of the visible grip along the drag axis. Long enough to read as a
-  /// grab handle at a glance, on both the wide side bar and the phone bar.
+  /// Length of the visible grip along the divider.
   static const double gripLength = 84;
 
-  /// True for the vertical bar used beside a side panel (drag left/right);
-  /// false for the horizontal bar between stacked map and list (drag up/down).
+  /// True for the vertical divider beside a side panel.
   final bool vertical;
-
-  final ValueChanged<double> onDelta;
-  final VoidCallback onDragEnd;
+  final VoidCallback onTap;
   final String tooltip;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final grip = Container(
       width: vertical ? 4 : gripLength,
       height: vertical ? gripLength : 4,
       decoration: BoxDecoration(
-        color: context.textMuted.withValues(alpha: 0.55),
+        color: scheme.outline.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(TabangRadius.pill),
       ),
     );
+
     return MouseRegion(
-      cursor: vertical
-          ? SystemMouseCursors.resizeLeftRight
-          : SystemMouseCursors.resizeUpDown,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragUpdate: vertical
-            ? (details) => onDelta(details.delta.dx)
-            : null,
-        onVerticalDragUpdate: vertical
-            ? null
-            : (details) => onDelta(details.delta.dy),
-        onHorizontalDragEnd: vertical ? (_) => onDragEnd() : null,
-        onVerticalDragEnd: vertical ? null : (_) => onDragEnd(),
-        onHorizontalDragCancel: vertical ? onDragEnd : null,
-        onVerticalDragCancel: vertical ? null : onDragEnd,
-        child: Tooltip(
-          message: tooltip,
-          child: SizedBox(
-            width: vertical ? extent : double.infinity,
-            height: vertical ? double.infinity : extent,
-            child: ColoredBox(
-              color: context.surface,
-              child: Center(child: grip),
+      cursor: SystemMouseCursors.click,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: scheme.surfaceContainerLow,
+          child: InkWell(
+            onTap: onTap,
+            child: Semantics(
+              button: true,
+              label: tooltip,
+              child: SizedBox(
+                width: vertical ? extent : double.infinity,
+                height: vertical ? double.infinity : extent,
+                child: Center(child: grip),
+              ),
             ),
           ),
         ),
