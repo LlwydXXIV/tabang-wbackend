@@ -586,7 +586,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
     return Column(
       children: [
         SizedBox(
-          height: context.isPhone ? 360 : 320,
+          height: context.isPhone ? 400 : 320,
           child: PageView.builder(
             controller: _heroPageController,
             itemCount: items.length,
