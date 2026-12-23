@@ -134,12 +134,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   String _query = '';
   _OperationsMapMode _mapMode = _OperationsMapMode.half;
 
-  /// Fraction of the phone's body height given to the map (0–1). The draggable
-  /// divider updates it live; on release it snaps to 0, 0.52 or 1.
+  /// Fraction of the phone's body height given to the map (0–1). Tapping the
+  /// divider cycles between 0, [_halfFraction], and 1.
   double _mapFraction = 0.52;
 
-  /// Width of the desktop request panel. Dragging the vertical divider left
-  /// shrinks it to zero (map only), which shows the same restore bubble.
+  /// Width of the desktop request panel. Tapping the vertical divider toggles
+  /// between this normal width and zero (map only).
   double _panelWidth = _widePanelWidth;
 
   /// Staff can switch the heat ramp between the amber request-workload view
@@ -379,10 +379,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// The map fraction that the narrow split snaps back to.
   static const double _halfFraction = 0.52;
 
-  /// Phone arrangement: a draggable bar between the stacked map and request
-  /// panel. Pull the bar down to grow the map (the restore bubble appears at
-  /// map-only); pull it up to grow the list. Releasing near the middle restores
-  /// the normal half-and-half split.
+  /// Phone arrangement: tapping the divider cycles between map-only,
+  /// list-only, and the normal half-and-half split.
   Widget _buildNarrowLayout(
     BuildContext context, {
     required double width,
@@ -587,8 +585,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       ],
       legend: _buildLegend(context, compact: compact),
       listCollapsed: _mapMode == _OperationsMapMode.mapOnly,
-      // The restore bubble always returns to the normal half split, whichever
-      // way the divider was dragged before.
+      // The restore bubble returns to the normal half split.
       onToggleList: () => setState(() {
         _mapMode = _mapMode == _OperationsMapMode.mapOnly
             ? _OperationsMapMode.half
@@ -809,9 +806,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Same anatomy as Find Donor: heading first (the map/list switch
-              // is now the draggable divider below the map), then the
-              // segmented tabs, then the search field.
+              // Same anatomy as Find Donor: heading first, then the divider
+              // below the map, segmented tabs, and search field.
               Row(
                 // Same anatomy as Find Donor: the count sits beside the
                 // heading, the clear-filter action stays at the far right.
