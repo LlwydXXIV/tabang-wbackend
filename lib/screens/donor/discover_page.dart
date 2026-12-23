@@ -372,7 +372,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
               context,
               'Announcements & stories',
               subtitle:
-                  'Updates from the donor network and the people it helps.',
+                  'Published announcements, donor stories and clearly labelled sample features.',
               action: _sectionAction(
                 context,
                 'Stories',
@@ -457,7 +457,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
               context,
               _category.label,
               subtitle: _category == ContentCategory.stories
-                  ? 'Real accounts from donors and recipient families.'
+                  ? 'Donor stories and clearly labelled illustrative examples.'
                   : 'Everything the chapter has published in this category.',
             ),
             if (items.isEmpty)
