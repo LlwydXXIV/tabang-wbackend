@@ -1433,7 +1433,18 @@ void main() {
     // visible, clearly marked as theirs, and cannot receive their own offer.
     expect(find.text('Juan’s request'), findsOneWidget);
     expect(find.text('· your request'), findsOneWidget);
-    expect(find.text('Respond'), findsNothing);
+    final publicOwnCard = find.ancestor(
+      of: find.text('Juan’s request'),
+      matching: find.byType(SurfaceCard),
+    );
+    expect(publicOwnCard, findsOneWidget);
+    expect(
+      find.descendant(
+        of: publicOwnCard,
+        matching: find.byType(ElevatedButton),
+      ),
+      findsNothing,
+    );
 
     await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
