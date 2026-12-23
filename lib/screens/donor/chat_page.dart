@@ -294,8 +294,19 @@ class _ChatPageState extends State<ChatPage> {
                               return ListTile(
                                 dense: true,
                                 enabled: creatingUserId == null,
-                                leading: const CircleAvatar(
-                                  child: Icon(Icons.person_outline),
+                                leading: ClipOval(
+                                  child: SizedBox(
+                                    width: 40,
+                                    height: 40,
+                                    child: TabangPhoto(
+                                      candidate.photoAsset,
+                                      semanticLabel:
+                                          candidate.alias + ' profile photo',
+                                      creditLabel: candidate.alias,
+                                      fallbackIcon: Icons.person_outline,
+                                      fallbackIconSize: 20,
+                                    ),
+                                  ),
                                 ),
                                 title: Text(
                                   candidate.alias,
