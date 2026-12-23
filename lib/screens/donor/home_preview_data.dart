@@ -1,7 +1,8 @@
 import '../../core/models.dart';
 
-/// Bundled content for the debug Home preview when Supabase has no published
-/// Home feed yet. These records are never inserted into Supabase.
+/// Bundled fallback content for the debug Home preview when Supabase has no
+/// published Home feed yet. Live demo equivalents are separately seeded and
+/// explicitly labelled in Supabase; production builds never use this fallback.
 class HomePreviewData {
   const HomePreviewData._();
 
