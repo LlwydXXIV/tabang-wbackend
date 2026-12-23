@@ -183,8 +183,8 @@ void main() {
     expect(find.textContaining('© OpenStreetMap contributors'), findsOneWidget);
     expect(find.textContaining('HOT style'), findsNothing);
 
-    // The old four-mode dropdown and the header switches are gone. A draggable
-    // divider now sits between the map and the directory.
+    // The old four-mode dropdown and header switches are gone. A tap divider
+    // now sits between the map and the directory.
     expect(find.byKey(const ValueKey('findDonorMapModeMenu')), findsNothing);
     expect(find.byKey(const ValueKey('hideDonorMapButton')), findsNothing);
     expect(find.byKey(const ValueKey('showDonorMapButton')), findsNothing);
@@ -193,9 +193,9 @@ void main() {
     expect(splitHandle, findsOneWidget);
     final halfHeight = tester.getSize(find.byType(DigosVectorMap)).height;
 
-    // Pull the divider down: the map grows to the full page and the donor
+    // Tap the divider: the map grows to the full page and the donor
     // panel becomes the compact restore bubble over it.
-    await tester.drag(splitHandle, const Offset(0, 300));
+    await tester.tap(splitHandle);
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsOneWidget);
     // The donor pane is hidden, so only the restore bubble names the list.
@@ -206,14 +206,13 @@ void main() {
     expect(find.textContaining('Available donors'), findsOneWidget);
     expect(find.text('Show donor list'), findsNothing);
 
-    // Pull it up: the directory fills the page and the map steps aside.
-    await tester.drag(splitHandle, const Offset(0, -300));
+    // The divider cycles to list-only and then back to the balanced split.
+    await tester.tap(splitHandle);
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsNothing);
     expect(find.textContaining('Available donors'), findsOneWidget);
 
-    // Pull it back down to the middle: the default half split returns.
-    await tester.drag(splitHandle, const Offset(0, 300));
+    await tester.tap(splitHandle);
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsOneWidget);
     expect(find.textContaining('Available donors'), findsOneWidget);
@@ -296,12 +295,9 @@ void main() {
     }
     expect(selected, isTrue, reason: 'a map tap should select a barangay');
 
-    // The vertical divider collapses the donor pane to the map-only restore
-    // bar and expands it again.
-    await tester.drag(
-      find.byKey(const ValueKey('mapSplitHandle')),
-      const Offset(400, 0),
-    );
+    // Tapping the vertical divider collapses the donor pane to the map-only
+    // restore bar and the restore bubble expands it again.
+    await tester.tap(find.byKey(const ValueKey('mapSplitHandle')));
     await tester.pumpAndSettle();
     expect(find.text('Show donor list'), findsOneWidget);
     await tester.tap(find.byTooltip('Show donor list'));
@@ -610,7 +606,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('phone operations map uses the draggable split handle', (
+  testWidgets('phone operations map cycles with the tap split handle', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -636,12 +632,8 @@ void main() {
     );
     expect(find.byKey(const ValueKey('mapSizeMenu')), findsNothing);
 
-    // Pull the divider down: the map keeps the page, and the request list
-    // becomes the compact restore bubble over the map.
-    await tester.drag(
-      find.byKey(const ValueKey('mapSplitHandle')),
-      const Offset(0, 300),
-    );
+    // The first tap collapses the request list to its map restore bubble.
+    await tester.tap(find.byKey(const ValueKey('mapSplitHandle')));
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsOneWidget);
     // The request pane is collapsed to its restore bubble.
@@ -652,20 +644,14 @@ void main() {
     expect(find.text('Open requests'), findsOneWidget);
     expect(find.text('Show request list'), findsNothing);
 
-    // Pull it up: the list fills the page and the map steps aside.
-    await tester.drag(
-      find.byKey(const ValueKey('mapSplitHandle')),
-      const Offset(0, -300),
-    );
+    // Two successive divider taps cycle map-only -> list-only -> split.
+    final splitHandle = find.byKey(const ValueKey('mapSplitHandle'));
+    await tester.tap(splitHandle);
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsNothing);
-    expect(find.byKey(const ValueKey('mapSplitHandle')), findsOneWidget);
+    expect(find.text('Open requests'), findsOneWidget);
 
-    // Pull it back down to restore the half split.
-    await tester.drag(
-      find.byKey(const ValueKey('mapSplitHandle')),
-      const Offset(0, 300),
-    );
+    await tester.tap(splitHandle);
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsOneWidget);
     expect(tester.takeException(), isNull);
