@@ -61,7 +61,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Community support and private chapter coordination.',
+                'Community conversations, internal staff coordination, and admin-only project reports.',
                 style: TextStyle(fontSize: 12.5, color: context.textMuted),
               ),
               const SizedBox(height: TabangSpace.md),
@@ -100,7 +100,9 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
               ChatPage(
                 key: const ValueKey('staff-admin-room'),
                 user: widget.user,
-                allowNewConversation: false,
+                // Staff and admins can use the shared room and open private
+                // direct conversations with other staff/admin accounts.
+                allowNewConversation: true,
                 staffRoomOnly: true,
               ),
               if (_isAdmin) ProjectReportsPage(currentUser: widget.user),
