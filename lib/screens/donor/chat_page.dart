@@ -34,7 +34,9 @@ class ChatPage extends StatefulWidget {
     required this.user,
     this.allowNewConversation = false,
     this.initialThreadId,
-  });
+    this.communityOnly = false,
+    this.staffRoomOnly = false,
+  }) : assert(!(communityOnly && staffRoomOnly));
 
   final AppUser user;
 
@@ -45,6 +47,13 @@ class ChatPage extends StatefulWidget {
   /// Deep-link straight into a conversation (for example from a staff user
   /// record).
   final String? initialThreadId;
+
+  /// Show only direct/chapter conversations in the staff shell's community
+  /// channel. Group rooms are kept out of the community list.
+  final bool communityOnly;
+
+  /// Show the authenticated staff/admin group room only.
+  final bool staffRoomOnly;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -151,9 +160,18 @@ class _ChatPageState extends State<ChatPage> {
       });
     }
     try {
-      final threads = await live.threadsFor(widget.user.id);
+      final List<ChatThread> threads;
+      if (widget.staffRoomOnly) {
+        final room = await live.staffRoom();
+        threads = room == null ? const [] : [room];
+      } else {
+        final loaded = await live.threadsFor(widget.user.id);
+        threads = widget.communityOnly
+            ? loaded.where((thread) => !thread.isGroup).toList(growable: false)
+            : loaded;
+      }
       Map<String, ChatContact>? contactsById;
-      if (!_liveContactsLoaded) {
+      if (!widget.staffRoomOnly && !_liveContactsLoaded) {
         try {
           final contacts = await live.chatDirectory();
           contactsById = {for (final contact in contacts) contact.id: contact};
@@ -853,6 +871,14 @@ class _ChatPageState extends State<ChatPage> {
 
   List<ChatThread> get _threads {
     var all = _repo.threadsFor(widget.user.id);
+    if (widget.staffRoomOnly) {
+      all = all
+          .where((thread) => thread.isGroup &&
+              (thread.groupName ?? '').toLowerCase().contains('staff'))
+          .toList();
+    } else if (widget.communityOnly) {
+      all = all.where((thread) => !thread.isGroup).toList();
+    }
     if (_query.isNotEmpty) {
       final q = _query.toLowerCase();
       all = all.where((t) {
