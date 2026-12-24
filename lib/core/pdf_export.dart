@@ -4,6 +4,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import 'models.dart';
+
 /// A label/value pair in a printable TABANG form.
 class TabangPdfField {
   const TabangPdfField(this.label, this.value);
@@ -14,11 +16,10 @@ class TabangPdfField {
 
 /// Builds a paginated A4 form and opens the platform print / Save as PDF flow.
 /// Callers must pass only data the current user is authorized to export.
-Future<void> printTabangFormPdf({
+Future<Uint8List> buildTabangFormPdfBytes({
   required String title,
   required List<TabangPdfField> fields,
   String? subtitle,
-  required String fileName,
 }) async {
   final document = pw.Document(
     title: title,
@@ -178,13 +179,74 @@ Future<void> printTabangFormPdf({
     ),
   );
 
-  final bytes = await document.save();
+  return document.save();
+}
+
+Future<void> printTabangFormPdf({
+  required String title,
+  required List<TabangPdfField> fields,
+  String? subtitle,
+  required String fileName,
+}) async {
+  final bytes = await buildTabangFormPdfBytes(
+    title: title,
+    fields: fields,
+    subtitle: subtitle,
+  );
   await Printing.layoutPdf(
     name: fileName,
     onLayout: (_) async => bytes,
   );
 }
 
+/// Private member-profile form used by the member preview and the staff print
+/// workflow. It includes only profile fields already stored by TABANG.
+Future<Uint8List> buildMemberProfilePdfBytes(AppUser user) {
+  return buildTabangFormPdfBytes(
+    title: 'TABANG Member Profile',
+    subtitle:
+        'Member-provided account information. This document is not a medical clearance or donor eligibility certificate.',
+    fields: [
+      TabangPdfField('Member name', user.fullName),
+      TabangPdfField('Account username', user.alias),
+      TabangPdfField('Public identifier', user.stablePublicHandle),
+      TabangPdfField('Account type', user.role.label),
+      TabangPdfField('Account status', user.status.label),
+      TabangPdfField('Email', user.email),
+      TabangPdfField('Contact number', user.phone),
+      TabangPdfField('Barangay', user.barangay),
+      TabangPdfField('Registered', user.registeredOn.toLocal().toString()),
+      if (user.bloodType != null)
+        TabangPdfField('Blood type', user.bloodType!.label),
+      if (user.role == UserRole.donor) ...[
+        TabangPdfField(
+          'Blood donor card',
+          user.bloodCardVerified ? 'Verified by chapter staff' : 'Not verified',
+        ),
+        TabangPdfField(
+          'Availability',
+          user.isAvailable ? 'Available' : 'Not available',
+        ),
+        TabangPdfField(
+          'Total recorded donations',
+          user.totalDonations.toString(),
+        ),
+        TabangPdfField(
+          'Last donation',
+          user.lastDonationDate?.toLocal().toString() ?? 'None recorded',
+        ),
+      ],
+    ],
+  );
+}
+
+Future<void> printMemberProfilePdf(AppUser user) async {
+  final bytes = await buildMemberProfilePdfBytes(user);
+  await Printing.layoutPdf(
+    name: 'tabang-member.pdf',
+    onLayout: (_) async => bytes,
+  );
+}
 
 /// Prints a private request attachment without altering an uploaded PDF.
 /// Uploaded images are placed on an A4 page for the same print / Save as PDF

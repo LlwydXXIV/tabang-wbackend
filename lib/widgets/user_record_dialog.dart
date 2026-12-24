@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/eligibility.dart';
 import '../core/models.dart';
+import '../core/pdf_export.dart';
+import '../core/document_permissions.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -14,7 +16,11 @@ import 'photo.dart';
 /// can answer "who is this person?" from wherever the alias appears instead of
 /// leaving the page and searching. It reads the live repository entry so the
 /// details always match the account currently on file.
-Future<void> showUserRecordDialog(BuildContext context, AppUser user) {
+Future<void> showUserRecordDialog(
+  BuildContext context,
+  AppUser user, {
+  bool allowPdfExport = false,
+}) {
   final repo = TabangRepository.instance;
   final record = repo.userById(user.id) ?? user;
   final eligibility = EligibilityEngine.evaluate(record);
@@ -172,6 +178,23 @@ Future<void> showUserRecordDialog(BuildContext context, AppUser user) {
           onPressed: () => Navigator.pop(dialogContext),
           child: const Text('Close'),
         ),
+        if (allowPdfExport && canPrintMemberDocuments(UserRole.staff))
+          TextButton.icon(
+            onPressed: () async {
+              try {
+                await printMemberProfilePdf(record);
+              } catch (error) {
+                if (!dialogContext.mounted) return;
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  TabangSnackBar(
+                    content: Text('Could not prepare the PDF: $error'),
+                  ),
+                );
+              }
+            },
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+            label: const Text('Print / Save PDF'),
+          ),
       ],
     ),
   );

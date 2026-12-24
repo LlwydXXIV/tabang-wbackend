@@ -4,8 +4,10 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:printing/printing.dart';
 
 import '../../core/models.dart';
+import '../../core/pdf_export.dart';
 import '../../core/app_repo.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -74,6 +76,25 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+
+  void _previewMemberPdf(BuildContext context, AppUser user) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (previewContext) => Scaffold(
+          appBar: AppBar(title: const Text('Member document preview')),
+          body: PdfPreview(
+            build: (_) => buildMemberProfilePdfBytes(user),
+            canChangePageFormat: false,
+            canChangeOrientation: false,
+            allowPrinting: false,
+            allowSharing: false,
+            maxPageWidth: 760,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = _user;
@@ -96,6 +117,12 @@ class _ProfilePageState extends State<ProfilePage> {
             title: 'Profile',
             subtitle: 'Your account, donation history and eligibility.',
             actions: [
+              if (!user.role.isAdminSide)
+                OutlinedButton.icon(
+                  onPressed: () => _previewMemberPdf(context, user),
+                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
+                  label: const Text('Preview PDF'),
+                ),
               OutlinedButton.icon(
                 onPressed: () => _showAvatarPicker(context, user),
                 icon: const Icon(Icons.face_outlined, size: 15),
