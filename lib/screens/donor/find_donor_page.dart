@@ -1711,8 +1711,9 @@ class _FindDonorPageState extends State<FindDonorPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Chat before choosing a donor. Real names stay hidden until both '
-              'of you accept a reveal.',
+              'The public label follows the donor’s Settings preference. '
+              'Private contact details stay hidden until both people accept '
+              'an identity reveal.',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,
