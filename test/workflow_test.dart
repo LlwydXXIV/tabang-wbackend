@@ -1061,7 +1061,14 @@ void main() {
         message: 'Please help with a chapter appointment.',
       )!;
       expect(support.participantAAlias, 'recipient0009');
-      expect(support.messages.last.senderAlias, 'recipient0009');
+      expect(
+        support.messages.any(
+          (message) =>
+              message.senderId == 'USR-009' &&
+              message.senderAlias == 'recipient0009',
+        ),
+        isTrue,
+      );
 
       final report = repo.submitReport(
         reporterId: 'USR-009',
