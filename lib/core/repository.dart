@@ -2235,15 +2235,16 @@ class TabangRepository {
   ChatThread? get staffRoom =>
       _firstOrNull(_threads, (thread) => thread.id == staffRoomId);
 
-  /// The name a chat list or header should show for [thread]. The chapter is
-  /// always branded as the organization, not as the staff member's alias.
+  /// The name a chat list or header should show for [thread]. Public labels
+  /// follow the participant's Settings preference; the chapter is always
+  /// branded as the organization, not as a staff member's personal label.
   String displayNameFor(ChatThread thread, String? selfId) {
     if (thread.isGroup) return thread.groupName ?? 'Group';
     if (isChapterThread(thread)) return chapterName;
     final otherId = thread.participantAId == selfId
         ? thread.participantBId
         : thread.participantAId;
-    return userById(otherId)?.alias ??
+    return userById(otherId)?.mapHandle ??
         (otherId == thread.participantAId
             ? thread.participantAAlias
             : thread.participantBAlias);
@@ -2269,11 +2270,11 @@ class TabangRepository {
     sendMessage(thread.id, chapterAccountId, text, asChapter: true);
   }
 
-  /// Send a system question, data correction or feedback to the chapter.
+  /// Send a chapter-support question or request to the chapter.
   ///
-  /// Opens (or reuses) the chapter thread, posts the message with its category,
-  /// and adds an acknowledgement from the chapter so the report visibly lands
-  /// in a real conversation.
+  /// Opens (or reuses) the private chapter-support thread and adds an
+  /// acknowledgement from the chapter so the request visibly lands in a
+  /// conversation that staff can answer.
   ChatThread? sendStaffFeedback({
     required String userId,
     required String category,
@@ -2315,8 +2316,8 @@ class TabangRepository {
   ///
   /// [asChapter] lets a staff or admin sender post as the official chapter
   /// identity in a one-to-one thread, so they can contact a community user
-  /// without exposing their personal alias. It is ignored in group rooms and
-  /// in the chapter thread itself (which is always the chapter).
+  /// without exposing their personal public label. It is ignored in group
+  /// rooms and in the chapter thread itself (which is always the chapter).
   void sendMessage(
     String threadId,
     String senderId,
@@ -2513,8 +2514,8 @@ class TabangRepository {
     _notify();
   }
 
-  /// Ask the other participant to reveal real identities. This is a request,
-  /// not a reveal: identities stay hidden until the other side accepts.
+  /// Ask the other participant to share private contact details. This is a
+  /// request, not a reveal; public-name visibility remains a separate setting.
   bool requestIdentityReveal(String threadId, String requesterId) {
     final index = _threads.indexWhere((t) => t.id == threadId);
     if (index == -1) return false;
@@ -2530,8 +2531,8 @@ class TabangRepository {
     return true;
   }
 
-  /// Accept the other participant's reveal request. Both sides have now
-  /// explicitly consented, so real names and contact details may be shown.
+  /// Accept the other participant's contact-sharing request. Both sides have
+  /// now explicitly consented, so private contact details may be shared.
   bool acceptIdentityReveal(String threadId, String accepterId) {
     final index = _threads.indexWhere((t) => t.id == threadId);
     if (index == -1) return false;
