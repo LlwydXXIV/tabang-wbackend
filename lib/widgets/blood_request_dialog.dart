@@ -279,49 +279,57 @@ Future<void> showBloodRequestDialog(
           }
         }
 
+        List<TabangPdfField> draftPdfFields() {
+          final attachmentSummary = documents.entries
+              .map((entry) => '${entry.key}: ${entry.value.fileName}')
+              .join('\n');
+          return [
+            TabangPdfField('Requester', user.fullName),
+            TabangPdfField('Contact number', user.phone),
+            TabangPdfField('Patient reference', patientController.text),
+            TabangPdfField('Participating facility', hospital),
+            TabangPdfField('Barangay', barangay),
+            TabangPdfField('Blood type', bloodType.label),
+            TabangPdfField('Component', component.label),
+            TabangPdfField('Units requested', unitsController.text),
+            TabangPdfField('Urgency', urgency.name),
+            TabangPdfField(
+              'Booked slot',
+              scheduledFor == null ? '' : formatDateTime(scheduledFor!),
+            ),
+            TabangPdfField(
+              'Post to donor network',
+              postToDonors ? 'Yes' : 'No',
+            ),
+            TabangPdfField(
+              'Compatible units seen at print time',
+              '$availableUnits',
+            ),
+            TabangPdfField(
+              'Clinical note',
+              noteController.text,
+              requiredForExport: false,
+            ),
+            TabangPdfField('Attached documents', attachmentSummary),
+            for (final requiredDocument in RequestDocuments.required)
+              TabangPdfField(
+                requiredDocument,
+                documents[requiredDocument]?.hasPreview == true
+                    ? 'Attached: ${documents[requiredDocument]!.fileName}'
+                    : '',
+              ),
+          ];
+        }
+
+        final missingDraftFields =
+            missingRequiredTabangPdfFields(draftPdfFields());
+        final canExportDraftPdf = missingDraftFields.isEmpty;
+
         Future<void> printDraft() async {
           if (printingDraft) return;
           setDialogState(() => printingDraft = true);
           try {
-            final attachmentSummary = documents.entries
-                .map((entry) => '${entry.key}: ${entry.value.fileName}')
-                .join('\n');
-            final fields = <TabangPdfField>[
-              TabangPdfField('Requester', user.fullName),
-              TabangPdfField('Contact number', user.phone),
-              TabangPdfField('Patient reference', patientController.text),
-              TabangPdfField('Participating facility', hospital),
-              TabangPdfField('Barangay', barangay),
-              TabangPdfField('Blood type', bloodType.label),
-              TabangPdfField('Component', component.label),
-              TabangPdfField('Units requested', unitsController.text),
-              TabangPdfField('Urgency', urgency.name),
-              TabangPdfField(
-                'Booked slot',
-                scheduledFor == null ? '' : formatDateTime(scheduledFor!),
-              ),
-              TabangPdfField(
-                'Post to donor network',
-                postToDonors ? 'Yes' : 'No',
-              ),
-              TabangPdfField(
-                'Compatible units seen at print time',
-                '$availableUnits',
-              ),
-              TabangPdfField(
-                'Clinical note',
-                noteController.text,
-                requiredForExport: false,
-              ),
-              TabangPdfField('Attached documents', attachmentSummary),
-              for (final requiredDocument in RequestDocuments.required)
-                TabangPdfField(
-                  requiredDocument,
-                  documents[requiredDocument]?.hasPreview == true
-                      ? 'Attached: ${documents[requiredDocument]!.fileName}'
-                      : '',
-                ),
-            ];
+            final fields = draftPdfFields();
             final missingFields = missingRequiredTabangPdfFields(fields);
             if (missingFields.isNotEmpty) {
               Navigator.of(dialogContext).push(
@@ -840,15 +848,25 @@ Future<void> showBloodRequestDialog(
               onPressed: submitting ? null : () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
             ),
-            TextButton.icon(
-              onPressed: submitting || printingDraft ? null : printDraft,
-              icon: const Icon(Icons.visibility_outlined, size: 16),
-              label: Text(
-                printingDraft
-                    ? 'Preparing PDF…'
-                    : hasRequiredDocuments
-                    ? 'Print / Save PDF'
-                    : 'Preview only',
+            Tooltip(
+              message: canExportDraftPdf
+                  ? 'All required request details and attachments are present.'
+                  : 'Missing information: ${missingDraftFields.join(', ')}. Preview only.',
+              child: TextButton.icon(
+                onPressed: submitting || printingDraft ? null : printDraft,
+                icon: Icon(
+                  canExportDraftPdf
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.visibility_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  printingDraft
+                      ? 'Preparing PDF…'
+                      : canExportDraftPdf
+                      ? 'Print / Save PDF'
+                      : 'Preview only',
+                ),
               ),
             ),
             ElevatedButton.icon(
