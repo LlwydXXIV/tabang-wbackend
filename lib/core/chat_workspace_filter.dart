@@ -20,10 +20,10 @@ List<ChatThread> filterChatThreadsForWorkspace({
     if (thread.isGroup) {
       final name = (thread.groupName ?? '').trim().toLowerCase();
       if (name == 'faq & needs') {
-        // A community user sees only their own support room because the
-        // server creates membership per reporter. Staff/admin see that same
-        // room in their internal workspace.
-        return true;
+        // Community accounts use the unscoped Messages page and see only
+        // their own support room. Staff/admin see support rooms in their
+        // internal workspace, not in the Community conversation list.
+        return scope == ChatWorkspaceScope.staffAdmin;
       }
       return scope == ChatWorkspaceScope.staffAdmin && name == 'staff & admin';
     }
