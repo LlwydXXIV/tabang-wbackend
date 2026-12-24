@@ -22,7 +22,14 @@ List<AdminMessageSection> adminMessageSectionsForRole(UserRole role) {
   };
 }
 
-/// Only active chapter staff may submit system/platform reports to admins.
+/// Community members and staff can report platform issues to admins.
+/// Administrators review these submissions in their private report inbox.
+bool canSubmitAdminSystemReport(UserRole role) => switch (role) {
+  UserRole.user || UserRole.donor || UserRole.recipient || UserRole.staff => true,
+  UserRole.admin => false,
+};
+
+/// Only active chapter staff may submit system/platform reports from About & Help.
 bool canSubmitSystemIssueReport(UserRole role) => role == UserRole.staff;
 
 /// Community accounts use About & Help → Contact staff for chapter assistance.
