@@ -831,12 +831,6 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                 icon: const Icon(Icons.edit_outlined, size: 16),
                 label: const Text('Send feedback'),
               ),
-              if (widget.onOpenMessages != null)
-                OutlinedButton.icon(
-                  onPressed: widget.onOpenMessages,
-                  icon: const Icon(Icons.forum_outlined, size: 16),
-                  label: const Text('Open Messages'),
-                ),
             ],
           ),
         ],
@@ -943,7 +937,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     if (!context.mounted) return;
 
     String? failure;
-    String? conversationId;
+    String? submissionId;
     try {
       if (user == null) {
         failure = 'Sign in again before sending feedback.';
@@ -958,28 +952,28 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         if (backend == null) {
           throw StateError('The TABANG backend is unavailable.');
         }
-        conversationId = await backend.submitProjectFeedback(
+        submissionId = await backend.submitProjectFeedback(
           category: category,
           message: message,
         );
       } else {
-        conversationId = _repo
+        submissionId = _repo
             .sendStaffFeedback(
               userId: user.id,
               category: category,
               message: message,
             )
             ?.id;
-        if (conversationId == null) {
+        if (submissionId == null) {
           failure = 'The chapter support thread is unavailable right now.';
         }
       }
     } catch (error) {
       final raw = error.toString().toLowerCase();
-      failure = raw.contains('support_not_available')
-          ? 'Chapter support is temporarily unavailable. Please try again later.'
-          : raw.contains('messaging_blocked')
-          ? 'Feedback could not be sent because messaging with the support account is blocked.'
+      failure = raw.contains('invalid_feedback_category')
+          ? 'Choose one of the available feedback categories.'
+          : raw.contains('invalid_feedback_message')
+          ? 'Please provide a little more detail before sending.'
           : 'Feedback was not sent. Check your connection and try again.';
     }
 
@@ -989,20 +983,20 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       ..showSnackBar(
         TabangSnackBar(
           content: Text(
-            conversationId != null
+            submissionId != null
                 ? (AppRepository.isLive
                       ? 'Feedback sent to TABANG administrators. It will be reviewed in Project reports.'
                       : 'Feedback sent to the chapter support thread.')
                 : (failure ?? 'Feedback could not be sent.'),
           ),
-          action: conversationId == null || AppRepository.isLive
+          action: submissionId == null || AppRepository.isLive
               ? null
               : SnackBarAction(
                   label: 'Open Messages',
                   onPressed: () {
                     final openConversation = widget.onOpenConversation;
                     if (openConversation != null) {
-                      openConversation(conversationId!);
+                      openConversation(submissionId!);
                     } else {
                       widget.onOpenMessages?.call();
                     }
