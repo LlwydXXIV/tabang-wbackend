@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/material.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import '../core/app_repo.dart';
 import '../core/models.dart';
@@ -13,6 +15,10 @@ bool isImageRequestDocument(RequestDocument document) {
       name.endsWith('.jpeg') ||
       name.endsWith('.png');
 }
+
+/// Whether an attached request document is a PDF.
+bool isPdfRequestDocument(RequestDocument document) =>
+    document.fileName.toLowerCase().endsWith('.pdf');
 
 /// Lists the files attached to a blood request.
 ///
@@ -66,6 +72,9 @@ class RequestDocumentRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preview = _previewImage(document);
+    final canOpen = preview != null ||
+        document.storagePath != null ||
+        (document.bytes != null && isPdfRequestDocument(document));
     final subtitle = document.hasFile
         ? '${document.fileName}'
               '${document.sizeLabel.isEmpty ? '' : ' · ${document.sizeLabel}'}'
@@ -74,15 +83,9 @@ class RequestDocumentRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (preview != null || document.storagePath != null)
+        if (canOpen)
           TextButton(
-            onPressed: () {
-              if (document.storagePath != null) {
-                _openStorageDocument(context);
-              } else if (preview != null) {
-                _showPreview(context, preview);
-              }
-            },
+            onPressed: () => _openDocument(context, preview),
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -117,15 +120,6 @@ class RequestDocumentRow extends StatelessWidget {
             ],
           ),
         ),
-        if (preview != null)
-          TextButton(
-            onPressed: () => _showPreview(context, preview),
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-            ),
-            child: const Text('View', style: TextStyle(fontSize: 11)),
-          ),
       ],
     );
   }
@@ -155,40 +149,166 @@ class RequestDocumentRow extends StatelessWidget {
     );
   }
 
-  Future<void> _openStorageDocument(BuildContext context) async {
+  Future<void> _openDocument(
+    BuildContext context,
+    ImageProvider? preview,
+  ) async {
+    final bytes = document.bytes;
+    if (bytes != null && isPdfRequestDocument(document)) {
+      _showPdfData(context, bytes);
+      return;
+    }
+    if (preview != null && bytes != null) {
+      _showPreview(context, preview);
+      return;
+    }
     final path = document.storagePath;
-    final repository = AppRepository.supabase;
+    if (path != null) {
+      await _openStorageDocument(context, path);
+      return;
+    }
+    if (preview != null) _showPreview(context, preview);
+  }
 
-    if (path == null || repository == null) return;
+  Future<void> _openStorageDocument(
+    BuildContext context,
+    String path,
+  ) async {
+    final repository = AppRepository.supabase;
+    if (repository == null) return;
 
     try {
       final url = await repository.createRequestDocumentSignedUrl(path);
-
       if (!context.mounted) return;
-
-      final opened = await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.platformDefault,
-      );
-
-      if (!opened && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not open the attached document.'),
-          ),
-        );
-      }
+      _showRemoteDocument(context, url);
     } catch (error) {
       if (!context.mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Failed to retrieve the attached document.'),
         ),
       );
-
-      debugPrint('Failed to open request document: $error');
+      debugPrint('Failed to retrieve request document: $error');
     }
+  }
+
+  void _showPdfData(BuildContext context, List<int> bytes) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final size = MediaQuery.sizeOf(dialogContext);
+        return Dialog(
+          insetPadding: const EdgeInsets.all(12),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: math.min(size.width - 24, 1100),
+            height: math.min(size.height - 24, 900),
+            child: Column(
+              children: [
+                _viewerHeader(dialogContext, document.fileName),
+                Expanded(
+                  child: PdfViewer.data(
+                    bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+                    sourceName:
+                        '${document.storagePath ?? document.fileName}-${document.sizeBytes}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showRemoteDocument(BuildContext context, String url) {
+    final isPdf = isPdfRequestDocument(document);
+    final isImage = isImageRequestDocument(document);
+    if (!isPdf && !isImage) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This file type cannot be previewed in TABANG.'),
+        ),
+      );
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final size = MediaQuery.sizeOf(dialogContext);
+        return Dialog(
+          insetPadding: const EdgeInsets.all(12),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: math.min(size.width - 24, 1100),
+            height: math.min(size.height - 24, 900),
+            child: Column(
+              children: [
+                _viewerHeader(dialogContext, document.fileName),
+                Expanded(
+                  child: isPdf
+                      ? PdfViewer.uri(Uri.parse(url))
+                      : InteractiveViewer(
+                          minScale: 0.5,
+                          maxScale: 5,
+                          child: Center(
+                            child: Image.network(
+                              url,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => const Padding(
+                                padding: EdgeInsets.all(TabangSpace.lg),
+                                child: Text(
+                                  'This attachment could not be previewed.',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _viewerHeader(BuildContext context, String title) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        TabangSpace.md,
+        TabangSpace.sm,
+        TabangSpace.sm,
+        TabangSpace.sm,
+      ),
+      decoration: BoxDecoration(
+        color: context.surface,
+        border: Border(bottom: BorderSide(color: context.border)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.description_outlined, size: 18),
+          const SizedBox(width: TabangSpace.sm),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Close preview',
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close, size: 18),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showPreview(BuildContext context, ImageProvider preview) {
