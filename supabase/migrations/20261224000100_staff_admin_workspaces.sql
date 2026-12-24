@@ -123,7 +123,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 revoke all on function public.sync_staff_room_membership()
   from public, anon, authenticated;
@@ -147,14 +147,14 @@ language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $
+as $$
   select exists (
     select 1
     from public.chat_threads t
     where t.id = p_thread_id
       and t.legacy_id = 'STAFF-ROOM'
   );
-$;
+$$;
 
 revoke all on function private.is_staff_room_thread(uuid)
   from public, anon;
