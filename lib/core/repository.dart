@@ -585,7 +585,72 @@ class TabangRepository {
     if (index == -1) return;
     _users[index] = updated;
     if (currentUser?.id == updated.id) currentUser = updated;
+    _syncPublicIdentitySnapshots(updated);
     _notify();
+  }
+
+  /// Keep cached in-memory labels consistent with the live Supabase
+  /// projection triggers. Public conversations and donor responses use the
+  /// user's selected label; chapter support and reports always retain the
+  /// stable role ID so staff can identify the reporter.
+  void _syncPublicIdentitySnapshots(AppUser user) {
+    final publicLabel = user.mapHandle;
+    final stableHandle = user.stablePublicHandle;
+
+    for (var i = 0; i < _responses.length; i++) {
+      final response = _responses[i];
+      if (response.donorId == user.id &&
+          response.donorAlias != publicLabel) {
+        _responses[i] = response.copyWith(donorAlias: publicLabel);
+      }
+    }
+
+    for (var i = 0; i < _threads.length; i++) {
+      final thread = _threads[i];
+      final isSupportThread =
+          thread.groupName == 'FAQ & Needs' || isChapterThread(thread);
+      final threadLabel = isSupportThread ? stableHandle : publicLabel;
+      var messagesChanged = false;
+      final messages = thread.messages.map((message) {
+        if (message.senderId != user.id ||
+            message.sentAsChapter ||
+            message.senderAlias == threadLabel) {
+          return message;
+        }
+        messagesChanged = true;
+        return message.copyWith(senderAlias: threadLabel);
+      }).toList(growable: false);
+
+      final nextParticipantAAlias = thread.participantAId == user.id
+          ? threadLabel
+          : null;
+      final nextParticipantBAlias = thread.participantBId == user.id
+          ? threadLabel
+          : null;
+      final aliasesChanged =
+          (nextParticipantAAlias != null &&
+              nextParticipantAAlias != thread.participantAAlias) ||
+          (nextParticipantBAlias != null &&
+              nextParticipantBAlias != thread.participantBAlias);
+      if (messagesChanged || aliasesChanged) {
+        _threads[i] = thread.copyWith(
+          messages: messagesChanged ? messages : null,
+          participantAAlias: nextParticipantAAlias,
+          participantBAlias: nextParticipantBAlias,
+        );
+      }
+    }
+
+    for (var i = 0; i < _reports.length; i++) {
+      final report = _reports[i];
+      if (report.reporterId == user.id &&
+          report.reporterAlias != stableHandle) {
+        _reports[i] = report.copyWith(reporterAlias: stableHandle);
+      } else if (report.reportedUserId == user.id &&
+          report.reportedAlias != publicLabel) {
+        _reports[i] = report.copyWith(reportedAlias: publicLabel);
+      }
+    }
   }
 
   /// Promote a community user to a volunteer donor.
@@ -2059,12 +2124,24 @@ class TabangRepository {
 
     var thread = threadBetween(initiatorId, otherId);
     if (thread == null) {
+      final isChapterSupport =
+          initiatorId == chapterAccountId || otherId == chapterAccountId;
+      final initiatorLabel = initiatorId == chapterAccountId
+          ? chapterName
+          : isChapterSupport
+          ? initiator.stablePublicHandle
+          : initiator.mapHandle;
+      final otherLabel = otherId == chapterAccountId
+          ? chapterName
+          : isChapterSupport
+          ? other.stablePublicHandle
+          : other.mapHandle;
       thread = ChatThread(
         id: 'ROOM-${(_threads.length + 101).toString().padLeft(3, '0')}',
         participantAId: initiatorId,
-        participantAAlias: initiator.alias,
+        participantAAlias: initiatorLabel,
         participantBId: otherId,
-        participantBAlias: other.alias,
+        participantBAlias: otherLabel,
         participantAReadAt: DateTime.now(),
         messages: const [],
       );
@@ -2083,7 +2160,11 @@ class TabangRepository {
           ChatMessage(
             id: 'MSG-${DateTime.now().microsecondsSinceEpoch}',
             senderId: initiatorId,
-            senderAlias: initiator.alias,
+            senderAlias: initiatorId == chapterAccountId
+                ? chapterName
+                : otherId == chapterAccountId
+                ? initiator.stablePublicHandle
+                : initiator.mapHandle,
             text: trimmed,
             sentAt: sentAt,
             flag: classified.flag,
@@ -2266,7 +2347,15 @@ class TabangRepository {
     final message = ChatMessage(
       id: 'MSG-${DateTime.now().microsecondsSinceEpoch}',
       senderId: sendAsChapter ? chapterAccountId : senderId,
-      senderAlias: sendAsChapter ? chapterName : (sender?.alias ?? 'Unknown'),
+      senderAlias: sendAsChapter
+          ? chapterName
+          : senderId == chapterAccountId
+          ? chapterName
+          : sender == null
+          ? 'Unknown'
+          : (thread.groupName == 'FAQ & Needs' || isChapterThread(thread))
+          ? sender.stablePublicHandle
+          : sender.mapHandle,
       text: trimmed,
       sentAt: sentAt,
       flag: classified.flag,
@@ -2491,9 +2580,9 @@ class TabangRepository {
     final report = UserReport(
       id: 'RPT-${(_reports.length + 1).toString().padLeft(3, '0')}',
       reporterId: reporterId,
-      reporterAlias: reporter?.alias ?? 'Unknown',
+      reporterAlias: reporter?.stablePublicHandle ?? 'Unknown',
       reportedUserId: reportedUserId,
-      reportedAlias: reported?.alias ?? 'Unknown',
+      reportedAlias: reported?.mapHandle ?? 'Unknown',
       reason: reason.trim(),
       details: trimmedDetails == null || trimmedDetails.isEmpty
           ? null
@@ -2507,8 +2596,8 @@ class TabangRepository {
       actorId: reporterId,
       subjectId: reportedUserId,
       summary:
-          '${reporter?.alias ?? 'A member'} reported '
-          '${reported?.alias ?? 'an account'}: ${reason.trim()}',
+          '${reporter?.stablePublicHandle ?? 'A member'} reported '
+          '${reported?.mapHandle ?? 'an account'}: ${reason.trim()}',
     );
     _notify();
     return report;
@@ -4378,6 +4467,13 @@ class TabangRepository {
 
     // ---- educational content ---------------------------------------
     _content.addAll(HomeContentCatalog.content);
+
+    // Seeded rows also pass through the same identity projection rules as
+    // live data: public surfaces start with role IDs, while support/report
+    // attribution remains pinned to the stable handle.
+    for (final user in List<AppUser>.of(_users)) {
+      _syncPublicIdentitySnapshots(user);
+    }
   }
 }
 
