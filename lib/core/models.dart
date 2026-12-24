@@ -498,15 +498,18 @@ class AppUser {
 
   bool get isDonor => role == UserRole.donor;
 
-  /// Public handle used on the map and donor directory.
+  /// Public label used on maps, donor cards and public identity surfaces.
   ///
-  /// Aliases are friendly names and, on a map that anyone can browse, they
-  /// still read as a person. The directory therefore shows a stable anonymous
-  /// token instead; real names and aliases only surface in a thread after the
-  /// mutual identity reveal.
+  /// The stable role-scoped ID is the default. If the account owner explicitly
+  /// opts in to public real-name display, the projected name takes precedence.
+  /// Private contact details remain governed by the separate bilateral reveal.
   String get mapHandle {
     final display = publicDisplayName?.trim();
     if (display != null && display.isNotEmpty) return display;
+    if (showRealName) {
+      final legalName = fullName.trim();
+      if (legalName.isNotEmpty) return legalName;
+    }
     final handle = publicHandle?.trim();
     if (handle != null && handle.isNotEmpty) return handle;
     final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
