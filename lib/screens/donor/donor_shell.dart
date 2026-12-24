@@ -439,7 +439,7 @@ class _DonorShellState extends State<DonorShell> {
           user: widget.user,
           allowNewConversation: true,
           initialThreadId: _chatInitialThreadId,
-          onOpenFaqNeeds: () => _openHelp(initialTab: 1),
+          onOpenHelpFaq: () => _openHelp(initialTab: 1),
         );
       case 5:
         return DonorHubPage(

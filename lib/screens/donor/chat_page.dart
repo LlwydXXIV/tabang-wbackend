@@ -40,7 +40,7 @@ class ChatPage extends StatefulWidget {
     this.staffRoomOnly = false,
     this.faqNeedsOnly = false,
     this.isActive = true,
-    this.onOpenFaqNeeds,
+    this.onOpenHelpFaq,
   }) : assert(
          !(communityOnly && staffRoomOnly) &&
              !(communityOnly && faqNeedsOnly) &&
@@ -64,14 +64,14 @@ class ChatPage extends StatefulWidget {
   /// Show the authenticated staff/admin group room and internal direct chats.
   final bool staffRoomOnly;
 
-  /// Staff/admin-only view of reporter-specific FAQ & Needs threads.
+  /// Staff-only view of reporter-specific FAQ & Needs threads.
   final bool faqNeedsOnly;
 
   /// Hidden IndexedStack panes stay mounted but must not consume read receipts.
   final bool isActive;
 
   /// Opens the private staff support channel from Community Messages.
-  final VoidCallback? onOpenFaqNeeds;
+  final VoidCallback? onOpenHelpFaq;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -192,7 +192,7 @@ class _ChatPageState extends State<ChatPage> {
         ? 'faq-needs'
         : widget.communityOnly
         ? 'community'
-        : widget.onOpenFaqNeeds != null
+        : widget.onOpenHelpFaq != null
         ? 'community-support'
         : 'all';
     try {
@@ -334,7 +334,7 @@ class _ChatPageState extends State<ChatPage> {
           ? ChatWorkspaceScope.faqNeeds
           : widget.communityOnly
           ? ChatWorkspaceScope.community
-          : widget.onOpenFaqNeeds != null
+          : widget.onOpenHelpFaq != null
           ? ChatWorkspaceScope.communitySupport
           : ChatWorkspaceScope.all;
       final threads = filterChatThreadsForWorkspace(
@@ -830,13 +830,13 @@ class _ChatPageState extends State<ChatPage> {
                     icon: const Icon(Icons.add_comment_outlined),
                     label: const Text('Start a conversation'),
                   ),
-                if (widget.onOpenFaqNeeds != null) ...[
+                if (widget.onOpenHelpFaq != null) ...[
                   if (widget.allowNewConversation)
                     const SizedBox(height: TabangSpace.sm),
                   FilledButton.tonalIcon(
-                    onPressed: widget.onOpenFaqNeeds,
+                    onPressed: widget.onOpenHelpFaq,
                     icon: const Icon(Icons.support_agent_outlined),
-                    label: const Text('FAQ & Needs · Contact staff'),
+                    label: const Text('Help & FAQ'),
                   ),
                 ],
               ],
@@ -911,11 +911,11 @@ class _ChatPageState extends State<ChatPage> {
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      if (widget.onOpenFaqNeeds != null)
+                      if (widget.onOpenHelpFaq != null)
                         IconButton(
-                          onPressed: widget.onOpenFaqNeeds,
+                          onPressed: widget.onOpenHelpFaq,
                           icon: const Icon(Icons.support_agent_outlined),
-                          tooltip: 'FAQ & Needs · Contact staff',
+                          tooltip: 'Help & FAQ',
                         ),
                       if (widget.allowNewConversation)
                         IconButton(
