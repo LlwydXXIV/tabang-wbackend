@@ -811,7 +811,7 @@ void main() {
           'id': '11111111-1111-4111-8111-111111111111',
           'first_name': 'Juan',
           'last_name': 'Dela Cruz',
-          'alias': 'user#ABCDEF123456',
+          'alias': 'Donor #001',
           'email': 'juan@example.test',
           'role': 'donor',
           'status': 'verified',

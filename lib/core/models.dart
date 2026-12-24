@@ -515,7 +515,8 @@ class AppUser {
   }
 
   /// Public label used on maps, donor cards and ordinary conversations.
-  /// The generic account ID remains the default; real-name display is an explicit opt-in.
+  /// The generic account ID remains the default; real-name display is an
+  /// explicit opt-in.
   String get mapHandle {
     final display = publicDisplayName?.trim();
     if (display != null && display.isNotEmpty) return display;

@@ -26,7 +26,7 @@ void main() {
       );
     }
 
-    test('uses the role-scoped ID by default, not the friendly alias', () {
+    test('uses the generic account ID by default, not the friendly alias', () {
       expect(user().mapHandle, 'user#A1B2C3D4E5F6');
     });
 
@@ -39,31 +39,16 @@ void main() {
     });
 
     test('uses the same generic account ID for every public role', () {
-      expect(
-        user(
-          role: UserRole.recipient,
-          publicHandle: 'user#A1B2C3D4E5F6',
-        ).mapHandle,
-        'user#A1B2C3D4E5F6',
-      );
-      expect(
-        user(
-          role: UserRole.staff,
-          publicHandle: 'user#A1B2C3D4E5F6',
-        ).mapHandle,
-        'user#A1B2C3D4E5F6',
-      );
-      expect(
-        user(
-          role: UserRole.admin,
-          publicHandle: 'user#A1B2C3D4E5F6',
-        ).mapHandle,
-        'user#A1B2C3D4E5F6',
-      );
+      for (final role in UserRole.values) {
+        expect(user(role: role).mapHandle, 'user#A1B2C3D4E5F6');
+      }
     });
 
-    test('keeps the stable role ID for private support attribution', () {
-      expect(user(showRealName: true).stablePublicHandle, 'user#A1B2C3D4E5F6');
+    test('keeps the stable account ID for private support attribution', () {
+      expect(
+        user(showRealName: true).stablePublicHandle,
+        'user#A1B2C3D4E5F6',
+      );
     });
 
     test('uses the server-projected public label when available', () {
