@@ -1410,8 +1410,23 @@ class _UserManagementPageState extends State<UserManagementPage> {
         user.status != AccountStatus.suspended &&
         user.status != AccountStatus.unverified;
 
+    final mayFlag = !user.role.isAdminSide ||
+        widget.currentUser.role == UserRole.admin;
     final actions = <Widget>[
       _messageButton(context, user),
+      if (mayFlag)
+        OutlinedButton.icon(
+          onPressed: () => _showFlagUserDialog(context, user),
+          icon: const Icon(Icons.flag_outlined, size: 14),
+          label: const Text('Flag account'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: TabangColors.danger,
+            padding: const EdgeInsets.symmetric(
+              horizontal: TabangSpace.md,
+              vertical: TabangSpace.sm,
+            ),
+          ),
+        ),
       if (protected != null)
         StatusPill(protected, tone: Tone.neutral, dense: true)
       else ...[
@@ -1505,6 +1520,157 @@ class _UserManagementPageState extends State<UserManagementPage> {
       runSpacing: TabangSpace.sm,
       children: actions,
     );
+  }
+
+  Future<void> _showFlagUserDialog(
+    BuildContext context,
+    AppUser user,
+  ) async {
+    const reasons = [
+      'Paid blood solicitation',
+      'Spam or scam',
+      'Harassment or bullying',
+      'Fake donor or recipient profile',
+      'Other',
+    ];
+    final detailsController = TextEditingController();
+    String? reason;
+    String? error;
+    bool submitting = false;
+
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          scrollable: true,
+          title: Text('Flag ${user.alias}'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Choose a reason. The report is sent privately to the '
+                  'chapter moderation queue.',
+                  style: TextStyle(fontSize: 12.5, height: 1.5),
+                ),
+                const SizedBox(height: TabangSpace.md),
+                RadioGroup<String>(
+                  groupValue: reason,
+                  onChanged: submitting
+                      ? null
+                      : (value) => setDialogState(() => reason = value),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final item in reasons)
+                        RadioListTile<String>(
+                          value: item,
+                          title: Text(
+                            item,
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: TabangSpace.md),
+                TextField(
+                  controller: detailsController,
+                  enabled: !submitting,
+                  maxLength: 2000,
+                  maxLines: 3,
+                  minLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Details (optional)',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: TabangSpace.sm),
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      color: TabangColors.danger,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting
+                  ? null
+                  : () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: reason == null || submitting
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        submitting = true;
+                        error = null;
+                      });
+                      try {
+                        final details = detailsController.text.trim();
+                        if (AppRepository.isLive) {
+                          final backend = AppRepository.supabase;
+                          if (backend == null) {
+                            throw StateError('The TABANG backend is unavailable.');
+                          }
+                          await backend.submitUserReport(
+                            reportedUserId: user.id,
+                            reason: reason!,
+                            details: details.isEmpty ? null : details,
+                          );
+                        } else {
+                          _repo.submitReport(
+                            reporterId: widget.currentUser.id,
+                            reportedUserId: user.id,
+                            reason: reason!,
+                            details: details,
+                          );
+                        }
+                        if (!dialogContext.mounted) return;
+                        Navigator.pop(dialogContext, true);
+                      } catch (submissionError) {
+                        if (!dialogContext.mounted) return;
+                        setDialogState(() {
+                          submitting = false;
+                          error = 'The report was not submitted. '
+                              '${submissionError.toString()}';
+                        });
+                      }
+                    },
+              icon: submitting
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.flag_outlined, size: 15),
+              label: const Text('Submit flag'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    detailsController.dispose();
+    if (submitted != true || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        TabangSnackBar(
+          content: Text('Account report submitted for ${user.alias}.'),
+        ),
+      );
   }
 
   /// Removes the newest warning from an account after a confirmation that shows
