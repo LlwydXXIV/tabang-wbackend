@@ -58,6 +58,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   bool _loadInFlight = false;
   bool _reloadQueued = false;
   String? _loadError;
+  String? _liveMapError;
 
   @override
   void initState() {
@@ -114,12 +115,14 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       List<AppUser>? donors;
       List<BloodDrive>? drives;
       List<Map<String, dynamic>>? facilityRows;
+      String? mapError;
       try {
         final mapResults = await mapFuture;
         donors = mapResults[0] as List<AppUser>;
         drives = mapResults[1] as List<BloodDrive>;
         facilityRows = mapResults[2] as List<Map<String, dynamic>>;
       } catch (error, stackTrace) {
+        mapError = 'Could not refresh map data. Retry when your connection is available.';
         debugPrint('Could not refresh Operations map data: $error\\n$stackTrace');
       }
       final responsesByRequest = <String, List<RequestResponse>>{};
@@ -137,6 +140,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           if (donors != null) _liveDonors = donors;
           if (drives != null) _liveDrives = drives;
           if (facilityRows != null) _liveFacilityRows = facilityRows;
+          _liveMapError = mapError;
           _liveResponsesByRequestId = responsesByRequest;
           _hasLoadedData = true;
           _loadError = null;
@@ -361,6 +365,8 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                 liveFacilityRows: _liveFacilityRows,
                 liveUsers: _liveUsers,
                 liveResponsesByRequestId: _liveResponsesByRequestId,
+                liveMapError: _liveMapError,
+                onRefresh: _refreshOperations,
                 onOpenRequests: _openRequests,
                 onOpenUsers: widget.onOpenUsers,
                 onOpenMessages: widget.onOpenMessages,
