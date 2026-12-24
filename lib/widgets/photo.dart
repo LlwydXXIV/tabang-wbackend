@@ -25,7 +25,7 @@ class TabangPhoto extends StatelessWidget {
     this.creditLabel,
   });
 
-  /// Bundled asset path, or `null` to render the fallback directly.
+  /// Bundled asset path, public Storage path, or `null` for the fallback.
   final String? asset;
   final BoxFit fit;
   final Alignment alignment;

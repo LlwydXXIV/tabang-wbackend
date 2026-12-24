@@ -2013,7 +2013,9 @@ class SupabaseRepository {
       throw StateError('Sign in before uploading a drive thumbnail.');
     }
     if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
-      throw ArgumentError('The drive thumbnail must be between 1 byte and 5 MB.');
+      throw ArgumentError(
+        'The drive thumbnail must be between 1 byte and 5 MB.',
+      );
     }
 
     final normalizedExtension = extension.toLowerCase().replaceFirst('.', '');

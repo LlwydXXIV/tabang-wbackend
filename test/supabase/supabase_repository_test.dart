@@ -686,7 +686,11 @@ void main() {
           'blood-drive-thumbnails/$driveId/12345.jpg',
         );
         expect(
-          rpc.calls.map((call) => call.params?['p_decision']).skip(1).take(2).toList(),
+          rpc.calls
+              .map((call) => call.params?['p_decision'])
+              .skip(1)
+              .take(2)
+              .toList(),
           ['reject', 'cancel'],
         );
         expect(

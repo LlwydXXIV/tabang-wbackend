@@ -511,7 +511,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     if (!_isAdmin || _busyDriveIds.contains(drive.id)) return;
     final approvalDraft = await showDialog<_DriveApprovalDraft>(
       context: context,
-      builder: (dialogContext) => _ApproveDriveDialog(
+      builder: (_) => _ApproveDriveDialog(
         drive: drive,
         allowThumbnail: _liveMode,
       ),
@@ -539,7 +539,10 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
             try {
               await supabase.removeBloodDriveThumbnail(uploadedPhotoPath);
             } catch (cleanupError) {
-              debugPrint('Could not clean up an unapproved drive thumbnail: $cleanupError');
+              debugPrint(
+                'Could not clean up an unapproved drive thumbnail: '
+                '$cleanupError',
+              );
             }
           }
           rethrow;
@@ -970,7 +973,8 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
 
   Future<void> _pickThumbnail() async {
     final result = await FilePicker.platform.pickFiles(
-      type: FileType.image,
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
       allowMultiple: false,
       withData: true,
     );
