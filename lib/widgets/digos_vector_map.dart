@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -647,6 +648,15 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     mapScaleBarScale(zoom: 11, latitude: 6.84),
   );
 
+  // Parent pages rebuild for search, list filters and repository refreshes.
+  // Keep the 26 immutable polygon objects stable across those unrelated
+  // rebuilds so flutter_map does not have to re-project all barangay rings.
+  List<Polygon>? _baseBarangayPolygonsCache;
+  bool? _cachedPolygonDark;
+  String? _cachedSelectedBarangay;
+  Map<String, int>? _cachedDonorCounts;
+  Map<String, int>? _cachedRequestCounts;
+
   bool _firstFrameDone = false;
 
   void _syncScale(MapCamera camera) {
@@ -912,10 +922,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       RepaintBoundary(
                         child: PolygonLayer(
                           simplificationTolerance: 0.8,
-                          polygons: [
-                            for (final feature in _features)
-                              _barangayPolygon(feature, dark, null),
-                          ],
+                          polygons: _baseBarangayPolygons(dark),
                         ),
                       ),
                       ValueListenableBuilder<int?>(
@@ -1193,6 +1200,31 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
       // The camera only exists after the map's first build.
       return null;
     }
+  }
+
+  List<Polygon> _baseBarangayPolygons(bool dark) {
+    final donorCounts = widget.donorCounts;
+    final requestCounts = widget.requestCounts;
+    final selected = widget.selectedBarangay;
+
+    if (_baseBarangayPolygonsCache != null &&
+        _cachedPolygonDark == dark &&
+        _cachedSelectedBarangay == selected &&
+        mapEquals(_cachedDonorCounts, donorCounts) &&
+        mapEquals(_cachedRequestCounts, requestCounts)) {
+      return _baseBarangayPolygonsCache!;
+    }
+
+    _cachedPolygonDark = dark;
+    _cachedSelectedBarangay = selected;
+    _cachedDonorCounts = Map<String, int>.unmodifiable(donorCounts);
+    _cachedRequestCounts = requestCounts == null
+        ? null
+        : Map<String, int>.unmodifiable(requestCounts);
+    _baseBarangayPolygonsCache = List<Polygon>.unmodifiable(
+      _features.map((feature) => _barangayPolygon(feature, dark, null)),
+    );
+    return _baseBarangayPolygonsCache!;
   }
 
   Polygon _barangayPolygon(
