@@ -759,7 +759,7 @@ class _ChatPageState extends State<ChatPage> {
     if (_liveLoading && !_liveThreadsLoaded) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_liveError != null && !_liveThreadsLoaded) {
+    if (_liveError != null && _liveThreads.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -821,6 +821,14 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     final showDetail = !compact || selected != null;
+    final selectedOtherId = selected == null || selected.isGroup
+        ? null
+        : selected.participantAId == widget.user.id
+        ? selected.participantBId
+        : selected.participantAId;
+    final selectedRoleLabel = selectedOtherId == null
+        ? null
+        : _staffRoleLabel(_roleForUser(selectedOtherId));
     return Column(
       children: [
         if (_liveError != null && _liveThreadsLoaded)
@@ -911,6 +919,15 @@ class _ChatPageState extends State<ChatPage> {
                     itemBuilder: (context, index) {
                             final thread = _liveThreads[index];
                             final isA = thread.participantAId == widget.user.id;
+                            final roleLabel = thread.isGroup
+                                ? null
+                                : _staffRoleLabel(
+                                    _roleForUser(
+                                      isA
+                                          ? thread.participantBId
+                                          : thread.participantAId,
+                                    ),
+                                  );
                             final alias = thread.isGroup
                                 ? (thread.groupName ?? 'Group')
                                 : (isA
@@ -920,8 +937,24 @@ class _ChatPageState extends State<ChatPage> {
                             return ListTile(
                               selected: thread.id == _selectedThreadId,
                               leading: _liveThreadAvatar(thread),
-                              title: Text(
-                                alias.isEmpty ? 'TABANG member' : alias,
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      alias.isEmpty ? 'TABANG member' : alias,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (roleLabel != null) ...[
+                                    const SizedBox(width: TabangSpace.xs),
+                                    StatusPill(
+                                      roleLabel,
+                                      tone: Tone.info,
+                                      dense: true,
+                                    ),
+                                  ],
+                                ],
                               ),
                               subtitle: Text(
                                 last?.text ?? 'No messages yet',
@@ -958,14 +991,35 @@ class _ChatPageState extends State<ChatPage> {
                                 },
                               )
                             : _liveThreadAvatar(selected, size: 42),
-                        title: Text(
-                          selected.isGroup
-                              ? (selected.groupName ?? 'Group')
-                              : (selected.participantAId == widget.user.id
-                                    ? selected.participantBAlias
-                                    : selected.participantAAlias),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                selected.isGroup
+                                    ? (selected.groupName ?? 'Group')
+                                    : (selected.participantAId == widget.user.id
+                                          ? selected.participantBAlias
+                                          : selected.participantAAlias),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (selectedRoleLabel != null) ...[
+                              const SizedBox(width: TabangSpace.xs),
+                              StatusPill(
+                                selectedRoleLabel,
+                                tone: Tone.info,
+                                dense: true,
+                              ),
+                            ],
+                          ],
                         ),
-                        subtitle: const Text('Conversation'),
+                        subtitle: Text(
+                          selected.isGroup &&
+                                  selected.groupName == 'FAQ & Needs'
+                              ? 'Private support · TABANG staff'
+                              : 'Conversation',
+                        ),
                       ),
                       const Divider(height: 1),
                       Expanded(
@@ -978,6 +1032,11 @@ class _ChatPageState extends State<ChatPage> {
                                   final message = selected.messages[index];
                                   final mine =
                                       message.senderId == widget.user.id;
+                                  final senderRoleLabel = message.sentAsChapter
+                                      ? null
+                                      : _staffRoleLabel(
+                                          _roleForUser(message.senderId),
+                                        );
                                   final scheme =
                                       Theme.of(context).colorScheme;
                                   final dark =
@@ -1019,7 +1078,9 @@ class _ChatPageState extends State<ChatPage> {
                                         children: [
                                           if (!mine)
                                             Text(
-                                              message.senderAlias,
+                                              senderRoleLabel == null
+                                                  ? message.senderAlias
+                                                  : '${message.senderAlias} · $senderRoleLabel',
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .labelSmall
