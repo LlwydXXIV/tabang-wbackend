@@ -441,7 +441,7 @@ class _ChatPageState extends State<ChatPage> {
       _liveComposer.clear();
       if (queued) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          const TabangSnackBar(
             content: Text(
               'Message saved securely. It will be sent when the connection returns.',
             ),
@@ -453,7 +453,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Message not saved: $error')),
+          TabangSnackBar(content: Text('Message not saved: $error')),
         );
       }
     } finally {
@@ -490,7 +490,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load registered accounts: $error')),
+        TabangSnackBar(content: Text('Could not load registered accounts: $error')),
       );
       return;
     }
@@ -622,7 +622,7 @@ class _ChatPageState extends State<ChatPage> {
                                             ScaffoldMessenger.of(
                                               context,
                                             ).showSnackBar(
-                                              SnackBar(
+                                              TabangSnackBar(
                                                 content: Text(
                                                   'Could not open conversation: $error',
                                                 ),

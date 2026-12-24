@@ -896,7 +896,7 @@ class _ProfilePageState extends State<ProfilePage> {
               } catch (error) {
                 if (dialogContext.mounted) {
                   ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    SnackBar(content: Text('Could not crop image: $error')),
+                    TabangSnackBar(content: Text('Could not crop image: $error')),
                   );
                 }
               }

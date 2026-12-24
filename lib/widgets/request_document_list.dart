@@ -206,7 +206,7 @@ class RequestDocumentRow extends StatelessWidget {
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const TabangSnackBar(
           content: Text('Failed to retrieve the attached document.'),
         ),
       );
@@ -287,7 +287,7 @@ class RequestDocumentRow extends StatelessWidget {
     final isImage = isImageRequestDocument(document);
     if (!isPdf && !isImage) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const TabangSnackBar(
           content: Text('This file type cannot be previewed in TABANG.'),
         ),
       );
