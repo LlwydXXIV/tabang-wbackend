@@ -1128,7 +1128,7 @@ void main() {
         donorId: 'USR-012',
         message: 'I can help with this request.',
       )!;
-      expect(donorResponse.donorAlias, responseDonor.mapHandle);
+      expect(donorResponse.donorAlias, repo.userById('USR-012')!.mapHandle);
       final responseDonor = repo.userById('USR-012')!;
       repo.updateUser(responseDonor.copyWith(showRealName: true));
       expect(
