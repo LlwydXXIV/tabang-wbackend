@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
@@ -25,11 +27,24 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
   ProjectFeedbackStatus? _filter;
   final Set<String> _busyIds = {};
   final Map<String, TextEditingController> _notes = {};
+  Future<void> Function()? _detachFeedbackChanges;
+  bool _loadInFlight = false;
+  bool _reloadQueued = false;
 
   @override
   void initState() {
     super.initState();
     if (widget.currentUser.role == UserRole.admin) {
+      final backend = AppRepository.supabase;
+      if (backend != null) {
+        try {
+          _detachFeedbackChanges = backend.listenToProjectFeedback(
+            _queueRealtimeReload,
+          );
+        } catch (error) {
+          debugPrint('Could not subscribe to project reports: $error');
+        }
+      }
       _load();
     } else {
       _loading = false;
@@ -38,13 +53,29 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
 
   @override
   void dispose() {
+    final detach = _detachFeedbackChanges;
+    _detachFeedbackChanges = null;
+    if (detach != null) unawaited(detach());
     for (final controller in _notes.values) {
       controller.dispose();
     }
     super.dispose();
   }
 
+  void _queueRealtimeReload() {
+    if (!mounted) return;
+    if (_loadInFlight) {
+      _reloadQueued = true;
+      return;
+    }
+    unawaited(_load());
+  }
+
   Future<void> _load() async {
+    if (_loadInFlight) {
+      _reloadQueued = true;
+      return;
+    }
     final backend = AppRepository.supabase;
     if (backend == null) {
       if (!mounted) return;
@@ -54,6 +85,8 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
       });
       return;
     }
+
+    _loadInFlight = true;
     setState(() {
       _loading = true;
       _error = null;
@@ -77,6 +110,12 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
         _loading = false;
         _error = 'Could not load project reports. Check access and connection.';
       });
+    } finally {
+      _loadInFlight = false;
+      if (mounted && _reloadQueued) {
+        _reloadQueued = false;
+        unawaited(_load());
+      }
     }
   }
 
