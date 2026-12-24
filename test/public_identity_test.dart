@@ -7,7 +7,7 @@ void main() {
       bool showRealName = false,
       UserRole role = UserRole.donor,
       String? publicDisplayName,
-      String? publicHandle = 'donor0001',
+      String? publicHandle = 'user#A1B2C3D4E5F6',
     }) {
       return AppUser(
         id: '1',
@@ -27,7 +27,7 @@ void main() {
     }
 
     test('uses the role-scoped ID by default, not the friendly alias', () {
-      expect(user().mapHandle, 'donor0001');
+      expect(user().mapHandle, 'user#A1B2C3D4E5F6');
     });
 
     test('uses the real name only after explicit opt-in', () {
@@ -35,41 +35,41 @@ void main() {
         user(showRealName: true).mapHandle,
         'Sample Middle Donor',
       );
-      expect(user(showRealName: false).mapHandle, 'donor0001');
+      expect(user(showRealName: false).mapHandle, 'user#A1B2C3D4E5F6');
     });
 
-    test('uses the correct prefix for each public account role', () {
+    test('uses the same generic account ID for every public role', () {
       expect(
         user(
           role: UserRole.recipient,
-          publicHandle: 'recipient0001',
+          publicHandle: 'user#A1B2C3D4E5F6',
         ).mapHandle,
-        'recipient0001',
+        'user#A1B2C3D4E5F6',
       );
       expect(
         user(
           role: UserRole.staff,
-          publicHandle: 'staff0001',
+          publicHandle: 'user#A1B2C3D4E5F6',
         ).mapHandle,
-        'staff0001',
+        'user#A1B2C3D4E5F6',
       );
       expect(
         user(
           role: UserRole.admin,
-          publicHandle: 'admin0001',
+          publicHandle: 'user#A1B2C3D4E5F6',
         ).mapHandle,
-        'admin0001',
+        'user#A1B2C3D4E5F6',
       );
     });
 
     test('keeps the stable role ID for private support attribution', () {
-      expect(user(showRealName: true).stablePublicHandle, 'donor0001');
+      expect(user(showRealName: true).stablePublicHandle, 'user#A1B2C3D4E5F6');
     });
 
     test('uses the server-projected public label when available', () {
       expect(
-        user(publicDisplayName: 'donor0001').mapHandle,
-        'donor0001',
+        user(publicDisplayName: 'user#A1B2C3D4E5F6').mapHandle,
+        'user#A1B2C3D4E5F6',
       );
       expect(
         user(
@@ -86,10 +86,10 @@ void main() {
         publicDisplayName: 'Sample Middle Donor',
       );
       expect(realNameProjection.copyWith(showRealName: false).mapHandle,
-          'donor0001');
+          'user#A1B2C3D4E5F6');
 
       final privateProjection = user(
-        publicDisplayName: 'donor0001',
+        publicDisplayName: 'user#A1B2C3D4E5F6',
       );
       expect(
         privateProjection.copyWith(showRealName: true).mapHandle,
@@ -97,8 +97,8 @@ void main() {
       );
     });
 
-    test('falls back to a role-based ID when older data has no handle', () {
-      expect(user(publicHandle: null).mapHandle, 'donor0001');
+    test('falls back to a generic user ID when older data has no handle', () {
+      expect(user(publicHandle: null).mapHandle, 'user#000000000001');
     });
   });
 }

@@ -788,7 +788,7 @@ void main() {
       reader.tables['chat_directory_public'] = [
         {
           'user_id': '11111111-1111-4111-8111-111111111111',
-          'alias': 'Donor #001',
+          'alias': 'user#ABCDEF123456',
           'role': 'donor',
           'barangay': 'Zone 1',
         },
@@ -800,7 +800,7 @@ void main() {
       expect(reader.calls.single.orderBy, 'alias');
       expect(contacts, hasLength(1));
       expect(contacts.single.id, '11111111-1111-4111-8111-111111111111');
-      expect(contacts.single.alias, 'Donor #001');
+      expect(contacts.single.alias, 'user#ABCDEF123456');
       expect(contacts.single.role, UserRole.donor);
       expect(contacts.single.barangay, 'Zone 1');
     });
@@ -811,7 +811,7 @@ void main() {
           'id': '11111111-1111-4111-8111-111111111111',
           'first_name': 'Juan',
           'last_name': 'Dela Cruz',
-          'alias': 'Donor #001',
+          'alias': 'user#ABCDEF123456',
           'email': 'juan@example.test',
           'role': 'donor',
           'status': 'verified',
@@ -858,7 +858,7 @@ void main() {
         reader.tables['donor_directory'] = [
           {
             'user_id': 'USR-001',
-            'public_handle': 'Donor #001',
+            'public_handle': 'user#ABCDEF123456',
             'blood_type': 'O_POS',
             'barangay': 'Zone 1',
             'account_status': 'verified',

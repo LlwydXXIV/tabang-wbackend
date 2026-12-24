@@ -149,7 +149,7 @@ void main() {
 
       expect(donor.photoAsset, 'user-123/avatar.png');
       expect(donor.directoryIsEligible, isTrue);
-      expect(donor.mapHandle, 'donor11111111111111111111111111111111');
+      expect(donor.mapHandle, 'user#111111111111');
       expect(donor.bloodType, BloodType.oPos);
       expect(donor.shareBarangay, isFalse);
       expect(donor.barangay, isEmpty);
@@ -163,7 +163,7 @@ void main() {
     test('staff donor row keeps internal eligibility and history', () {
       final donor = RowMappers.donorFromInternalDirectoryRow({
         'user_id': '11111111-1111-1111-1111-111111111111',
-        'public_handle': 'Donor #11111111',
+        'public_handle': 'user#ABCDEF123456',
         'blood_type': 'O_POS',
         'barangay': 'Zone 1',
         'account_status': 'verified',

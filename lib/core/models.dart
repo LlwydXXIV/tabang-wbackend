@@ -323,8 +323,8 @@ enum UserRole {
 
 /// A registered platform user.
 ///
-/// [publicHandle] is the stable role-based ID. [publicDisplayName] is the
-/// identity selected for supported public surfaces: the role ID by default,
+/// [publicHandle] is the stable generic account ID. [publicDisplayName] is the
+/// identity selected for supported public surfaces: the account ID by default,
 /// or the real name after explicit opt-in. Private contact details remain
 /// protected by the bilateral identity-reveal workflow. The internal [id]
 /// remains private and is used for audit trails, blocks and lifecycle rules.
@@ -381,7 +381,7 @@ class AppUser {
 
   final String alias;
 
-  /// Stable role-scoped public identifier, e.g. donor0001 or admin0001.
+  /// Stable generic public identifier, e.g. `user#A1B2C3D4E5F6`.
   final String? publicHandle;
 
   /// Identity selected for public surfaces. This is either the legal name
@@ -499,17 +499,23 @@ class AppUser {
 
   bool get isDonor => role == UserRole.donor;
 
-  /// Stable role-scoped ID used for support and report attribution even
-  /// when public real-name display is enabled.
+  /// Stable account ID used for support and report attribution even when
+  /// public real-name display is enabled. Live accounts receive this from the
+  /// database; the fallback uses only a short suffix of the internal ID.
   String get stablePublicHandle {
     final handle = publicHandle?.trim();
     if (handle != null && handle.isNotEmpty) return handle;
-    final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
-    return '${role.name}${digits.padLeft(4, '0')}';
+    final identifier = id
+        .replaceAll(RegExp(r'[^A-Za-z0-9]'), '')
+        .toUpperCase();
+    final suffix = identifier.length > 12
+        ? identifier.substring(identifier.length - 12)
+        : identifier.padLeft(12, '0');
+    return 'user#$suffix';
   }
 
   /// Public label used on maps, donor cards and ordinary conversations.
-  /// The role ID remains the default; real-name display is an explicit opt-in.
+  /// The generic account ID remains the default; real-name display is an explicit opt-in.
   String get mapHandle {
     final display = publicDisplayName?.trim();
     if (display != null && display.isNotEmpty) return display;
