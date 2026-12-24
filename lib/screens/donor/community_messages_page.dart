@@ -24,23 +24,44 @@ class _CommunityMessagesPageState extends State<CommunityMessagesPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(TabangSpace.lg, TabangSpace.md, TabangSpace.lg, TabangSpace.sm),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(
+            TabangSpace.lg,
+            TabangSpace.md,
+            TabangSpace.lg,
+            TabangSpace.sm,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  'Messages',
-                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.35, color: context.textColor),
+              Text(
+                'Messages',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.35,
+                  color: context.textColor,
                 ),
               ),
-              SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment(value: 0, label: Text('Chats')),
-                  ButtonSegment(value: 1, label: Text('Notifications'), icon: Icon(Icons.notifications_outlined, size: 16)),
-                ],
-                selected: {selected},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) => setState(() => _section = selection.first),
+              const SizedBox(height: TabangSpace.sm),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    ChoiceChip(
+                      avatar: const Icon(Icons.chat_bubble_outline, size: 16),
+                      label: const Text('Chats'),
+                      selected: selected == 0,
+                      onSelected: (_) => setState(() => _section = 0),
+                    ),
+                    const SizedBox(width: TabangSpace.sm),
+                    ChoiceChip(
+                      avatar: const Icon(Icons.notifications_outlined, size: 16),
+                      label: const Text('Notifications'),
+                      selected: selected == 1,
+                      onSelected: (_) => setState(() => _section = 1),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

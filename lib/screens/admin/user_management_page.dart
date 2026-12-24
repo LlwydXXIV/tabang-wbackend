@@ -20,8 +20,9 @@ import '../../widgets/tabang_dropdown.dart';
 
 /// User management for chapter staff.
 ///
-/// Staff can verify blood cards, issue warnings, suspend and reinstate donor and
-/// recipient accounts, and record donations. Role authorization is enforced
+/// Staff can review and approve donor applications, issue warnings, suspend
+/// and reinstate accounts, and record donations. Verification is only available
+/// through an active donor application. Role authorization is enforced
 /// here as well as in the shell: staff cannot manage their own account or any
 /// staff/admin account. Only an admin can manage another staff member. Actions
 /// mutate the shared repository, so a suspension immediately removes that donor

@@ -588,7 +588,6 @@ List<List<LatLng>>? _internalBordersCache;
 List<BarangayFeature> _barangayFeatures() =>
     _barangayFeaturesCache ??= DigosGeoData.buildBarangays();
 
-
 /// Douglas–Peucker simplification for the inverse mask only. The detailed
 /// city-border and barangay layers retain their original coordinates.
 List<LatLng> _simplifyClosedRing(List<LatLng> source, double tolerance) {
@@ -616,7 +615,9 @@ List<LatLng> _simplifyClosedRing(List<LatLng> source, double tolerance) {
     if (values.length <= 2) return values;
     final start = values.first;
     final end = values.last;
-    final cosLat = math.cos((start.latitude + end.latitude) * 0.5 * math.pi / 180);
+    final cosLat = math.cos(
+      (start.latitude + end.latitude) * 0.5 * math.pi / 180,
+    );
     final sx = start.longitude * cosLat;
     final sy = start.latitude;
     final ex = end.longitude * cosLat;
@@ -758,7 +759,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     // Camera movement can change the exact width by fractions of a logical
     // pixel on every frame. Rebuilding the scale-bar subtree for those
     // sub-pixel differences adds work without a visible improvement. Publish
-    // only when its label changes or the drawn width moves by at least 1 px.
+    // only when its label changes or the drawn width moves by at least 3 px.
     if (next.label == current.label &&
         (next.width - current.width).abs() < 3) {
       return;

@@ -325,7 +325,7 @@ enum UserRole {
 ///
 /// [publicHandle] is the stable generic account ID. [publicDisplayName] is the
 /// identity selected for supported public surfaces: the account ID by default,
-/// or the real name after explicit opt-in. Private contact details remain
+/// or the account username after explicit opt-in. Private contact details remain
 /// protected by the bilateral identity-reveal workflow. The internal [id]
 /// remains private and is used for audit trails, blocks and lifecycle rules.
 class AppUser {
@@ -500,7 +500,7 @@ class AppUser {
   bool get isDonor => role == UserRole.donor;
 
   /// Stable account ID used for support and report attribution even when
-  /// public real-name display is enabled. Live accounts receive this from the
+  /// public username display is enabled. Live accounts receive this from the
   /// database; the fallback uses only a short suffix of the internal ID.
   String get stablePublicHandle {
     final handle = publicHandle?.trim();
@@ -1060,7 +1060,8 @@ class AppNotification {
 
   /// Warnings, system decisions and donor-application outcomes need attention.
   bool get isImportant =>
-      const {'warning', 'system', 'application'}.contains(kind);
+      const {'warning', 'system', 'application', 'request', 'response'}
+          .contains(kind);
 
   AppNotification copyWith({DateTime? readAt}) => AppNotification(
     id: id,

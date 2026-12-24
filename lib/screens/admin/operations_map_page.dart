@@ -1033,10 +1033,10 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       actions: [
         TextButton.icon(
           onPressed: () => showUserRecordDialog(
-        context,
-        donor,
-        allowPdfExport: canPrintMemberDocuments(widget.user.role),
-      ),
+            context,
+            donor,
+            allowPdfExport: canPrintMemberDocuments(widget.user.role),
+          ),
           style: TextButton.styleFrom(
             minimumSize: const Size(0, 30),
             padding: const EdgeInsets.symmetric(horizontal: 8),
