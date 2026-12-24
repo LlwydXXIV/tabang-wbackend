@@ -230,11 +230,13 @@ class SupabaseRepository {
     };
   }
 
-  /// Watches one authenticated conversation so open chat views receive new
-  /// messages and moderation updates without polling the entire message table.
-  Future<void> Function() listenToChatThread({
-    required String threadId,
-    required void Function() onChange,
+  /// Watches only conversations already loaded for the signed-in user.
+  /// One IN filter keeps unread counts and previews current across the list,
+  /// without subscribing to unrelated community or internal conversations.
+  Future<void> Function() listenToChatThreads({
+    required Iterable<String> threadIds,
+    required String channelKey,
+    required void Function(String threadId) onChange,
   }) {
     final c = client;
     if (c == null) {
@@ -243,18 +245,29 @@ class SupabaseRepository {
       );
     }
 
+    final ids = threadIds.toSet().toList(growable: false)..sort();
+    if (ids.isEmpty) return () async {};
+
     final channel = c
-        .channel('tabang:chat:$threadId')
+        .channel('tabang:chat-list:$channelKey')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'chat_messages',
           filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
+            type: PostgresChangeFilterType.inFilter,
             column: 'thread_id',
-            value: threadId,
+            value: ids,
           ),
-          callback: (_) => onChange(),
+          callback: (payload) {
+            final record = payload.newRecord.isNotEmpty
+                ? payload.newRecord
+                : payload.oldRecord;
+            final threadId = record['thread_id']?.toString();
+            if (threadId != null && ids.contains(threadId)) {
+              onChange(threadId);
+            }
+          },
         )
         .subscribe();
 
