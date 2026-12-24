@@ -72,6 +72,7 @@ class _MessagesDirectoryReader implements PostgrestReader {
   Future<List<Map<String, dynamic>>> select(
     String table, {
     Map<String, dynamic>? eq,
+    Map<String, List<Object?>>? inFilter,
     String? orderBy,
     bool ascending = false,
     int? limit,
@@ -81,6 +82,13 @@ class _MessagesDirectoryReader implements PostgrestReader {
     if (eq != null) {
       rows = rows.where((row) {
         return eq.entries.every((entry) => row[entry.key] == entry.value);
+      }).toList();
+    }
+    if (inFilter != null) {
+      rows = rows.where((row) {
+        return inFilter.entries.every(
+          (entry) => entry.value.contains(row[entry.key]),
+        );
       }).toList();
     }
     if (limit != null) rows = rows.take(limit).toList();
