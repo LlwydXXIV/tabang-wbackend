@@ -181,6 +181,8 @@ class _ChatPageState extends State<ChatPage> {
         ? 'staff-admin'
         : widget.communityOnly
         ? 'community'
+        : widget.onOpenFaqNeeds != null
+        ? 'community-support'
         : 'all';
     try {
       _detachLiveThreads = AppRepository.supabase?.listenToChatThreads(
@@ -193,35 +195,44 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _refreshLiveThread(String threadId) {
+  Future<void> _refreshLiveThreadSnapshot(String threadId) async {
     if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
       return;
     }
     final backend = AppRepository.supabase;
     if (backend == null) return;
 
+    final refreshed = await backend.threadFor(threadId);
+    if (!mounted) return;
+    setState(() {
+      final index = _liveThreads.indexWhere(
+        (thread) => thread.id == threadId,
+      );
+      if (index < 0) return;
+      if (refreshed == null) {
+        _liveThreads = _liveThreads
+            .where((thread) => thread.id != threadId)
+            .toList(growable: false);
+        if (_selectedThreadId == threadId) _selectedThreadId = null;
+      } else {
+        final updated = List<ChatThread>.of(_liveThreads);
+        updated[index] = refreshed;
+        _liveThreads = updated;
+      }
+    });
+    _watchLiveThreads();
+  }
+
+  void _refreshLiveThread(String threadId) {
+    if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
+      return;
+    }
     unawaited(() async {
       try {
-        final refreshed = await backend.threadFor(threadId);
-        if (!mounted) return;
-        setState(() {
-          final index = _liveThreads.indexWhere(
-            (thread) => thread.id == threadId,
-          );
-          if (index < 0) return;
-          if (refreshed == null) {
-            _liveThreads = _liveThreads
-                .where((thread) => thread.id != threadId)
-                .toList(growable: false);
-            if (_selectedThreadId == threadId) _selectedThreadId = null;
-          } else {
-            final updated = List<ChatThread>.of(_liveThreads);
-            updated[index] = refreshed;
-            _liveThreads = updated;
-          }
-        });
-        _watchLiveThreads();
-        if (!widget.isActive || _selectedThreadId != threadId) return;
+        await _refreshLiveThreadSnapshot(threadId);
+        if (!mounted || !widget.isActive || _selectedThreadId != threadId) {
+          return;
+        }
         final thread = _liveThread(threadId);
         if (thread != null) await _markLiveThreadRead(thread);
       } catch (error) {
@@ -310,6 +321,8 @@ class _ChatPageState extends State<ChatPage> {
           ? ChatWorkspaceScope.staffAdmin
           : widget.communityOnly
           ? ChatWorkspaceScope.community
+          : widget.onOpenFaqNeeds != null
+          ? ChatWorkspaceScope.communitySupport
           : ChatWorkspaceScope.all;
       final threads = filterChatThreadsForWorkspace(
         threads: loaded,
@@ -417,7 +430,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         );
       } else {
-        await _loadLiveThreads(selectThreadId: threadId);
+        await _refreshLiveThreadSnapshot(threadId);
       }
     } catch (error) {
       if (mounted) {
@@ -435,7 +448,7 @@ class _ChatPageState extends State<ChatPage> {
     if (live == null || !thread.hasUnreadFor(widget.user.id)) return;
     try {
       await live.markThreadRead(thread.id, widget.user.id);
-      await _loadLiveThreads(selectThreadId: thread.id);
+      await _refreshLiveThreadSnapshot(thread.id);
     } catch (_) {
       // A failed read receipt must not prevent the conversation from opening.
     }
