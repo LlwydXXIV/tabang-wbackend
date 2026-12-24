@@ -77,8 +77,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _liveLoading = false;
   String? _liveError;
   bool _liveSending = false;
-  Future<void> Function()? _detachLiveThread;
-  String? _realtimeThreadId;
+  Future<void> Function()? _detachLiveThreads;
+  String _realtimeThreadIdsKey = '';
 
   String? _selectedThreadId;
   String _query = '';
@@ -125,19 +125,29 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _watchLiveThread(String? threadId) {
-    if (_realtimeThreadId == threadId) return;
-    _realtimeThreadId = threadId;
+  void _watchLiveThreads() {
+    if (!AppRepository.isLive) return;
+    final threadIds = _liveThreads.map((thread) => thread.id).toSet();
+    final key = threadIds.toList()..sort();
+    final keyValue = key.join('|');
+    if (_realtimeThreadIdsKey == keyValue) return;
+    _realtimeThreadIdsKey = keyValue;
 
-    final previous = _detachLiveThread;
-    _detachLiveThread = null;
+    final previous = _detachLiveThreads;
+    _detachLiveThreads = null;
     if (previous != null) unawaited(previous());
+    if (threadIds.isEmpty) return;
 
-    if (threadId == null || !AppRepository.isLive) return;
+    final scope = widget.staffRoomOnly
+        ? 'staff-admin'
+        : widget.communityOnly
+        ? 'community'
+        : 'all';
     try {
-      _detachLiveThread = AppRepository.supabase?.listenToChatThread(
-        threadId: threadId,
-        onChange: () => _refreshLiveThread(threadId),
+      _detachLiveThreads = AppRepository.supabase?.listenToChatThreads(
+        threadIds: threadIds,
+        channelKey: '${widget.user.id}:$scope:${identityHashCode(this)}',
+        onChange: _refreshLiveThread,
       );
     } catch (error) {
       debugPrint('Could not subscribe to chat updates: $error');
@@ -145,9 +155,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _refreshLiveThread(String threadId) {
-    if (!mounted || _selectedThreadId != threadId) return;
+    if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
+      return;
+    }
+    final selectedThreadId = _selectedThreadId;
     unawaited(() async {
-      await _loadLiveThreads(selectThreadId: threadId);
+      await _loadLiveThreads(selectThreadId: selectedThreadId);
       if (!mounted || !widget.isActive || _selectedThreadId != threadId) {
         return;
       }
@@ -179,8 +192,8 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.dispose();
     _liveComposer.dispose();
     OfflineSyncService.instance.removeListener(_onOfflineStateChanged);
-    final detach = _detachLiveThread;
-    _detachLiveThread = null;
+    final detach = _detachLiveThreads;
+    _detachLiveThreads = null;
     if (detach != null) unawaited(detach());
     super.dispose();
   }
@@ -252,7 +265,7 @@ class _ChatPageState extends State<ChatPage> {
           _selectedThreadId = null;
         }
       });
-      _watchLiveThread(_selectedThreadId);
+      _watchLiveThreads();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -769,7 +782,6 @@ class _ChatPageState extends State<ChatPage> {
                                   : null,
                               onTap: () {
                                 setState(() => _selectedThreadId = thread.id);
-                                _watchLiveThread(thread.id);
                                 _markLiveThreadRead(thread);
                               },
                             );
@@ -792,7 +804,6 @@ class _ChatPageState extends State<ChatPage> {
                                 icon: const Icon(Icons.arrow_back),
                                 onPressed: () {
                                   setState(() => _selectedThreadId = null);
-                                  _watchLiveThread(null);
                                 },
                               )
                             : _liveThreadAvatar(selected, size: 42),
@@ -933,7 +944,7 @@ class _ChatPageState extends State<ChatPage> {
   /// repository during build. The guard prevents a loop when several rebuilds
   /// happen before the frame callback runs.
   void _scheduleMarkRead(ChatThread thread) {
-    if (!thread.hasUnreadFor(widget.user.id)) return;
+    if (!widget.isActive || !thread.hasUnreadFor(widget.user.id)) return;
     if (_pendingReadThreadId == thread.id) return;
     _pendingReadThreadId = thread.id;
     WidgetsBinding.instance.addPostFrameCallback((_) {
