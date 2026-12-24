@@ -99,7 +99,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       summary: 'Public-name controls, bilateral reveal, reporting and blocking.',
       steps: [
         'Open Messages and choose a conversation. Your public label follows the privacy option in Settings: your role ID by default, or your real name only when you explicitly enable it. Your private contact details remain protected.',
-        'Ask about availability, hospital logistics and timing. Keep clinical details minimal until both sides agree to reveal identities.',
+        'Ask about availability, hospital logistics and timing. Keep clinical details minimal and share private contact information only after both sides agree.',
         'Use the identity control for a bilateral contact reveal. Public-name visibility is a separate preference; never assume that a public label reveals a phone number or other private contact details.',
         'Never solicit or offer payment. Paid blood donation is prohibited and messages demanding payment are flagged for moderation.',
         'Use the flag icon to report harassment, spam or paid-blood solicitation. Staff review reports in the admin console.',
@@ -1299,7 +1299,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                 'A centralized donor-management and blood-availability '
                 'platform for Digos City, Davao del Sur. TABANG connects '
                 'voluntary donors, recipient representatives and chapter staff '
-                'in one coordinated, alias-first network.',
+                'in one coordinated, role-ID-first network with user-controlled public names.',
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.65,
