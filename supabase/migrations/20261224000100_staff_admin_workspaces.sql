@@ -136,24 +136,29 @@ for each row execute function public.sync_staff_room_membership();
 
 -- These restrictive policies prevent stale membership rows from granting
 -- access to the internal room after an account is demoted or suspended.
-create or replace function public.is_staff_room_thread(p_thread_id uuid)
+-- Keep the policy helper outside PostgREST's exposed public schema.
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
+create or replace function private.is_staff_room_thread(p_thread_id uuid)
 returns boolean
 language sql
 stable
 security definer
 set search_path = public, pg_temp
-as $$
+as $
   select exists (
     select 1
     from public.chat_threads t
     where t.id = p_thread_id
       and t.legacy_id = 'STAFF-ROOM'
   );
-$$;
+$;
 
-revoke all on function public.is_staff_room_thread(uuid)
+revoke all on function private.is_staff_room_thread(uuid)
   from public, anon;
-grant execute on function public.is_staff_room_thread(uuid)
+grant execute on function private.is_staff_room_thread(uuid)
   to authenticated;
 
 drop policy if exists staff_room_requires_staff on public.chat_threads;
@@ -161,7 +166,7 @@ create policy staff_room_requires_staff
 on public.chat_threads as restrictive
 for select to authenticated
 using (
-  not public.is_staff_room_thread(id)
+  not private.is_staff_room_thread(id)
   or public.is_staff()
 );
 
@@ -170,7 +175,7 @@ create policy staff_room_members_requires_staff
 on public.chat_thread_members as restrictive
 for select to authenticated
 using (
-  not public.is_staff_room_thread(thread_id)
+  not private.is_staff_room_thread(thread_id)
   or public.is_staff()
 );
 
@@ -179,7 +184,7 @@ create policy staff_room_messages_requires_staff
 on public.chat_messages as restrictive
 for select to authenticated
 using (
-  not public.is_staff_room_thread(thread_id)
+  not private.is_staff_room_thread(thread_id)
   or public.is_staff()
 );
 
