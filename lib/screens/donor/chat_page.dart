@@ -1701,8 +1701,9 @@ class _ChatPageState extends State<ChatPage> {
     required bool requestedByOther,
   }) {
     final chapter = _isChapter(thread);
-    final mayReport = _otherRole(thread)?.isAdminSide != true ||
-        widget.user.role == UserRole.admin;
+    final otherRole = _otherRole(thread);
+    final mayReport = widget.user.role == UserRole.admin ||
+        (otherRole != null && !otherRole.isAdminSide);
     return PopupMenuButton<String>(
       tooltip: 'Conversation options',
       icon: const Icon(Icons.more_vert, size: 18),
@@ -1978,8 +1979,9 @@ class _ChatPageState extends State<ChatPage> {
                       icon: const Icon(Icons.visibility_outlined, size: 14),
                       label: const Text('Request reveal'),
                     ),
-                  if (otherRoleLabel == null ||
-                      widget.user.role == UserRole.admin)
+                  if (widget.user.role == UserRole.admin ||
+                      (_otherRole(thread) != null &&
+                          !_otherRole(thread)!.isAdminSide))
                     IconButton(
                       tooltip: 'Report',
                       icon: const Icon(Icons.flag_outlined, size: 17),
