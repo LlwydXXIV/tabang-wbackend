@@ -258,8 +258,8 @@ void main() {
 
       // No tile requests: this exercises the local polygon and polyline
       // feature layers directly, including the debug-web paint path.
-      await tester.view.setPhysicalSize(const Size(1000, 800));
-      await tester.view.setDevicePixelRatio(1);
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(buildMap());
       await tester.pumpAndSettle();
