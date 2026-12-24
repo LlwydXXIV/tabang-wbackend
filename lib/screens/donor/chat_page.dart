@@ -70,7 +70,7 @@ class ChatPage extends StatefulWidget {
   /// Hidden IndexedStack panes stay mounted but must not consume read receipts.
   final bool isActive;
 
-  /// Opens the private staff support channel from Community Messages.
+  /// Opens the Help & FAQ section from Community Messages.
   final VoidCallback? onOpenHelpFaq;
 
   @override

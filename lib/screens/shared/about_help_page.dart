@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/chat_workspace_filter.dart';
-import '../../core/chat_workspace_filter.dart';
 import '../../core/eligibility.dart';
 import '../../core/image_credits.dart';
 import '../../core/models.dart';
@@ -968,7 +967,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                     style: TextStyle(fontSize: 12.5, height: 1.5),
                   ),
                   const SizedBox(height: TabangSpace.md),
-                  DropdownButtonFormField<String>(
+                  TabangDropdown<String>(
                     initialValue: category,
                     isExpanded: true,
                     decoration: const InputDecoration(
