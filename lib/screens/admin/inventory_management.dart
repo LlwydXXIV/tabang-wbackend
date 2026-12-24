@@ -282,7 +282,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       if (!mounted) return;
       final raw = error.toString();
       final message = raw.contains('unit_expired')
-          ? 'Expired stock cannot be dispatched or returned to Available.'
+          ? 'Expired stock cannot be dispatched or returned to Available. Quarantined status remains available for review.'
           : raw.contains('release_reservation_first')
           ? 'Release this unit reservation before changing its status.'
           : raw.contains('staff_only')
