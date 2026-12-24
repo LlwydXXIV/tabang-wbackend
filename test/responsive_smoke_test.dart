@@ -50,6 +50,7 @@ class _ResponsiveSmokeReader implements PostgrestReader {
   Future<List<Map<String, dynamic>>> select(
     String table, {
     Map<String, dynamic>? eq,
+    Map<String, List<Object?>>? inFilter,
     String? orderBy,
     bool ascending = false,
     int? limit,
