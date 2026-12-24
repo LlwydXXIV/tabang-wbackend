@@ -563,8 +563,8 @@ class TabangRepository {
     return user;
   }
 
-  /// Aliases are the public identity, so two accounts must never share one.
-  /// Matching is case- and whitespace-insensitive.
+  /// Account nicknames must be unique, independent of the public label shown
+  /// on directories and conversations. Matching is case- and whitespace-insensitive.
   bool isAliasTaken(String alias, {String? exceptUserId}) {
     final normalized = alias.trim().toLowerCase();
     if (normalized.isEmpty) return true;
