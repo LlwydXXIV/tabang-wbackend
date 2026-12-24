@@ -99,11 +99,18 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
         repository.responses(),
         repository.removedBloodUnits(),
       ]);
-      final mapFuture = Future.wait<Object>([
-        repository.staffDonorDirectory(),
-        repository.allDrives(),
-        repository.facilities(),
-      ]);
+      final mapFuture = () async {
+        try {
+          return await Future.wait<Object>([
+            repository.staffDonorDirectory(),
+            repository.allDrives(),
+            repository.facilities(),
+          ]);
+        } catch (error, stackTrace) {
+          debugPrint('Could not refresh Operations map data: $error\\n$stackTrace');
+          return null;
+        }
+      }();
 
       final results = await coreFuture;
       final reqs = results[0] as List<BloodRequest>;
@@ -116,14 +123,13 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       List<BloodDrive>? drives;
       List<Map<String, dynamic>>? facilityRows;
       String? mapError;
-      try {
-        final mapResults = await mapFuture;
+      final mapResults = await mapFuture;
+      if (mapResults != null) {
         donors = mapResults[0] as List<AppUser>;
         drives = mapResults[1] as List<BloodDrive>;
         facilityRows = mapResults[2] as List<Map<String, dynamic>>;
-      } catch (error, stackTrace) {
+      } else {
         mapError = 'Could not refresh map data. Retry when your connection is available.';
-        debugPrint('Could not refresh Operations map data: $error\\n$stackTrace');
       }
       final responsesByRequest = <String, List<RequestResponse>>{};
       for (final response in responses) {
