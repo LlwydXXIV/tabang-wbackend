@@ -972,15 +972,11 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
   String? _selectionError;
 
   Future<void> _pickThumbnail() async {
-    final result = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
-      allowMultiple: false,
-      withData: true,
     );
-    if (result == null || !mounted) return;
-
-    final file = result.files.single;
+    if (file == null || !mounted) return;
     final extension = (file.extension ??
             (file.name.contains('.') ? file.name.split('.').last : ''))
         .toLowerCase();
@@ -991,10 +987,19 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
       return;
     }
 
-    final bytes = file.bytes;
-    if (bytes == null || bytes.isEmpty) {
+    late final Uint8List bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (_) {
+      if (!mounted) return;
       setState(() {
         _selectionError = 'The selected image could not be read. Try another file.';
+      });
+      return;
+    }
+    if (bytes.isEmpty) {
+      setState(() {
+        _selectionError = 'The selected image is empty. Choose another file.';
       });
       return;
     }

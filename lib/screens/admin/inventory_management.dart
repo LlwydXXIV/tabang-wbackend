@@ -1290,7 +1290,11 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                RequestDocumentList(documents: request.documents, dense: true),
+                RequestDocumentList(
+                  documents: request.documents,
+                  currentUser: widget.currentUser,
+                  dense: true,
+                ),
                 const SizedBox(height: TabangSpace.sm),
                 Text(
                   'Donor responses',

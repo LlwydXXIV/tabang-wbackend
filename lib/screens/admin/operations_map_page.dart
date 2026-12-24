@@ -1193,7 +1193,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                RequestDocumentList(documents: request.documents, dense: true),
+                RequestDocumentList(
+                  documents: request.documents,
+                  currentUser: widget.currentUser,
+                  dense: true,
+                ),
               ],
               if (request.assignedUnitIds.isNotEmpty)
                 Text('Held units: ${request.assignedUnitIds.join(', ')}'),

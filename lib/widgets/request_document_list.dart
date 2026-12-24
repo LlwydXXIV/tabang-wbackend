@@ -10,6 +10,7 @@ import '../core/document_permissions.dart';
 import '../core/models.dart';
 import '../core/pdf_export.dart';
 import '../theme.dart';
+import 'common.dart';
 
 /// Whether a request document can be previewed as an image.
 bool isImageRequestDocument(RequestDocument document) {
@@ -34,12 +35,15 @@ class RequestDocumentList extends StatelessWidget {
   const RequestDocumentList({
     super.key,
     required this.documents,
-    required this.currentUser,
+    this.currentUser,
     this.dense = false,
   });
 
   final List<RequestDocument> documents;
-  final AppUser currentUser;
+
+  /// Null is preview-only. Staff workspaces pass their signed-in account so
+  /// the print action appears only for staff and administrators.
+  final AppUser? currentUser;
   final bool dense;
 
   @override
@@ -72,16 +76,18 @@ class RequestDocumentRow extends StatelessWidget {
   const RequestDocumentRow({
     super.key,
     required this.document,
-    required this.currentUser,
+    this.currentUser,
     this.dense = false,
   });
 
   final RequestDocument document;
-  final AppUser currentUser;
+  final AppUser? currentUser;
   final bool dense;
 
   bool get _canPrint =>
-      canPrintMemberDocuments(currentUser.role) && document.hasPreview;
+      currentUser != null &&
+      canPrintMemberDocuments(currentUser!.role) &&
+      document.hasPreview;
 
   @override
   Widget build(BuildContext context) {

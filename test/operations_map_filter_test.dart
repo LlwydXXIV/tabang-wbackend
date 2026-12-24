@@ -18,6 +18,7 @@ AppUser _donor({
     role: UserRole.donor,
     registeredOn: DateTime(2026, 1, 1),
     bloodType: bloodType,
+    publicHandle: 'user#ABCDEF000004',
   );
 }
 
@@ -55,10 +56,10 @@ void main() {
       expect(result.map((donor) => donor.id), ['1']);
     });
 
-    test('search filters by the role-based public donor ID', () {
+    test('search filters by the public donor handle, not private account data', () {
       final result = filterOperationsDonors(
         donors: donors,
-        query: 'donor0004',
+        query: 'user#abcdef000004',
       );
 
       expect(result.map((donor) => donor.id), ['4']);
