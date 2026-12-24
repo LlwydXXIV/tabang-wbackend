@@ -846,7 +846,7 @@ class SupabaseRepository {
 
   Future<List<AppNotification>> notificationsForUser(
     String userId, {
-    int limit = 200,
+    int? limit,
   }) async {
     final signedInId = auth.currentUser?.id;
     if (signedInId == null || signedInId != userId) {
@@ -857,7 +857,7 @@ class SupabaseRepository {
       eq: {'user_id': signedInId},
       orderBy: 'created_at',
       ascending: false,
-      limit: limit.clamp(1, 500),
+      limit: limit,
     );
     return rows
         .map(RowMappers.notificationFromRow)

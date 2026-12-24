@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../donor/chat_page.dart';
+import '../shared/user_notifications_page.dart';
 import 'project_reports_page.dart';
 
 /// Staff/admin messaging workspace. FAQ support and system reports are
@@ -172,7 +173,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
   @override
   Widget build(BuildContext context) {
     final sections = _sections;
-    final selected = _section.clamp(0, sections.length - 1).toInt();
+    final selected = _section.clamp(0, sections.length).toInt();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -198,7 +199,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Community chats, staff coordination, staff FAQ support, and administrator system reports.',
+                'Community chats, staff coordination, administrator reports, and your account notifications.',
                 style: TextStyle(fontSize: 12.5, color: context.textMuted),
               ),
               const SizedBox(height: TabangSpace.md),
@@ -216,6 +217,12 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
                           onSelected: (_) => setState(() => _section = i),
                         ),
                       ),
+                    ChoiceChip(
+                      avatar: const Icon(Icons.notifications_outlined, size: 16),
+                      label: const Text('Notifications'),
+                      selected: selected == sections.length,
+                      onSelected: (_) => setState(() => _section = sections.length),
+                    ),
                   ],
                 ),
               ),
@@ -229,6 +236,10 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
             children: [
               for (var i = 0; i < sections.length; i++)
                 _buildSectionPane(sections[i], selected == i),
+              UserNotificationsPage(
+                key: const ValueKey('staff-admin-notifications'),
+                user: widget.user,
+              ),
             ],
           ),
         ),

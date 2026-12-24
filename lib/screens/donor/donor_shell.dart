@@ -16,6 +16,7 @@ import '../shared/profile_page.dart';
 import '../shared/settings_page.dart';
 import 'blood_bank_page.dart';
 import 'chat_page.dart';
+import 'community_messages_page.dart';
 import 'discover_page.dart';
 import 'donor_hub_page.dart';
 import 'find_donor_page.dart';
@@ -435,11 +436,9 @@ class _DonorShellState extends State<DonorShell> {
           focusRequestToken: _requestsFocusToken,
         );
       case 4:
-        return ChatPage(
+        return CommunityMessagesPage(
           user: widget.user,
-          allowNewConversation: true,
           initialThreadId: _chatInitialThreadId,
-          communitySupport: true,
         );
       case 5:
         return DonorHubPage(
