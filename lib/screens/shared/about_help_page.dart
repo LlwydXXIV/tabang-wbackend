@@ -328,12 +328,12 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         ),
         _Faq(
           'Where do the photos in the app come from?',
-          'Every photograph is bundled with the app, so TABANG works offline '
-              'and never contacts a third-party image service at runtime. The '
-              'photos are public-domain or CC0 images from Wikimedia Commons, '
-              'cropped and graded for the interface. Each image carries its own '
-              'credit under the photo, on hover and in the About tab. Original '
-              'illustrations and avatars were generated for TABANG.',
+          'Editorial and story photographs are bundled with the app and do not '
+              'call a third-party image service at runtime. User profile photos '
+              'are uploaded to protected Supabase Storage and appear in permitted '
+              'donor-directory and chat surfaces. Bundled editorial images are '
+              'credited in the About tab; original illustrations and default '
+              'avatars were created for TABANG.',
         ),
         _Faq(
           'What is TABANG an acronym for?',
@@ -345,9 +345,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         _Faq(
           'What is not implemented in this build?',
           'External hospital, EHR and Philippine Red Cross integrations are not connected. '
-              'Browser/mobile push notifications, voice and video calls, and profile-photo '
-              'uploads are not available. Inventory is managed for the Davao del Sur '
-              'chapter rather than synchronized across independent facilities. '
+              'Native push notifications, voice and video calls are not integrated. '
+              'Profile photos upload to protected Supabase Storage and are shared only '
+              'through the app’s permitted directory and chat projections. Inventory is '
+              'managed for the Davao del Sur chapter rather than synchronized across '
+              'independent facilities. '
               'TABANG’s own authentication, database, messaging and request workflows are live.',
         ),
       ],
