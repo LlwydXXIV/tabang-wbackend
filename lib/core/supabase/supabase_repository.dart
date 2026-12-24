@@ -1315,6 +1315,19 @@ class SupabaseRepository {
         .createSignedUrl(storagePath, 300);
   }
 
+  /// Downloads one private request attachment for an authorized print action.
+  /// Supabase Storage still applies its bucket policies to this download.
+  Future<Uint8List> downloadRequestDocument(String storagePath) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+
+    return supabaseClient.storage
+        .from('request-documents')
+        .download(storagePath);
+  }
+
   Future<List<BloodUnit>> getAllUnits() async {
     final rows = await _resolvedReader.select(
       'blood_units',

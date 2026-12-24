@@ -2,10 +2,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../core/app_repo.dart';
+import '../core/document_permissions.dart';
 import '../core/models.dart';
+import '../core/pdf_export.dart';
 import '../theme.dart';
 
 /// Whether a request document can be previewed as an image.
@@ -31,10 +34,12 @@ class RequestDocumentList extends StatelessWidget {
   const RequestDocumentList({
     super.key,
     required this.documents,
+    required this.currentUser,
     this.dense = false,
   });
 
   final List<RequestDocument> documents;
+  final AppUser currentUser;
   final bool dense;
 
   @override
@@ -51,7 +56,11 @@ class RequestDocumentList extends StatelessWidget {
         for (final document in documents)
           Padding(
             padding: EdgeInsets.only(bottom: dense ? 4 : 6),
-            child: RequestDocumentRow(document: document, dense: dense),
+            child: RequestDocumentRow(
+                document: document,
+                currentUser: currentUser,
+                dense: dense,
+              ),
           ),
       ],
     );
@@ -63,11 +72,16 @@ class RequestDocumentRow extends StatelessWidget {
   const RequestDocumentRow({
     super.key,
     required this.document,
+    required this.currentUser,
     this.dense = false,
   });
 
   final RequestDocument document;
+  final AppUser currentUser;
   final bool dense;
+
+  bool get _canPrint =>
+      canPrintMemberDocuments(currentUser.role) && document.hasPreview;
 
   @override
   Widget build(BuildContext context) {
@@ -192,6 +206,45 @@ class RequestDocumentRow extends StatelessWidget {
     }
   }
 
+  Future<void> _printDocument(BuildContext context) async {
+    if (!_canPrint) return;
+
+    try {
+      Uint8List? bytes = document.bytes;
+      if (bytes == null && document.storagePath != null) {
+        final repository = AppRepository.supabase;
+        if (repository == null) {
+          throw StateError('The TABANG document service is unavailable.');
+        }
+        bytes = await repository.downloadRequestDocument(document.storagePath!);
+      }
+      if (bytes == null && document.previewAsset != null) {
+        final data = await rootBundle.load(document.previewAsset!);
+        bytes = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+      }
+      if (bytes == null) {
+        throw StateError('The original document is unavailable for printing.');
+      }
+
+      await printRequestDocumentPdf(
+        bytes: bytes,
+        fileName: document.fileName,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          TabangSnackBar(
+            content: Text('Could not print this document: $error'),
+          ),
+        );
+    }
+  }
+
   void _showPdfData(BuildContext context, List<int> bytes) {
     showDialog<void>(
       context: context,
@@ -306,6 +359,12 @@ class RequestDocumentRow extends StatelessWidget {
               ),
             ),
           ),
+          if (_canPrint)
+            IconButton(
+              tooltip: 'Print / Save as PDF',
+              onPressed: () => _printDocument(context),
+              icon: const Icon(Icons.print_outlined, size: 18),
+            ),
           IconButton(
             tooltip: 'Close preview',
             onPressed: () => Navigator.pop(context),
