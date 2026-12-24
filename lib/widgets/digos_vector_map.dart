@@ -1006,24 +1006,16 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // zoom 18. The tight tile buffers avoid fetching a
                             // second speculative ring around the visible pane.
                             tileProvider: _tileProvider,
-                            // Filter/cache each tile independently. A single
-                            // ColorFiltered around the complete TileLayer
-                            // forces a large off-screen composite to be
-                            // repainted during every pan and pinch frame.
+                            // Apply only the fractional offset needed for the
+                            // shifted tile grid. Avoid per-tile filters and
+                            // compositing layers on every pan/zoom frame.
                             tileBuilder: (context, tileWidget, tile) =>
-                                RepaintBoundary(
-                                  child: ColorFiltered(
-                                    colorFilter: const ColorFilter.matrix(
-                                      DigosMapColors.lightTileFilter,
-                                    ),
-                                    child: Transform.translate(
-                                      offset: DigosVectorMap.baseMapResidualFor(
-                                        MapCamera.of(context).zoom,
-                                        tile.coordinates.z,
-                                      ),
-                                      child: tileWidget,
-                                    ),
+                                Transform.translate(
+                                  offset: DigosVectorMap.baseMapResidualFor(
+                                    MapCamera.of(context).zoom,
+                                    tile.coordinates.z,
                                   ),
+                                  child: tileWidget,
                                 ),
                             // No per-tile fade animation: with many tiles loading during a
                             // drag the animation pass was visible as stutter.

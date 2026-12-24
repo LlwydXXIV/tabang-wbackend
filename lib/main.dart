@@ -23,6 +23,7 @@ import 'widgets/offline_status_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  prepareAppSessionForLaunch(Uri.base);
 
   await Supabase.initialize(
     url: 'https://wjmjicuoeazjpjjkrnmt.supabase.co',

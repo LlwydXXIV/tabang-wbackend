@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
 
@@ -47,6 +49,45 @@ int? readAppSessionInt(String key) {
 
 void writeAppSessionInt(String key, int value) {
   web.window.sessionStorage.setItem(_navigationKey(key), value.toString());
+}
+
+/// A new browser navigation starts at Login and Home. A true reload is
+/// allowed to restore the existing session and selected tab.
+void prepareAppSessionForLaunch(Uri uri) {
+  final hasAuthCallback = uri.scheme == 'ph.edu.cjc.tabang' ||
+      uri.queryParameters.containsKey('code') ||
+      uri.fragment.contains('access_token=') ||
+      uri.fragment.contains('refresh_token=');
+  if (hasAuthCallback || _isBrowserReload()) return;
+
+  // Supabase uses this sessionStorage key through _BrowserSessionLocalStorage.
+  web.window.sessionStorage.removeItem(_supabaseSessionKey);
+  clearAppShellNavigationState();
+}
+
+bool _isBrowserReload() {
+  final entries = web.window.performance.getEntriesByType('navigation').toDart;
+  if (entries.isEmpty) return false;
+  final entry = entries.first;
+  if (!entry.isA<web.PerformanceNavigationTiming>()) return false;
+  return (entry as web.PerformanceNavigationTiming).type == 'reload';
+}
+
+/// Fresh navigation clears shell tabs, but keeps the user's display settings.
+void clearAppShellNavigationState() {
+  final storage = web.window.sessionStorage;
+  final keysToRemove = <String>[];
+  for (var index = 0; index < storage.length; index++) {
+    final key = storage.key(index);
+    if (key != null &&
+        (key.startsWith('${_navigationPrefix}donor.') ||
+            key.startsWith('${_navigationPrefix}admin.'))) {
+      keysToRemove.add(key);
+    }
+  }
+  for (final key in keysToRemove) {
+    storage.removeItem(key);
+  }
 }
 
 /// A successful sign-out clears the saved shell location as well as auth.
