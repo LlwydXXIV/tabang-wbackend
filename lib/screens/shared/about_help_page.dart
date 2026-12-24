@@ -28,9 +28,11 @@ class AboutHelpPage extends StatefulWidget {
     this.user,
     this.onOpenMessages,
     this.onOpenConversation,
+    this.initialTab = 0,
   });
 
   final AppUser? user;
+  final int initialTab;
 
   /// Opens Messages without selecting a specific thread.
   final VoidCallback? onOpenMessages;
@@ -340,6 +342,12 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       ],
     ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _tab = widget.initialTab.clamp(0, 2);
+  }
 
   @override
   void dispose() {
