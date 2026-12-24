@@ -70,6 +70,15 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     if (mounted) setState(() {});
   }
 
+  void _reloadOverview() {
+    if (!mounted) return;
+    if (AppRepository.isLive) {
+      setState(() => _liveData = _fetchLiveData());
+    } else {
+      setState(() {});
+    }
+  }
+
   Future<_AdminLiveData> _fetchLiveData() async {
     final repository = AppRepository.supabase;
     if (repository == null) {
@@ -203,8 +212,39 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
 
           final data = snapshot.data;
           if (data == null) {
-            return const Scaffold(
-              body: Center(child: Text('Failed to load data from Supabase.')),
+            return Scaffold(
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(TabangSpace.xl),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.cloud_off_outlined, size: 34),
+                        const SizedBox(height: TabangSpace.md),
+                        const Text(
+                          'Overview data is unavailable',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: TabangSpace.xs),
+                        Text(
+                          snapshot.error?.toString() ??
+                              'Supabase did not return the chapter statistics.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: context.textMuted),
+                        ),
+                        const SizedBox(height: TabangSpace.md),
+                        OutlinedButton.icon(
+                          onPressed: _reloadOverview,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             );
           }
 
@@ -259,9 +299,16 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageHeader(
+          PageHeader(
             title: 'Statistics',
             subtitle: 'Supply, donor engagement and barangay coverage for Digos City.',
+            actions: [
+              IconButton(
+                tooltip: 'Refresh overview',
+                onPressed: _reloadOverview,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
           ),
           const SizedBox(height: TabangSpace.lg),
 
