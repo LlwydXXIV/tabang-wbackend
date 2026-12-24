@@ -321,6 +321,57 @@ void main() {
       expect(t.memberIds.length, 3);
     });
 
+    test('new group members do not inherit older messages as unread', () {
+      final thread = RowMappers.chatThreadFromRows(
+        threadRow: {
+          'id': 'STAFF-ROOM',
+          'kind': 'group',
+          'group_name': 'Staff & Admin',
+          'identity_revealed': false,
+          'is_muted': false,
+        },
+        members: [
+          {
+            'user_id': 'staff-1',
+            'alias_snapshot': 'Staff 1',
+            'last_read_at': null,
+            'joined_at': '2025-11-02T00:00:00Z',
+          },
+          {
+            'user_id': 'staff-2',
+            'alias_snapshot': 'Staff 2',
+            'last_read_at': null,
+            'joined_at': '2025-11-01T00:00:00Z',
+          },
+        ],
+        messages: [
+          {
+            'id': 'MSG-OLD',
+            'sender_id': 'staff-2',
+            'sender_alias_snapshot': 'Staff 2',
+            'text': 'Earlier room history',
+            'sent_at': '2025-11-01T12:00:00Z',
+            'flag': 'clean',
+            'flag_reason': null,
+            'sent_as_chapter': false,
+          },
+          {
+            'id': 'MSG-NEW',
+            'sender_id': 'staff-2',
+            'sender_alias_snapshot': 'Staff 2',
+            'text': 'New room message',
+            'sent_at': '2025-11-03T12:00:00Z',
+            'flag': 'clean',
+            'flag_reason': null,
+            'sent_as_chapter': false,
+          },
+        ],
+      );
+
+      expect(thread.unreadCountFor('staff-1'), 1);
+      expect(thread.unreadCountFor('staff-2'), 0);
+    });
+
     test('donorApplicationFromRow maps the staff review form', () {
       final application = RowMappers.donorApplicationFromRow({
         'id': 'application-1',
