@@ -8,11 +8,26 @@ import 'models.dart';
 
 /// A label/value pair in a printable TABANG form.
 class TabangPdfField {
-  const TabangPdfField(this.label, this.value);
+  const TabangPdfField(
+    this.label,
+    this.value, {
+    this.requiredForExport = true,
+  });
 
   final String label;
   final String value;
+
+  /// False for optional notes or fields intentionally completed by staff
+  /// after a printed form is reviewed.
+  final bool requiredForExport;
 }
+
+/// Returns the labels of required fields that have not been supplied.
+List<String> missingRequiredTabangPdfFields(List<TabangPdfField> fields) =>
+    fields
+        .where((field) => field.requiredForExport && field.value.trim().isEmpty)
+        .map((field) => field.label)
+        .toList(growable: false);
 
 /// Builds a paginated A4 form and opens the platform print / Save as PDF flow.
 /// Callers must pass only data the current user is authorized to export.
@@ -185,6 +200,14 @@ Future<void> printTabangFormPdf({
   String? subtitle,
   required String fileName,
 }) async {
+  final missingFields = missingRequiredTabangPdfFields(fields);
+  if (missingFields.isNotEmpty) {
+    throw StateError(
+      'This document is preview-only because required information is missing: '
+      '${missingFields.join(', ')}.',
+    );
+  }
+
   final bytes = await buildTabangFormPdfBytes(
     title: title,
     fields: fields,
@@ -196,52 +219,66 @@ Future<void> printTabangFormPdf({
   );
 }
 
-/// Private member-profile form used by the member preview and the staff print
-/// workflow. It includes only profile fields already stored by TABANG.
+/// Required and optional fields that appear in a member-profile PDF.
+List<TabangPdfField> memberProfilePdfFields(AppUser user) => [
+  TabangPdfField(
+    'Member name',
+    user.firstName.trim().isNotEmpty && user.lastName.trim().isNotEmpty
+        ? user.fullName
+        : '',
+  ),
+  TabangPdfField('Account username', user.alias),
+  TabangPdfField('Public identifier', user.stablePublicHandle),
+  TabangPdfField('Account type', user.role.label),
+  TabangPdfField('Account status', user.status.label),
+  TabangPdfField('Email', user.email),
+  TabangPdfField('Contact number', user.phone),
+  TabangPdfField('Barangay', user.barangay),
+  TabangPdfField('Registered', user.registeredOn.toLocal().toString()),
+  if (user.bloodType != null || user.role == UserRole.donor)
+    TabangPdfField(
+      'Blood type',
+      user.bloodType?.label ?? '',
+      requiredForExport: user.role == UserRole.donor,
+    ),
+  if (user.role == UserRole.donor) ...[
+    TabangPdfField(
+      'Blood donor card',
+      user.bloodCardVerified ? 'Verified by chapter staff' : 'Not verified',
+    ),
+    TabangPdfField(
+      'Availability',
+      user.isAvailable ? 'Available' : 'Not available',
+    ),
+    TabangPdfField(
+      'Total recorded donations',
+      user.totalDonations.toString(),
+    ),
+    TabangPdfField(
+      'Last donation',
+      user.lastDonationDate?.toLocal().toString() ?? 'None recorded',
+    ),
+  ],
+];
+
+/// Builds the read-only profile document used by member and staff previews.
 Future<Uint8List> buildMemberProfilePdfBytes(AppUser user) {
   return buildTabangFormPdfBytes(
     title: 'TABANG Member Profile',
     subtitle:
         'Member-provided account information. This document is not a medical clearance or donor eligibility certificate.',
-    fields: [
-      TabangPdfField('Member name', user.fullName),
-      TabangPdfField('Account username', user.alias),
-      TabangPdfField('Public identifier', user.stablePublicHandle),
-      TabangPdfField('Account type', user.role.label),
-      TabangPdfField('Account status', user.status.label),
-      TabangPdfField('Email', user.email),
-      TabangPdfField('Contact number', user.phone),
-      TabangPdfField('Barangay', user.barangay),
-      TabangPdfField('Registered', user.registeredOn.toLocal().toString()),
-      if (user.bloodType != null)
-        TabangPdfField('Blood type', user.bloodType!.label),
-      if (user.role == UserRole.donor) ...[
-        TabangPdfField(
-          'Blood donor card',
-          user.bloodCardVerified ? 'Verified by chapter staff' : 'Not verified',
-        ),
-        TabangPdfField(
-          'Availability',
-          user.isAvailable ? 'Available' : 'Not available',
-        ),
-        TabangPdfField(
-          'Total recorded donations',
-          user.totalDonations.toString(),
-        ),
-        TabangPdfField(
-          'Last donation',
-          user.lastDonationDate?.toLocal().toString() ?? 'None recorded',
-        ),
-      ],
-    ],
+    fields: memberProfilePdfFields(user),
   );
 }
 
+/// Opens print / Save as PDF only after all required profile fields are present.
 Future<void> printMemberProfilePdf(AppUser user) async {
-  final bytes = await buildMemberProfilePdfBytes(user);
-  await Printing.layoutPdf(
-    name: 'tabang-member.pdf',
-    onLayout: (_) async => bytes,
+  await printTabangFormPdf(
+    title: 'TABANG Member Profile',
+    subtitle:
+        'Member-provided account information. This document is not a medical clearance or donor eligibility certificate.',
+    fields: memberProfilePdfFields(user),
+    fileName: 'tabang-member.pdf',
   );
 }
 

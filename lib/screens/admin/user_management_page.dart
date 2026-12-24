@@ -17,6 +17,7 @@ import '../../widgets/photo.dart';
 import '../donor/chat_page.dart';
 import 'chat_moderation_page.dart';
 import '../../widgets/tabang_dropdown.dart';
+import '../../widgets/tabang_pdf_preview_page.dart';
 
 /// User management for chapter staff.
 ///
@@ -1153,6 +1154,110 @@ class _UserManagementPageState extends State<UserManagementPage> {
     }
   }
 
+  List<TabangPdfField> _donorApplicationPdfFields(
+    DonorApplication application,
+    AppUser? user,
+  ) {
+    final requestedDocuments = application.requestedDocuments.isEmpty
+        ? 'None'
+        : application.requestedDocuments.join('\n');
+
+    return [
+      TabangPdfField('Applicant', user?.fullName ?? ''),
+      TabangPdfField(
+        'Public account ID',
+        user?.publicHandle ?? user?.mapHandle ?? '',
+      ),
+      TabangPdfField('Account nickname', user?.alias ?? ''),
+      TabangPdfField('Email', user?.email ?? ''),
+      TabangPdfField('Contact number', user?.phone ?? ''),
+      TabangPdfField('Barangay', user?.barangay ?? ''),
+      TabangPdfField('Blood type', user?.bloodType?.label ?? ''),
+      TabangPdfField(
+        'Date of birth',
+        user?.birthDate == null ? '' : formatDate(user!.birthDate!),
+      ),
+      TabangPdfField(
+        'Weight (kg)',
+        user?.weightKg == null ? '' : user!.weightKg!.toStringAsFixed(1),
+      ),
+      TabangPdfField(
+        'Existing PRC donor card',
+        application.hasExistingCard ? 'Yes' : 'No',
+      ),
+      TabangPdfField(
+        'Donor card number',
+        application.cardNumber ?? '',
+        requiredForExport: application.hasExistingCard,
+      ),
+      TabangPdfField(
+        'Preferred visit',
+        application.preferredVisit == null
+            ? ''
+            : formatDate(application.preferredVisit!),
+        requiredForExport: false,
+      ),
+      TabangPdfField('Submitted', formatDateTime(application.submittedAt)),
+      TabangPdfField('Current status', application.status.label),
+      TabangPdfField(
+        'Applicant note',
+        application.note ?? '',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Documents requested',
+        requestedDocuments,
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Staff note',
+        application.staffNote ?? '',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Card inspected in person',
+        'To be completed by authorized chapter staff',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Screening completed',
+        'To be completed by authorized chapter staff',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Verification decision',
+        'To be completed by authorized chapter staff',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Verified by / signature',
+        '',
+        requiredForExport: false,
+      ),
+      const TabangPdfField('Date and time', '', requiredForExport: false),
+    ];
+  }
+
+  void _previewDonorApplicationForm(
+    BuildContext context,
+    DonorApplication application,
+  ) {
+    final user = _userById(application.userId);
+    final fields = _donorApplicationPdfFields(application, user);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TabangPdfPreviewPage(
+          title: 'Donor registration preview',
+          buildBytes: () => buildTabangFormPdfBytes(
+            title: 'Donor registration verification',
+            subtitle: 'Staff copy · Application ${application.id}',
+            fields: fields,
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _printDonorApplicationForm(
     BuildContext dialogContext,
     DonorApplication application,
@@ -1160,62 +1265,21 @@ class _UserManagementPageState extends State<UserManagementPage> {
     if (!canPrintMemberDocuments(widget.currentUser.role)) return;
 
     final user = _userById(application.userId);
+    if (!canExportDonorApplicationPdf(
+      widget.currentUser.role,
+      user,
+      application,
+    )) {
+      _previewDonorApplicationForm(dialogContext, application);
+      return;
+    }
+
     try {
-      final requestedDocuments = application.requestedDocuments.isEmpty
-          ? 'None'
-          : application.requestedDocuments.join('\n');
       await printTabangFormPdf(
         title: 'Donor registration verification',
         subtitle: 'Staff copy · Application ${application.id}',
         fileName: 'tabang-donor-verification.pdf',
-        fields: [
-          TabangPdfField('Applicant', user?.fullName ?? application.userId),
-          TabangPdfField(
-            'Public account ID',
-            user?.publicHandle ?? user?.mapHandle ?? application.userId,
-          ),
-          TabangPdfField('Account nickname', user?.alias ?? ''),
-          TabangPdfField('Barangay', user?.barangay ?? ''),
-          TabangPdfField('Blood type', user?.bloodType?.label ?? ''),
-          TabangPdfField(
-            'Date of birth',
-            user?.birthDate == null ? '' : formatDate(user!.birthDate!),
-          ),
-          TabangPdfField(
-            'Weight (kg)',
-            user?.weightKg == null ? '' : user!.weightKg!.toStringAsFixed(1),
-          ),
-          TabangPdfField(
-            'Existing PRC donor card',
-            application.hasExistingCard ? 'Yes' : 'No',
-          ),
-          TabangPdfField('Donor card number', application.cardNumber ?? ''),
-          TabangPdfField(
-            'Preferred visit',
-            application.preferredVisit == null
-                ? ''
-                : formatDate(application.preferredVisit!),
-          ),
-          TabangPdfField('Submitted', formatDateTime(application.submittedAt)),
-          TabangPdfField('Current status', application.status.label),
-          TabangPdfField('Applicant note', application.note ?? ''),
-          TabangPdfField('Documents requested', requestedDocuments),
-          TabangPdfField('Staff note', application.staffNote ?? ''),
-          const TabangPdfField(
-            'Card inspected in person',
-            'To be completed by authorized chapter staff',
-          ),
-          const TabangPdfField(
-            'Screening completed',
-            'To be completed by authorized chapter staff',
-          ),
-          const TabangPdfField(
-            'Verification decision',
-            'To be completed by authorized chapter staff',
-          ),
-          const TabangPdfField('Verified by / signature', ''),
-          const TabangPdfField('Date and time', ''),
-        ],
+        fields: _donorApplicationPdfFields(application, user),
       );
     } catch (error) {
       if (!dialogContext.mounted) return;
@@ -1225,6 +1289,58 @@ class _UserManagementPageState extends State<UserManagementPage> {
         ),
       );
     }
+  }
+
+  void _previewMemberProfile(BuildContext context, AppUser user) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TabangPdfPreviewPage(
+          title: 'Member document preview',
+          buildBytes: () => buildMemberProfilePdfBytes(user),
+        ),
+      ),
+    );
+  }
+
+  Widget _memberProfilePdfAction(
+    BuildContext context,
+    AppUser user, {
+    bool compact = false,
+  }) {
+    final canExport = canExportMemberProfileDocument(
+      widget.currentUser.role,
+      user,
+    );
+    final missing = missingMemberProfileInformation(user);
+    final label = canExport ? 'Print / Save PDF' : 'Preview only';
+    return Tooltip(
+      message: canExport
+          ? 'All required profile information is present.'
+          : 'Missing required information: ${missing.join(', ')}. '
+              'The document can only be previewed.',
+      child: OutlinedButton.icon(
+        onPressed: () {
+          if (canExport) {
+            _printMemberProfile(context, user);
+          } else {
+            _previewMemberProfile(context, user);
+          }
+        },
+        icon: Icon(
+          canExport ? Icons.picture_as_pdf_outlined : Icons.visibility_outlined,
+          size: compact ? 14 : 15,
+        ),
+        label: Text(label),
+        style: compact
+            ? OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TabangSpace.md,
+                  vertical: TabangSpace.sm,
+                ),
+              )
+            : null,
+      ),
+    );
   }
 
   void _showApplicationDetails(
@@ -1334,11 +1450,46 @@ class _UserManagementPageState extends State<UserManagementPage> {
             child: const Text('Close'),
           ),
           if (canPrintMemberDocuments(widget.currentUser.role))
-            TextButton.icon(
-              onPressed: () =>
-                  _printDonorApplicationForm(dialogContext, application),
-              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-              label: const Text('Print / Save PDF'),
+            Tooltip(
+              message: canExportDonorApplicationPdf(
+                widget.currentUser.role,
+                user,
+                application,
+              )
+                  ? 'All required applicant information is present.'
+                  : 'Missing information: ${missingDonorApplicationInformation(user, application).join(', ')}. Preview only.',
+              child: TextButton.icon(
+                onPressed: () {
+                  if (canExportDonorApplicationPdf(
+                    widget.currentUser.role,
+                    user,
+                    application,
+                  )) {
+                    _printDonorApplicationForm(dialogContext, application);
+                  } else {
+                    _previewDonorApplicationForm(dialogContext, application);
+                  }
+                },
+                icon: Icon(
+                  canExportDonorApplicationPdf(
+                    widget.currentUser.role,
+                    user,
+                    application,
+                  )
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.visibility_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  canExportDonorApplicationPdf(
+                    widget.currentUser.role,
+                    user,
+                    application,
+                  )
+                      ? 'Print / Save PDF'
+                      : 'Preview only',
+                ),
+              ),
             ),
           TextButton(
             onPressed: () {
@@ -1525,6 +1676,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   Future<void> _printMemberProfile(BuildContext context, AppUser user) async {
     if (!canPrintMemberDocuments(widget.currentUser.role)) return;
+    if (!canExportMemberProfileDocument(widget.currentUser.role, user)) {
+      _previewMemberProfile(context, user);
+      return;
+    }
     try {
       await printMemberProfilePdf(user);
     } catch (error) {
@@ -1552,17 +1707,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     final actions = <Widget>[
       _messageButton(context, user),
       if (canPrintMemberDocuments(widget.currentUser.role))
-        OutlinedButton.icon(
-          onPressed: () => _printMemberProfile(context, user),
-          icon: const Icon(Icons.picture_as_pdf_outlined, size: 14),
-          label: const Text('Print / Save PDF'),
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(
-              horizontal: TabangSpace.md,
-              vertical: TabangSpace.sm,
-            ),
-          ),
-        ),
+        _memberProfilePdfAction(context, user, compact: true),
       if (mayFlag)
         OutlinedButton.icon(
           onPressed: () => _showFlagUserDialog(context, user),
@@ -2505,11 +2650,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                         // one line at this width and the overflow bar stacked them
                         // right-aligned, which read as broken.
                         if (canPrintMemberDocuments(widget.currentUser.role))
-                          OutlinedButton.icon(
-                            onPressed: () => _printMemberProfile(dialogContext, user),
-                            icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
-                            label: const Text('Print / Save PDF'),
-                          ),
+                          _memberProfilePdfAction(dialogContext, user),
                         if (!other) ...[
                           const SizedBox(height: TabangSpace.md),
                           Wrap(
