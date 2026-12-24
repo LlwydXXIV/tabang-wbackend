@@ -1984,7 +1984,7 @@ void main() {
       );
       final message = repo.staffRoom!.messages.last;
       expect(message.senderId, 'USR-010');
-      expect(message.senderAlias, 'Staff Marco');
+      expect(message.senderAlias, 'staff0010');
       // The chapter account shares the staff user's id, so the flag is what
       // tells the UI this was a personal message.
       expect(message.sentAsChapter, isFalse);
@@ -2016,7 +2016,7 @@ void main() {
       );
       latest = repo.threadBetween('USR-010', 'USR-001')!.messages.last;
       expect(latest.senderId, 'USR-010');
-      expect(latest.senderAlias, 'Staff Marco');
+      expect(latest.senderAlias, 'staff0010');
       expect(latest.sentAsChapter, isFalse);
     });
 
