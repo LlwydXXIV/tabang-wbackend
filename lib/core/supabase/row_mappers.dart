@@ -423,7 +423,11 @@ class RowMappers {
     final memberIds = members.map((m) => m['user_id'] as String).toList();
     final memberReadAt = <String, DateTime>{};
     for (final m in members) {
-      final at = _dt(m['last_read_at']) ?? _dt(m['joined_at']);
+      final lastReadAt = _dt(m['last_read_at']);
+      final joinedAt = _dt(m['joined_at']);
+      final at =
+          lastReadAt ??
+          joinedAt?.subtract(const Duration(microseconds: 1));
       if (at != null) memberReadAt[m['user_id'] as String] = at;
     }
 
