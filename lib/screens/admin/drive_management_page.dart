@@ -826,7 +826,6 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     messenger.showSnackBar(
       TabangSnackBar(
         content: Text(message),
-        duration: const Duration(seconds: 6),
         action: undo == null
             ? null
             : SnackBarAction(

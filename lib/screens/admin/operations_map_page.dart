@@ -1332,7 +1332,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     request.staffFulfilmentNote ??
                     '${request.id} cannot be fulfilled in its current state.',
         ),
-        duration: const Duration(seconds: 6),
         action: ok && !_liveMode
             ? SnackBarAction(
                 label: 'Undo',
