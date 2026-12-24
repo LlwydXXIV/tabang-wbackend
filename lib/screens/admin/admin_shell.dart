@@ -15,7 +15,7 @@ import '../donor/donor_shell.dart' show accountMenuItems;
 import '../shared/about_help_page.dart';
 import '../shared/profile_page.dart';
 import '../shared/settings_page.dart';
-import '../donor/chat_page.dart';
+import 'admin_messages_page.dart';
 import 'admin_overview.dart';
 import 'operations_workspace_page.dart';
 import 'user_management_page.dart';
@@ -172,10 +172,9 @@ class _AdminShellState extends State<AdminShell> {
       // A fresh key forces a new ChatPage state, so the deep link reliably
       // selects the thread even if the tab was already open.
       _chatKey = UniqueKey();
-      _pages[2] = ChatPage(
+      _pages[2] = AdminMessagesPage(
         key: _chatKey,
         user: widget.user,
-        allowNewConversation: true,
         initialThreadId: threadId,
       );
     });
@@ -183,13 +182,31 @@ class _AdminShellState extends State<AdminShell> {
 
   /// Opens Messages on the conversation with [otherUserId], starting one if
   /// there is none yet. Used by the staff donor list and the Users page.
-  void _openMessagesWith(String otherUserId) {
+  void _openMessagesWith(String otherUserId) async {
+    if (AppRepository.isLive) {
+      final backend = AppRepository.supabase;
+      if (backend == null) return;
+      try {
+        final threadId = await backend.getOrCreateChatThread(
+          otherUserId: otherUserId,
+        );
+        if (mounted) _openMessages(threadId: threadId);
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          TabangSnackBar(
+            content: Text('Could not open this conversation: ' + error.toString()),
+          ),
+        );
+      }
+      return;
+    }
+
     final thread = _repo.startConversation(
       initiatorId: widget.user.id,
       otherId: otherUserId,
     );
-    if (thread == null) return;
-    _openMessages(threadId: thread.id);
+    if (thread != null) _openMessages(threadId: thread.id);
   }
 
   /// Key of the live Messages page; replaced on every deep link.
@@ -629,10 +646,9 @@ class _AdminShellState extends State<AdminShell> {
           onOpenMessages: _openMessagesWith,
         );
       case 2:
-        return ChatPage(
+        return AdminMessagesPage(
           key: _chatKey,
           user: widget.user,
-          allowNewConversation: true,
         );
       case 3:
         return UserManagementPage(
