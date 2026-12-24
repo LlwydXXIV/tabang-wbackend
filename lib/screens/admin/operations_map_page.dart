@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
+import '../../core/operations_map_filter.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -74,6 +75,12 @@ class OperationsMapPage extends StatefulWidget {
     this.onOpenMessages,
     this.embedded = false,
     this.refreshToken = 0,
+    this.liveRequests,
+    this.liveDonors,
+    this.liveDrives,
+    this.liveFacilityRows,
+    this.liveUsers,
+    this.liveResponses,
   });
 
   final AppUser user;
@@ -91,8 +98,18 @@ class OperationsMapPage extends StatefulWidget {
   /// the map always fills its slot the way Find Donor does.
   final bool embedded;
 
-  /// Incremented by the parent Operations workspace to refresh map data.
+  /// Incremented by standalone hosts to request a fresh map snapshot.
+  /// Embedded Operations workspaces pass their shared snapshot below instead.
   final int refreshToken;
+
+  /// Shared snapshot from [OperationsWorkspacePage]. Supplying all six values
+  /// keeps the map from issuing a second set of requests for the same data.
+  final List<BloodRequest>? liveRequests;
+  final List<AppUser>? liveDonors;
+  final List<BloodDrive>? liveDrives;
+  final List<Map<String, dynamic>>? liveFacilityRows;
+  final List<AppUser>? liveUsers;
+  final List<RequestResponse>? liveResponses;
 
   @override
   State<OperationsMapPage> createState() => _OperationsMapPageState();
@@ -112,6 +129,25 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   List<RequestResponse> _liveResponses = const [];
   bool _liveLoadInFlight = false;
   bool _liveReloadQueued = false;
+
+  bool get _hasSharedLiveSnapshot =>
+      widget.liveRequests != null &&
+      widget.liveDonors != null &&
+      widget.liveDrives != null &&
+      widget.liveFacilityRows != null &&
+      widget.liveUsers != null &&
+      widget.liveResponses != null;
+
+  void _applySharedLiveSnapshot() {
+    _liveRequests = widget.liveRequests ?? const [];
+    _liveDonors = widget.liveDonors ?? const [];
+    _liveDrives = widget.liveDrives ?? const [];
+    _liveFacilities = _facilityPinsFromRows(widget.liveFacilityRows ?? const []);
+    _liveUsers = widget.liveUsers ?? const [];
+    _liveResponses = widget.liveResponses ?? const [];
+    _liveLoading = false;
+    _liveError = null;
+  }
 
   bool get _liveMode => AppRepository.isLive;
   List<BloodRequest> get _allRequests =>
@@ -164,7 +200,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   void initState() {
     super.initState();
     if (_liveMode) {
-      _loadLiveData();
+      if (_hasSharedLiveSnapshot) {
+        _applySharedLiveSnapshot();
+      } else {
+        _loadLiveData();
+      }
     } else {
       _repo.addListener(_refresh);
     }
@@ -234,7 +274,16 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   @override
   void didUpdateWidget(OperationsMapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
+    if (_liveMode && _hasSharedLiveSnapshot) {
+      final snapshotChanged =
+          !identical(widget.liveRequests, oldWidget.liveRequests) ||
+          !identical(widget.liveDonors, oldWidget.liveDonors) ||
+          !identical(widget.liveDrives, oldWidget.liveDrives) ||
+          !identical(widget.liveFacilityRows, oldWidget.liveFacilityRows) ||
+          !identical(widget.liveUsers, oldWidget.liveUsers) ||
+          !identical(widget.liveResponses, oldWidget.liveResponses);
+      if (snapshotChanged) setState(_applySharedLiveSnapshot);
+    } else if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
       _loadLiveData();
     }
   }
@@ -336,17 +385,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// Staff oversight shows every registered donor, including unverified or
   /// temporarily ineligible accounts. Public donor matching remains restricted
   /// by [_eligibleDonorCounts] and is not changed by this staff-only list.
-  List<AppUser> get _visibleDonors {
-    final q = _query.trim().toLowerCase();
-    return _allDonors.where((donor) {
-      if (_selected != null && donor.barangay != _selected) return false;
-      if (_bloodType != null && donor.bloodType != _bloodType) return false;
-      if (q.isEmpty) return true;
-      return donor.mapHandle.toLowerCase().contains(q) ||
-          (donor.shareBarangay && donor.barangay.toLowerCase().contains(q)) ||
-          (donor.bloodType?.label.toLowerCase().contains(q) ?? false);
-    }).toList();
-  }
+  List<AppUser> get _visibleDonors => filterOperationsDonors(
+    donors: _allDonors,
+    bloodType: _bloodType,
+    barangay: _selected,
+    query: _query,
+  );
 
   // ------------------------------------------------------------------- build
 
@@ -918,6 +962,46 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                       _selectPaneTab(selection.first),
                 ),
               ),
+              if (_paneTab == 1) ...[
+                const SizedBox(height: TabangSpace.sm),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Blood type',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        label: const Text('All'),
+                        selected: _bloodType == null,
+                        onSelected: (_) => setState(() => _bloodType = null),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      const SizedBox(width: 5),
+                      for (final type in BloodType.values) ...[
+                        ChoiceChip(
+                          label: Text(type.label),
+                          selected: _bloodType == type,
+                          onSelected: (_) => setState(() => _bloodType = type),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: TabangSpace.sm),
               TextField(
                 onChanged: (value) => setState(() => _query = value),
