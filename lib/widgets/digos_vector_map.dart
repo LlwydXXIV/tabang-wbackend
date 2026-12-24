@@ -673,10 +673,21 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   bool _firstFrameDone = false;
 
   void _syncScale(MapCamera camera) {
-    _scaleNotifier.value = mapScaleBarScale(
+    final next = mapScaleBarScale(
       zoom: camera.zoom,
       latitude: camera.center.latitude,
     );
+    final current = _scaleNotifier.value;
+
+    // Camera movement can change the exact width by fractions of a logical
+    // pixel on every frame. Rebuilding the scale-bar subtree for those
+    // sub-pixel differences adds work without a visible improvement. Publish
+    // only when its label changes or the drawn width moves by at least 1 px.
+    if (next.label == current.label &&
+        (next.width - current.width).abs() < 1) {
+      return;
+    }
+    _scaleNotifier.value = next;
   }
 
   @override
