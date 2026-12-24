@@ -215,9 +215,8 @@ class _SettingsPageState extends State<SettingsPage> {
             'Appearance',
             'Choose how TABANG displays on this device.',
             help:
-                'Light is the default. Dark pins the darker theme on this '
-                'session. The map follows the active theme too, with a '
-                'per-visit override from the map style button.',
+                'Light is the default. Dark applies to this session. '
+                'The map follows the selected appearance automatically.',
             children: [
               _themeOption(
                 context,
