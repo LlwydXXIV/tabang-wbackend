@@ -843,7 +843,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!mounted) return;
       setState(() => _profileOverride = saved);
       widget.onUserUpdated?.call(saved);
-      Navigator.pop(pickerContext);
+      if (pickerContext.mounted) Navigator.pop(pickerContext);
       messenger.showSnackBar(
         const TabangSnackBar(content: Text('Profile photo uploaded.')),
       );

@@ -1133,7 +1133,7 @@ void main() {
       repo.updateUser(responseDonor.copyWith(showRealName: true));
       expect(
         repo.responsesFor(responseRequest.id).single.donorAlias,
-        responseDonor.fullName,
+        responseDonor.alias,
       );
       repo.updateUser(
         repo.userById(responseDonor.id)!.copyWith(showRealName: false),

@@ -141,7 +141,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
         )) {
       return;
     }
-    if (!context.mounted) return;
+    if (!mounted) return;
     final submitted = await showDonorRegistrationDialog(
       context,
       _liveUser ?? widget.user,
@@ -241,7 +241,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
       _repo.setDonorAvailability(user.id, value);
       return;
     }
-    if (!context.mounted) return;
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final updated = await AppRepository.supabase!.setDonorAvailabilityLive(
@@ -269,7 +269,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
       _repo.markActive(user.id);
       return;
     }
-    if (!context.mounted) return;
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final updated = await AppRepository.supabase!.markDonorActiveLive();

@@ -276,7 +276,11 @@ class _UserNotificationsPageState extends State<UserNotificationsPage> {
                     Text('Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.textColor)),
                     const SizedBox(height: 3),
                     Text(
-                      unread == 0 ? 'Your notification history.' : '$unread unread notification${unread == 1 ? '.' : 's.'},
+                      unread == 0
+                          ? 'Your notification history.'
+                          : unread == 1
+                          ? '1 unread notification.'
+                          : '$unread unread notifications.',
                       style: TextStyle(fontSize: 12, color: context.textMuted),
                     ),
                   ],
