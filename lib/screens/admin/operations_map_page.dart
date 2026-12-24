@@ -984,7 +984,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(TabangSpace.md),
                         itemCount: requests.length,
-                        separatorBuilder: (_, __) =>
+                        separatorBuilder: (_, _) =>
                             const SizedBox(height: TabangSpace.sm),
                         itemBuilder: (context, i) =>
                             _requestCard(context, requests[i]),
@@ -1000,7 +1000,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(TabangSpace.md),
                         itemCount: donors.length,
-                        separatorBuilder: (_, __) =>
+                        separatorBuilder: (_, _) =>
                             const SizedBox(height: TabangSpace.sm),
                         itemBuilder: (context, i) =>
                             _donorCard(context, donors[i]),

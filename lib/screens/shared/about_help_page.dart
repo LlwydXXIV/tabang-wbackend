@@ -2270,7 +2270,7 @@ class _AuthorNameState extends State<_AuthorName>
           alignment: Alignment.centerLeft,
           children: [
             ...previousChildren,
-            if (currentChild != null) currentChild,
+            ?currentChild,
           ],
         ),
         transitionBuilder: (child, animation) =>

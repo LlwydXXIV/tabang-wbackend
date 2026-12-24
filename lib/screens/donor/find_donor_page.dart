@@ -1423,7 +1423,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
                         : ListView.separated(
                             padding: const EdgeInsets.all(TabangSpace.md),
                             itemCount: donors.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: TabangSpace.sm),
                             itemBuilder: (context, i) =>
                                 _buildDonorCard(context, donors[i]),
@@ -1444,7 +1444,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
                         : ListView.separated(
                             padding: const EdgeInsets.all(TabangSpace.md),
                             itemCount: requests.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: TabangSpace.sm),
                             itemBuilder: (context, i) =>
                                 _buildRequestCard(context, requests[i]),
@@ -1506,7 +1506,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(TabangSpace.md),
       itemCount: facilities.length,
-      separatorBuilder: (_, __) => const SizedBox(height: TabangSpace.sm),
+      separatorBuilder: (_, _) => const SizedBox(height: TabangSpace.sm),
       itemBuilder: (context, i) {
         final pin = facilities[i];
         final isChapter = pin.kind == 'chapter';
@@ -1575,7 +1575,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(TabangSpace.md),
       itemCount: drives.length,
-      separatorBuilder: (_, __) => const SizedBox(height: TabangSpace.sm),
+      separatorBuilder: (_, _) => const SizedBox(height: TabangSpace.sm),
       itemBuilder: (context, i) {
         final drive = drives[i];
         final attending = AppRepository.isLive

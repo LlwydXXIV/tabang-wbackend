@@ -1215,7 +1215,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(TabangSpace.lg),
       itemCount: people.length,
-      separatorBuilder: (_, __) => const SizedBox(height: TabangSpace.sm),
+      separatorBuilder: (_, _) => const SizedBox(height: TabangSpace.sm),
       itemBuilder: (context, index) {
         final user = people[index];
         final suspended = user.status == AccountStatus.suspended;
@@ -1983,7 +1983,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                     )
                   : ListView.separated(
                       itemCount: reports.length,
-                      separatorBuilder: (_, __) => const Divider(),
+                      separatorBuilder: (_, _) => const Divider(),
                       itemBuilder: (context, i) {
                         final report = reports[i];
                         return Padding(

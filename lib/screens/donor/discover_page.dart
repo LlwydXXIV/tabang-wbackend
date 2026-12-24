@@ -782,7 +782,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
               ],
             ),
           ),
-          if (action != null) action,
+          ?action,
         ],
       ),
     );

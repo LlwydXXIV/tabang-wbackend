@@ -1255,7 +1255,7 @@ class SupabaseRepository {
         'p_thread_id': threadId,
         'p_text': text,
         'p_as_chapter': asChapter,
-        if (clientMessageId != null) 'p_client_message_id': clientMessageId,
+        'p_client_message_id': ?clientMessageId,
       },
     );
 
