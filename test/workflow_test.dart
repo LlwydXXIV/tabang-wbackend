@@ -1167,6 +1167,22 @@ void main() {
         repo.threadsFor('USR-011').any((thread) => thread.id == support.id),
         isFalse,
       );
+      expect(
+        repo.sendStaffFeedback(
+          userId: 'USR-010',
+          category: 'Other question or need',
+          message: 'Staff cannot submit community FAQ requests.',
+        ),
+        isNull,
+      );
+      expect(
+        repo.sendStaffFeedback(
+          userId: 'USR-011',
+          category: 'Other question or need',
+          message: 'Administrators cannot submit community FAQ requests.',
+        ),
+        isNull,
+      );
       final report = repo.submitReport(
         reporterId: 'USR-009',
         reportedUserId: 'USR-001',
