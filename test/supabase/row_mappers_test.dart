@@ -341,6 +341,31 @@ void main() {
       expect(report.details, 'Repeated unwanted messages.');
     });
 
+    test('removedUnitRecordFromRow maps the private inventory ledger', () {
+      final record = RowMappers.removedUnitRecordFromRow({
+        'barcode': 'RBC-001',
+        'unit_snapshot': {
+          'barcode': 'RBC-001',
+          'blood_type': 'O_POS',
+          'component': 'PACKED_RBC',
+          'storage_bay': 'Fridge A',
+          'status': 'available',
+          'collected_on': '2026-12-24',
+          'expires_on': '2027-02-04T00:00:00Z',
+          'reserved_by': null,
+          'reservation_note': null,
+          'reserved_at': null,
+        },
+        'removed_by': 'staff-1',
+        'removed_at': '2026-12-24T09:30:00Z',
+        'restored_at': null,
+      });
+
+      expect(record.unit.barcode, 'RBC-001');
+      expect(record.removedById, 'staff-1');
+      expect(record.restored, isFalse);
+    });
+
     test('projectFeedbackFromRow maps the separate admin report queue', () {
       final feedback = RowMappers.projectFeedbackFromRow({
         'id': 'feedback-1',
