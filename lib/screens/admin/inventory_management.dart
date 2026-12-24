@@ -1620,8 +1620,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                           ),
                         ),
                         Text(
-                          _userById(record.removedById)?.publicHandle ??
-                              _userById(record.removedById)?.mapHandle ??
+                          _userById(record.removedById)?.stablePublicHandle ??
                               'chapter staff',
                           style: TextStyle(
                             fontSize: 12,
