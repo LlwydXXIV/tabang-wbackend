@@ -52,7 +52,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
   final Map<String, List<ActivityEvent>> _liveActivityByUser = {};
   bool _loading = true;
   String? _loadError;
-  Future<void> Function()? _detachProfiles;
+  Future<void> Function()? _detachStaffData;
 
   int _section = 0;
   AccountStatus? _statusFilter;
@@ -97,7 +97,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     if (!AppRepository.isLive) _repo.addListener(_refresh);
 
     if (AppRepository.isLive) {
-      _detachProfiles = AppRepository.supabase!.listenToProfiles(() {
+      _detachStaffData = AppRepository.supabase!.listenToStaffUserData(() {
         if (mounted) {
           _loadUsers();
         }
@@ -152,10 +152,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
   void dispose() {
     if (!AppRepository.isLive) _repo.removeListener(_refresh);
 
-    final detachProfiles = _detachProfiles;
-    _detachProfiles = null;
-    if (detachProfiles != null) {
-      detachProfiles().ignore();
+    final detachStaffData = _detachStaffData;
+    _detachStaffData = null;
+    if (detachStaffData != null) {
+      detachStaffData().ignore();
     }
 
     _search.dispose();
