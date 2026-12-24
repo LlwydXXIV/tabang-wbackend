@@ -477,6 +477,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _showLiveNewConversationDialog() async {
     final live = AppRepository.supabase;
     if (live == null || !widget.allowNewConversation) return;
+    final messenger = ScaffoldMessenger.of(context);
     if (!await showInternetRequiredDialog(
       context,
       action: 'load registered accounts and start a new conversation',
@@ -489,7 +490,7 @@ class _ChatPageState extends State<ChatPage> {
       contacts = await live.chatDirectory();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         TabangSnackBar(content: Text('Could not load registered accounts: $error')),
       );
       return;
@@ -609,19 +610,19 @@ class _ChatPageState extends State<ChatPage> {
                                               .getOrCreateChatThread(
                                                 otherUserId: candidate.id,
                                               );
-                                          if (!mounted) return;
+                                          if (!mounted || !dialogContext.mounted) return;
                                           Navigator.of(dialogContext).pop();
                                           await _loadLiveThreads(
                                             selectThreadId: threadId,
                                           );
                                         } catch (error) {
-                                          setDialogState(
-                                            () => creatingUserId = null,
-                                          );
+                                          if (dialogContext.mounted) {
+                                            setDialogState(
+                                              () => creatingUserId = null,
+                                            );
+                                          }
                                           if (mounted) {
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
+                                            messenger.showSnackBar(
                                               TabangSnackBar(
                                                 content: Text(
                                                   'Could not open conversation: $error',

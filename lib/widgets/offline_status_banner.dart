@@ -195,6 +195,7 @@ Future<bool> showInternetRequiredDialog(
   final offline = OfflineSyncService.instance;
   if (await offline.checkNow()) return true;
 
+  if (!context.mounted) return false;
   final retry = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(

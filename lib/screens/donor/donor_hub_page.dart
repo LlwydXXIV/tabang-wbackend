@@ -100,11 +100,12 @@ class _DonorHubPageState extends State<DonorHubPage> {
   Future<void> _loadLiveState() async {
     final backend = AppRepository.supabase;
     if (backend == null) return;
-    if (mounted)
+    if (mounted) {
       setState(() {
         _liveLoading = true;
         _liveError = null;
       });
+    }
     try {
       final profile = await backend.currentUser();
       final application = await backend.donorApplicationForUser(widget.user.id);
@@ -140,6 +141,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
         )) {
       return;
     }
+    if (!context.mounted) return;
     final submitted = await showDonorRegistrationDialog(
       context,
       _liveUser ?? widget.user,
@@ -239,6 +241,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
       _repo.setDonorAvailability(user.id, value);
       return;
     }
+    if (!context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final updated = await AppRepository.supabase!.setDonorAvailabilityLive(
@@ -266,6 +269,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
       _repo.markActive(user.id);
       return;
     }
+    if (!context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final updated = await AppRepository.supabase!.markDonorActiveLive();

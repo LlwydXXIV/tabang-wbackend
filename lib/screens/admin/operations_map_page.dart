@@ -1322,7 +1322,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         actorId: widget.user.id,
       );
     }
-    if (!mounted) return;
+    if (!mounted || !context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       TabangSnackBar(
         content: Text(

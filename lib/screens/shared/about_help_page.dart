@@ -937,6 +937,8 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       return;
     }
 
+    if (!context.mounted) return;
+
     const categories = <String>[
       'System issue',
       'Data correction',

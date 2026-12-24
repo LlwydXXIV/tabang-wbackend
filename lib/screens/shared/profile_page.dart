@@ -822,8 +822,9 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
         throw ArgumentError('Choose a JPG, PNG or WebP image.');
       }
+      if (!context.mounted) return;
       final cropped = await _showPhotoCropper(context, bytes);
-      if (cropped == null || !mounted) return;
+      if (cropped == null || !mounted || !pickerContext.mounted) return;
       if (!AppRepository.isLive) {
         throw StateError(
           'Photo uploads require a connected TABANG account. You can still '

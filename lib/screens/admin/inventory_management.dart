@@ -1641,10 +1641,11 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                         alignment: Alignment.centerLeft,
                         child: OutlinedButton.icon(
                           onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
                             try {
                               final ok = await _restoreUnit(record.unit.barcode);
                               if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              messenger.showSnackBar(
                                 TabangSnackBar(
                                   content: Text(
                                     ok
@@ -1656,7 +1657,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                               );
                             } catch (error) {
                               if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              messenger.showSnackBar(
                                 TabangSnackBar(
                                   content: Text('Could not restore unit: $error'),
                                 ),
@@ -2154,6 +2155,7 @@ class _AddUnitDialogState extends State<_AddUnitDialog> {
                       return;
                     }
                     widget.onAdded(unit);
+                    if (!context.mounted) return;
                     Navigator.pop(context);
                   } catch (error) {
                     if (!mounted) return;

@@ -56,6 +56,7 @@ Future<void> showBloodRequestDialog(
   }
 
   if (liveRepo == null) {
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const TabangSnackBar(
         content: Text('The live backend is not available. Please try again.'),
@@ -99,6 +100,7 @@ Future<void> showBloodRequestDialog(
   }
 
   if (facilityNames.isEmpty) {
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const TabangSnackBar(
         content: Text(
