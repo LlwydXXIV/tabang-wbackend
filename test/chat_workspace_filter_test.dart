@@ -30,6 +30,7 @@ void main() {
       _directThread('admin-dm', 'admin-user'),
       _directThread('unknown-dm', 'missing-directory-entry'),
       _groupThread('staff-room', 'Staff & Admin'),
+      _groupThread('faq-needs', 'FAQ & Needs'),
       _groupThread('other-group', 'Community group'),
     ];
     final roles = <String, UserRole>{
@@ -46,7 +47,10 @@ void main() {
         roleForUser: (id) => roles[id],
       );
 
-      expect(result.map((thread) => thread.id), ['community-dm']);
+      expect(
+        result.map((thread) => thread.id).toSet(),
+        {'community-dm', 'faq-needs'},
+      );
     });
 
     test('staff workspace includes staff room and staff/admin direct chats', () {
@@ -59,7 +63,7 @@ void main() {
 
       expect(
         result.map((thread) => thread.id).toSet(),
-        {'staff-dm', 'admin-dm', 'staff-room'},
+        {'staff-dm', 'admin-dm', 'staff-room', 'faq-needs'},
       );
     });
 
