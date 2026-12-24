@@ -429,8 +429,8 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 4),
                 Text(
                   'Replies you send in chapter threads are posted under this '
-                  'organization identity. Your personal alias stays visible '
-                  'only to the chapter console.',
+                  'organization identity. On other supported public surfaces, '
+                  'your display name follows the privacy setting in Settings.',
                   style: TextStyle(
                     fontSize: 11.5,
                     height: 1.45,
@@ -532,8 +532,9 @@ class _ProfilePageState extends State<ProfilePage> {
             _detailRow(context, 'Suspension reason', user.suspensionReason!),
           const SizedBox(height: TabangSpace.xs),
           Text(
-            'Your real name and contact number are shared with another user '
-            'only after both of you accept an identity reveal in Messages.',
+            'Your public name setting is separate from contact sharing. Your '
+            'phone number and other private contact details are shared only '
+            'after both people accept an identity reveal in Messages.',
             style: TextStyle(
               fontSize: 12,
               height: 1.45,
@@ -918,7 +919,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           decoration: const InputDecoration(
                             labelText: 'First name',
                             helperText:
-                                'Shared only after a mutual identity reveal',
+                                'Public-name visibility is controlled separately in Settings',
                           ),
                           validator: (v) => (v == null || v.trim().isEmpty)
                               ? 'Enter your first name'
@@ -958,7 +959,8 @@ class _ProfilePageState extends State<ProfilePage> {
                       controller: aliasController,
                       decoration: const InputDecoration(
                         labelText: 'Alias',
-                        helperText: 'Shown to other users instead of your name',
+                        helperText:
+                            'Your account nickname; public identity is controlled in Settings',
                       ),
                       validator: (v) => (v == null || v.trim().length < 2)
                           ? 'Choose an alias'
