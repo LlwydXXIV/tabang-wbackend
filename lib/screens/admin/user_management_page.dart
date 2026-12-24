@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/auth.dart';
 import '../../core/eligibility.dart';
+import '../../core/document_permissions.dart';
 import '../../core/models.dart';
 import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
@@ -1186,6 +1187,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
     BuildContext dialogContext,
     DonorApplication application,
   ) async {
+    if (!canPrintMemberDocuments(widget.currentUser.role)) return;
+
     final user = _userById(application.userId);
     try {
       final requestedDocuments = application.requestedDocuments.isEmpty
@@ -1360,12 +1363,13 @@ class _UserManagementPageState extends State<UserManagementPage> {
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
           ),
-          TextButton.icon(
-            onPressed: () =>
-                _printDonorApplicationForm(dialogContext, application),
-            icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-            label: const Text('Print / Save PDF'),
-          ),
+          if (canPrintMemberDocuments(widget.currentUser.role))
+            TextButton.icon(
+              onPressed: () =>
+                  _printDonorApplicationForm(dialogContext, application),
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+              label: const Text('Print / Save PDF'),
+            ),
           TextButton(
             onPressed: () {
               Navigator.pop(dialogContext);

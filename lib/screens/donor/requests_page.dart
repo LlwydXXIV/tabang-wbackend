@@ -1729,6 +1729,7 @@ class _RequestsPageState extends State<RequestsPage> {
                   const SizedBox(height: 4),
                   RequestDocumentList(
                     documents: request.documents,
+                    currentUser: widget.user,
                     dense: true,
                   ),
                 ],
