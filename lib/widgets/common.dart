@@ -73,16 +73,14 @@ class TabangLogo extends StatelessWidget {
 /// identically on every entry point instead of drifting a couple of pixels.
 const double kTabangWordmarkGap = 6;
 
-/// Every snackbar in the app, so behaviour is uniform: it clears itself after
-/// three seconds instead of four, and it can be swiped away in either
-/// direction instead of only downward — a message that lingers under a thumb
-/// is in the way.
+/// Every branded snackbar remains visible long enough to read, including
+/// on small screens and while assistive technology is active.
 class TabangSnackBar extends SnackBar {
   const TabangSnackBar({
     super.key,
     required super.content,
     super.action,
-    super.duration = const Duration(seconds: 3),
+    super.duration = const Duration(seconds: 10),
     super.dismissDirection = DismissDirection.horizontal,
   });
 }
