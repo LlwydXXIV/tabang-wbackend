@@ -500,6 +500,46 @@ class SupabaseRepository {
     );
   }
 
+  Future<String> submitProjectFeedback({
+    required String category,
+    required String message,
+  }) async {
+    final result = await rpc.call(
+      'submit_project_feedback',
+      params: {'p_category': category, 'p_message': message},
+    );
+    if (result is String && result.isNotEmpty) return result;
+    throw const FormatException(
+      'Expected a feedback UUID from submit_project_feedback.',
+    );
+  }
+
+  Future<List<ProjectFeedback>> projectFeedback() async {
+    final rows = await _resolvedReader.select(
+      'project_feedback',
+      orderBy: 'created_at',
+    );
+    return rows
+        .map(RowMappers.projectFeedbackFromRow)
+        .toList(growable: false);
+  }
+
+  Future<bool> updateProjectFeedback({
+    required String feedbackId,
+    required ProjectFeedbackStatus status,
+    String? adminNote,
+  }) async {
+    final result = await rpc.call(
+      'update_project_feedback',
+      params: {
+        'p_feedback_id': feedbackId,
+        'p_status': status.name,
+        'p_admin_note': adminNote,
+      },
+    );
+    return result == true;
+  }
+
   Map<String, dynamic> _singleRpcRow(Object? result, String functionName) {
     if (result is Map) return Map<String, dynamic>.from(result);
     if (result is List && result.isNotEmpty && result.first is Map) {
@@ -648,6 +688,63 @@ class SupabaseRepository {
     return RowMappers.accountWarningFromRow(
       (result as List).single as Map<String, dynamic>,
     );
+  }
+
+  Future<bool> setChatMessageFlag({
+    required String messageId,
+    required ModerationFlag flag,
+    String? reason,
+  }) async {
+    final result = await rpc.call(
+      'set_chat_message_flag',
+      params: {
+        'p_message_id': messageId,
+        'p_flag': EnumMaps.moderationFlagToDb[flag],
+        'p_reason': reason,
+      },
+    );
+    return result == true;
+  }
+
+  Future<bool> setChatThreadMuted({
+    required String threadId,
+    required bool muted,
+  }) async {
+    final result = await rpc.call(
+      'set_chat_thread_muted',
+      params: {'p_thread_id': threadId, 'p_muted': muted},
+    );
+    return result == true;
+  }
+
+  Future<bool> resolveUserReport({
+    required String reportId,
+    required ReportStatus status,
+  }) async {
+    final result = await rpc.call(
+      'resolve_user_report',
+      params: {
+        'p_report_id': reportId,
+        'p_status': EnumMaps.reportStatusToDb[status],
+      },
+    );
+    return result == true;
+  }
+
+  Future<bool> setAccountStatus({
+    required String userId,
+    required AccountStatus status,
+    String? reason,
+  }) async {
+    final result = await rpc.call(
+      'set_account_status',
+      params: {
+        'p_user_id': userId,
+        'p_status': EnumMaps.accountStatusToDb[status],
+        'p_reason': reason,
+      },
+    );
+    return result == true;
   }
 
   Future<bool> markThreadRead(String threadId, String userId) async {
@@ -955,7 +1052,55 @@ class SupabaseRepository {
     return result;
   }
 
+  Future<String> ensureStaffRoom() async {
+    final result = await rpc.call('ensure_staff_room');
+    if (result is String && result.isNotEmpty) return result;
+    throw const FormatException(
+      'Expected a staff-room UUID from ensure_staff_room.',
+    );
+  }
+
+  Future<List<ChatThread>> moderationThreads() async {
+    final headers = await _resolvedReader.select(
+      'chat_threads',
+      orderBy: 'updated_at',
+    );
+    final result = <ChatThread>[];
+    for (final header in headers) {
+      final id = header['id'] as String;
+      final members = await _resolvedReader.select(
+        'chat_thread_members',
+        eq: {'thread_id': id},
+      );
+      final messages = await _resolvedReader.select(
+        'chat_messages',
+        eq: {'thread_id': id},
+        orderBy: 'sent_at',
+        ascending: true,
+      );
+      result.add(
+        RowMappers.chatThreadFromRows(
+          threadRow: header,
+          members: members,
+          messages: messages,
+        ),
+      );
+    }
+    return result;
+  }
+
+  Future<List<UserReport>> moderationReports() async {
+    final rows = await _resolvedReader.select(
+      'user_reports',
+      orderBy: 'created_at',
+    );
+    return rows
+        .map(RowMappers.userReportFromRow)
+        .toList(growable: false);
+  }
+
   Future<ChatThread?> staffRoom() async {
+    await ensureStaffRoom();
     final headerRows = await _resolvedReader.select(
       'chat_threads',
       eq: {'legacy_id': 'STAFF-ROOM'},
