@@ -50,6 +50,11 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   List<RemovedUnitRecord>? _liveRemovedUnits;
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
+  bool _hasLoadedData = false;
+  bool _refreshing = false;
+  bool _loadInFlight = false;
+  bool _reloadQueued = false;
+  int _mapRefreshToken = 0;
   String? _loadError;
 
   @override
@@ -59,62 +64,84 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   }
 
   Future<void> _loadLiveData() async {
-    if (AppRepository.isLive) {
+    if (!AppRepository.isLive) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    if (_loadInFlight) {
+      _reloadQueued = true;
+      return;
+    }
+
+    _loadInFlight = true;
+    if (mounted) {
+      setState(() {
+        _loading = !_hasLoadedData;
+        _refreshing = _hasLoadedData;
+        _loadError = null;
+      });
+    }
+    try {
+      final repository = AppRepository.supabase;
+      if (repository == null) {
+        throw StateError('The Supabase connection is unavailable.');
+      }
+      final results = await Future.wait<Object>([
+        repository.getAllRequests(),
+        repository.getAllUnits(),
+        repository.getAllUsers(),
+        repository.responses(),
+        repository.removedBloodUnits(),
+      ]);
+      final reqs = results[0] as List<BloodRequest>;
+      final units = results[1] as List<BloodUnit>;
+      final users = results[2] as List<AppUser>;
+      final responses = results[3] as List<RequestResponse>;
+      final removedUnits = results[4] as List<RemovedUnitRecord>;
+      final responsesByRequest = <String, List<RequestResponse>>{};
+      for (final response in responses) {
+        responsesByRequest
+            .putIfAbsent(response.requestId, () => <RequestResponse>[])
+            .add(response);
+      }
       if (mounted) {
         setState(() {
-          _loading = true;
+          _liveRequests = reqs;
+          _liveUnits = units;
+          _liveUsers = users;
+          _liveRemovedUnits = removedUnits;
+          _liveResponsesByRequestId = responsesByRequest;
+          _hasLoadedData = true;
           _loadError = null;
+          _loading = false;
+          _refreshing = false;
         });
       }
-      try {
-        final repository = AppRepository.supabase!;
-        final results = await Future.wait([
-          repository.getAllRequests(),
-          repository.getAllUnits(),
-          repository.getAllUsers(),
-          repository.responses(),
-          repository.removedBloodUnits(),
-        ]);
-        final reqs = results[0] as List<BloodRequest>;
-        final units = results[1] as List<BloodUnit>;
-        final users = results[2] as List<AppUser>;
-        final responses = results[3] as List<RequestResponse>;
-        final removedUnits = results[4] as List<RemovedUnitRecord>;
-        final responsesByRequest = <String, List<RequestResponse>>{};
-        for (final response in responses) {
-          responsesByRequest
-              .putIfAbsent(response.requestId, () => <RequestResponse>[])
-              .add(response);
-        }
-        if (mounted) {
-          setState(() {
-            _liveRequests = reqs;
-            _liveUnits = units;
-            _liveUsers = users;
-            _liveRemovedUnits = removedUnits;
-            _liveResponsesByRequestId = responsesByRequest;
-            _loadError = null;
-            _loading = false;
-          });
-        }
-      } catch (e) {
-        debugPrint('Failed to load operations data: $e');
-        if (mounted) {
-          setState(() {
-            _liveRequests = const [];
-            _liveUnits = const [];
-            _liveUsers = const [];
-            _liveRemovedUnits = const [];
-            _liveResponsesByRequestId = {};
-            _loadError =
-                'Could not load the Operations workspace. Verify the Supabase migration and connection, then retry.';
-            _loading = false;
-          });
-        }
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load operations data: $error\n$stackTrace');
+      if (mounted) {
+        setState(() {
+          _loadError =
+              'Could not refresh Operations. Your last loaded data is still shown. Check the connection and retry.';
+          _loading = false;
+          _refreshing = false;
+        });
       }
-    } else {
-      _loading = false;
+    } finally {
+      _loadInFlight = false;
+      if (mounted && _reloadQueued) {
+        _reloadQueued = false;
+        _loadLiveData();
+      }
     }
+  }
+
+  Future<void> _refreshOperations() async {
+    if (!AppRepository.isLive) return;
+    if (mounted) {
+      setState(() => _mapRefreshToken++);
+    }
+    await _loadLiveData();
   }
 
   @override
@@ -144,7 +171,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    if (_loadError != null) {
+    if (_loadError != null && !_hasLoadedData) {
       return Scaffold(
         body: Center(
           child: ConstrainedBox(
@@ -156,7 +183,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                 title: 'Operations unavailable',
                 message: _loadError!,
                 action: FilledButton.icon(
-                  onPressed: _loadLiveData,
+                  onPressed: _refreshOperations,
                   icon: const Icon(Icons.refresh),
                   label: const Text('Retry'),
                 ),
@@ -223,8 +250,14 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                           alignment: Alignment.centerRight,
                           child: IconButton(
                             tooltip: 'Refresh operations',
-                            onPressed: _loading ? null : _loadLiveData,
-                            icon: const Icon(Icons.refresh, size: 18),
+                            onPressed: _refreshing ? null : _refreshOperations,
+                            icon: _refreshing
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(Icons.refresh, size: 18),
                             style: IconButton.styleFrom(
                               foregroundColor: context.textMuted,
                               side: BorderSide(color: context.border),
@@ -262,6 +295,35 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                   ),
           ),
         ),
+        if (_loadError != null && _hasLoadedData)
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, TabangSpace.sm),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.cloud_off_outlined,
+                  color: TabangColors.danger,
+                  size: 15,
+                ),
+                const SizedBox(width: TabangSpace.sm),
+                Expanded(
+                  child: Text(
+                    _loadError!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _refreshing ? null : _refreshOperations,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: IndexedStack(
             index: _section,
@@ -269,6 +331,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
               OperationsMapPage(
                 user: widget.user,
                 embedded: true,
+                refreshToken: _mapRefreshToken,
                 onOpenRequests: _openRequests,
                 onOpenUsers: widget.onOpenUsers,
                 onOpenMessages: widget.onOpenMessages,
@@ -284,7 +347,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                 liveUsers: _liveUsers,
                 liveRemovedUnits: _liveRemovedUnits,
                 liveResponsesByRequestId: _liveResponsesByRequestId,
-                onRequestChanged: _loadLiveData,
+                onRequestChanged: _refreshOperations,
               ),
               DriveManagementPage(currentUser: widget.user, embedded: true),
             ],
