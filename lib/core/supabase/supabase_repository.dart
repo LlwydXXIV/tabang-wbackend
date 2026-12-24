@@ -265,7 +265,14 @@ class SupabaseRepository {
             column: 'user_id',
             value: userId,
           ),
-          callback: (_) => onChange(),
+          callback: (payload) {
+            // Only membership inserts/deletes change the user's thread list.
+            // Read-receipt updates must not reload every conversation.
+            if (payload.eventType == PostgresChangeEvent.insert ||
+                payload.eventType == PostgresChangeEvent.delete) {
+              onChange();
+            }
+          },
         )
         .subscribe();
 
