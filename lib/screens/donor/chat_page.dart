@@ -160,25 +160,40 @@ class _ChatPageState extends State<ChatPage> {
       });
     }
     try {
-      final List<ChatThread> threads;
+      // Ensure the private room and its current membership before reading the
+      // signed-in account's thread memberships.
       if (widget.staffRoomOnly) {
-        final room = await live.staffRoom();
-        threads = room == null ? const [] : [room];
-      } else {
-        final loaded = await live.threadsFor(widget.user.id);
-        threads = widget.communityOnly
-            ? loaded.where((thread) => !thread.isGroup).toList(growable: false)
-            : loaded;
+        await live.staffRoom();
       }
+      final loaded = await live.threadsFor(widget.user.id);
+
       Map<String, ChatContact>? contactsById;
-      if (!widget.staffRoomOnly && !_liveContactsLoaded) {
+      if (!_liveContactsLoaded) {
         try {
           final contacts = await live.chatDirectory();
           contactsById = {for (final contact in contacts) contact.id: contact};
         } catch (_) {
-          // Conversations remain usable if the optional avatar directory fails.
+          // Keep the shared staff room usable if the optional directory fails.
         }
       }
+      final directory = contactsById ?? _liveContactsById;
+      final threads = loaded.where((thread) {
+        if (thread.isGroup) {
+          return widget.staffRoomOnly &&
+              (thread.groupName ?? '').trim().toLowerCase() == 'staff & admin';
+        }
+        if (!widget.communityOnly && !widget.staffRoomOnly) return true;
+        final otherId = thread.participantAId == widget.user.id
+            ? thread.participantBId
+            : thread.participantAId;
+        final contact = directory[otherId];
+        // Unknown contacts are excluded from scoped workspaces to avoid
+        // leaking internal conversations into Community.
+        if (contact == null) return false;
+        return widget.staffRoomOnly
+            ? contact.role.isAdminSide
+            : !contact.role.isAdminSide;
+      }).toList(growable: false);
       if (!mounted) return;
       setState(() {
         if (contactsById != null) {
@@ -322,23 +337,27 @@ class _ChatPageState extends State<ChatPage> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           final q = query.trim().toLowerCase();
-          final candidates =
-              contacts.where((contact) {
-                if (contact.id == widget.user.id) return false;
-                if (q.isEmpty) return true;
-                return contact.alias.toLowerCase().contains(q) ||
-                    contact.role.label.toLowerCase().contains(q) ||
-                    (contact.barangay?.toLowerCase().contains(q) ?? false);
-              }).toList()..sort((a, b) {
-                final aRank = a.role.isAdminSide ? 0 : 1;
-                final bRank = b.role.isAdminSide ? 0 : 1;
-                final byRole = aRank.compareTo(bRank);
-                if (byRole != 0) return byRole;
-                return a.alias.toLowerCase().compareTo(b.alias.toLowerCase());
-              });
+          final candidates = contacts.where((contact) {
+            if (contact.id == widget.user.id) return false;
+            if (widget.communityOnly && contact.role.isAdminSide) return false;
+            if (widget.staffRoomOnly && !contact.role.isAdminSide) return false;
+            if (q.isEmpty) return true;
+            return contact.alias.toLowerCase().contains(q) ||
+                contact.role.label.toLowerCase().contains(q) ||
+                (contact.barangay?.toLowerCase().contains(q) ?? false);
+          }).toList()
+            ..sort(
+              (a, b) => a.alias.toLowerCase().compareTo(
+                b.alias.toLowerCase(),
+              ),
+            );
 
           return AlertDialog(
-            title: const Text('Start a conversation'),
+            title: Text(
+              widget.staffRoomOnly
+                  ? 'Start an internal conversation'
+                  : 'Start a conversation',
+            ),
             content: SizedBox(
               width: 430,
               height: 430,
@@ -347,10 +366,14 @@ class _ChatPageState extends State<ChatPage> {
                   TextField(
                     autofocus: true,
                     onChanged: (value) => setDialogState(() => query = value),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       isDense: true,
-                      hintText: 'Search registered TABANG accounts',
-                      prefixIcon: Icon(Icons.search, size: 17),
+                      hintText: widget.staffRoomOnly
+                          ? 'Search staff and admin accounts'
+                          : widget.communityOnly
+                          ? 'Search community accounts'
+                          : 'Search registered TABANG accounts',
+                      prefixIcon: const Icon(Icons.search, size: 17),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -628,8 +651,11 @@ class _ChatPageState extends State<ChatPage> {
             art: TabangArt.messages,
             title: 'No conversations yet',
             message: widget.allowNewConversation
-                ? 'Start a conversation with a registered TABANG account. '
-                      'Only Supabase accounts appear here.'
+                ? widget.staffRoomOnly
+                    ? 'Start a private conversation with an active staff or admin account. The shared Staff & Admin room is available separately.'
+                    : widget.communityOnly
+                    ? 'Start a conversation with a registered community account. Staff and admin conversations are kept in the internal section.'
+                    : 'Start a conversation with a registered TABANG account. Only Supabase accounts appear here.'
                 : 'Your conversations will appear here when you receive one.',
             action: widget.allowNewConversation
                 ? OutlinedButton.icon(
@@ -877,12 +903,18 @@ class _ChatPageState extends State<ChatPage> {
   List<ChatThread> get _threads {
     var all = _repo.threadsFor(widget.user.id);
     if (widget.staffRoomOnly) {
-      all = all
-          .where((thread) => thread.isGroup &&
-              (thread.groupName ?? '').toLowerCase().contains('staff'))
-          .toList();
+      all = all.where((thread) {
+        if (thread.isGroup) {
+          return (thread.groupName ?? '').trim().toLowerCase() ==
+              'staff & admin';
+        }
+        return _repo.userById(_otherId(thread))?.role.isAdminSide == true;
+      }).toList();
     } else if (widget.communityOnly) {
-      all = all.where((thread) => !thread.isGroup).toList();
+      all = all.where((thread) {
+        if (thread.isGroup) return false;
+        return _repo.userById(_otherId(thread))?.role.isAdminSide == false;
+      }).toList();
     }
     if (_query.isNotEmpty) {
       final q = _query.toLowerCase();
