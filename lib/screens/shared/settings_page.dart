@@ -173,7 +173,7 @@ class _SettingsPageState extends State<SettingsPage> {
       } else {
         updatedUser = previousUser.copyWith(
           showRealName: value,
-          publicDisplayName: value ? previousUser.fullName : previousUser.publicHandle,
+          publicDisplayName: value ? previousUser.alias : previousUser.publicHandle,
         );
         _repo.updateUser(updatedUser);
       }
@@ -182,7 +182,7 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.onUserUpdated?.call(updatedUser);
       _showSettingsMessage(
         value
-            ? 'Your real name is now visible on public identity surfaces.'
+            ? 'Your username is now visible on public identity surfaces.'
             : 'Your public identity now uses ${updatedUser.publicHandle ?? updatedUser.mapHandle}.',
       );
     } catch (error) {
@@ -380,17 +380,16 @@ class _SettingsPageState extends State<SettingsPage> {
             'Privacy & directory',
             'Control what other community members can see.',
             help:
-                'Your real name is private by default. Turn on public name sharing only '
-                'when you want other people to see it; your own account always shows '
-                'your full name. Otherwise, public surfaces use your role-based ID. '
-                'Barangay sharing reveals only the barangay name, never a street address.',
+                'Your username is private by default. Turn on public username sharing only '
+                'when you want other people to see it. Otherwise, public surfaces use your '
+                'role-based ID. Barangay sharing reveals only the barangay name, never a street address.',
             children: [
               _switchRow(
                 context,
-                'Show my real name publicly',
+                'Show my username publicly',
                 user.showRealName
-                    ? 'Other people see your real name on supported public identity surfaces.'
-                    : 'Other people see ${user.publicHandle ?? user.mapHandle}. Your own profile still shows your real name.',
+                    ? 'Other people see your chosen username on supported public identity surfaces.'
+                    : 'Other people see ${user.publicHandle ?? user.mapHandle}. Your username stays private until you opt in.',
                 user.showRealName,
                 _savingProfile ? null : _setPublicIdentityVisibility,
               ),

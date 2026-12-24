@@ -8,6 +8,7 @@ import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/operations_map_filter.dart';
+import '../../core/document_permissions.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -1023,11 +1024,19 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       commitmentId: _liveMode
           ? null
           : _repo.activeCommitmentFor(donor.id)?.id,
-      onTap: () => showUserRecordDialog(context, donor),
+      onTap: () => showUserRecordDialog(
+        context,
+        donor,
+        allowPdfExport: canPrintMemberDocuments(widget.user.role),
+      ),
       onTapHint: 'Open ${donor.mapHandle}\'s record',
       actions: [
         TextButton.icon(
-          onPressed: () => showUserRecordDialog(context, donor),
+          onPressed: () => showUserRecordDialog(
+        context,
+        donor,
+        allowPdfExport: canPrintMemberDocuments(widget.user.role),
+      ),
           style: TextButton.styleFrom(
             minimumSize: const Size(0, 30),
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1251,7 +1260,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
             onPressed: () {
               final requester = _userById(request.requesterId);
               if (requester != null) {
-                showUserRecordDialog(dialogContext, requester);
+                showUserRecordDialog(
+                  dialogContext,
+                  requester,
+                  allowPdfExport: canPrintMemberDocuments(widget.user.role),
+                );
               }
             },
             child: const Text('Requester details'),

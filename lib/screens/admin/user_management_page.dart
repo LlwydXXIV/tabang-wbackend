@@ -63,38 +63,6 @@ class _UserManagementPageState extends State<UserManagementPage> {
   UserRole? _roleFilter;
   String _query = '';
 
-  Future<void> _verifyUser(AppUser user) async {
-    if (!AppRepository.isLive) {
-      _repo.verifyUser(user.id);
-      return;
-    }
-
-    try {
-      final changed = await AppRepository.supabase!.verifyDonorCard(user.id);
-      if (!mounted) return;
-
-      if (changed) {
-        await _loadUsers();
-      }
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(
-          content: Text(
-            changed
-                ? '${user.alias} successfully verified.'
-                : 'Could not verify ${user.alias}.',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(TabangSnackBar(content: Text('Verification failed: $e')));
-    }
-  }
-
   @override
   void initState() {
     super.initState();
@@ -1624,17 +1592,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
         if (user.status == AccountStatus.unverified ||
             (user.role == UserRole.donor && !user.bloodCardVerified))
-          ElevatedButton.icon(
-            onPressed: () => _verifyUser(user),
-            icon: const Icon(Icons.verified_outlined, size: 14),
-            label: const Text('Verify'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: TabangColors.success,
-              padding: const EdgeInsets.symmetric(
-                horizontal: TabangSpace.md,
-                vertical: TabangSpace.sm,
-              ),
-            ),
+          StatusPill(
+            user.role == UserRole.donor
+                ? 'Review donor application'
+                : 'Donor application required',
+            tone: Tone.info,
+            dense: true,
           ),
         if (!user.role.isAdminSide &&
             user.status == AccountStatus.verified &&
@@ -1892,9 +1855,6 @@ class _UserManagementPageState extends State<UserManagementPage> {
               ? '${user.alias} returned to unverified review.'
               : 'Could not unverify ${user.alias}.',
         ),
-        action: changed
-            ? SnackBarAction(label: 'Undo', onPressed: () => _verifyUser(user))
-            : null,
       ),
     );
   }
@@ -2519,6 +2479,23 @@ class _UserManagementPageState extends State<UserManagementPage> {
                         // the AlertDialog action bar: four buttons could not fit on
                         // one line at this width and the overflow bar stacked them
                         // right-aligned, which read as broken.
+                        if (canPrintMemberDocuments(widget.currentUser.role))
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              try {
+                                await printMemberProfilePdf(user);
+                              } catch (error) {
+                                if (!dialogContext.mounted) return;
+                                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                  TabangSnackBar(
+                                    content: Text('Could not prepare the PDF: $error'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
+                            label: const Text('Print / Save PDF'),
+                          ),
                         if (!other) ...[
                           const SizedBox(height: TabangSpace.md),
                           Wrap(

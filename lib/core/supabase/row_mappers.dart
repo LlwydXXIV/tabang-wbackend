@@ -550,7 +550,6 @@ class RowMappers {
       firstName: '',
       lastName: '',
       alias: '',
-      publicHandle: row['public_handle'] as String?,
       publicDisplayName: row['display_name'] as String?,
       email: '',
       phone: '',
