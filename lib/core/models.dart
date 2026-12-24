@@ -504,6 +504,17 @@ class AppUser {
   /// The stable role-scoped ID is the default. If the account owner explicitly
   /// opts in to public real-name display, the projected name takes precedence.
   /// Private contact details remain governed by the separate bilateral reveal.
+  /// Stable role ID used for support and report attribution even when public
+  /// real-name display is enabled.
+  String get stablePublicHandle {
+    final handle = publicHandle?.trim();
+    if (handle != null && handle.isNotEmpty) return handle;
+    final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
+    return '${role.name}${digits.padLeft(4, '0')}';
+  }
+
+  /// Public label used on maps, donor cards and ordinary conversations.
+  /// The role ID remains the default; real-name display is an explicit opt-in.
   String get mapHandle {
     final display = publicDisplayName?.trim();
     if (display != null && display.isNotEmpty) return display;
@@ -511,10 +522,7 @@ class AppUser {
       final legalName = fullName.trim();
       if (legalName.isNotEmpty) return legalName;
     }
-    final handle = publicHandle?.trim();
-    if (handle != null && handle.isNotEmpty) return handle;
-    final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
-    return '${role.name}${digits.padLeft(4, '0')}';
+    return stablePublicHandle;
   }
 
   AppUser copyWith({
@@ -952,11 +960,14 @@ class RequestResponse {
   final String? message;
   final ResponseStatus status;
 
-  RequestResponse copyWith({ResponseStatus? status}) => RequestResponse(
+  RequestResponse copyWith({
+    ResponseStatus? status,
+    String? donorAlias,
+  }) => RequestResponse(
     id: id,
     requestId: requestId,
     donorId: donorId,
-    donorAlias: donorAlias,
+    donorAlias: donorAlias ?? this.donorAlias,
     createdAt: createdAt,
     message: message,
     status: status ?? this.status,
@@ -1112,25 +1123,28 @@ class ChatMessage {
   /// chapter identity rather than their own account.
   final bool sentAsChapter;
 
-  ChatMessage copyWith({ModerationFlag? flag, String? flagReason}) =>
-      ChatMessage(
-        id: id,
-        senderId: senderId,
-        senderAlias: senderAlias,
-        text: text,
-        sentAt: sentAt,
-        flag: flag ?? this.flag,
-        flagReason: flagReason ?? this.flagReason,
-        sentAsChapter: sentAsChapter,
-      );
+  ChatMessage copyWith({
+    ModerationFlag? flag,
+    String? flagReason,
+    String? senderAlias,
+  }) => ChatMessage(
+    id: id,
+    senderId: senderId,
+    senderAlias: senderAlias ?? this.senderAlias,
+    text: text,
+    sentAt: sentAt,
+    flag: flag ?? this.flag,
+    flagReason: flagReason ?? this.flagReason,
+    sentAsChapter: sentAsChapter,
+  );
 }
 
 /// A conversation, either between two parties or a named group room.
 ///
-/// `identityRevealed` implements the double-blind rule: real names stay
-/// hidden until both sides agree to proceed. A non-empty [memberIds] turns
-/// the thread into a group room (for example the staff room), where every
-/// member can post and each member has their own read marker.
+/// `identityRevealed` controls bilateral sharing of private contact details.
+/// Public-name visibility is a separate account preference. A non-empty
+/// [memberIds] turns the thread into a group room where each member can post
+/// and each member has their own read marker.
 class ChatThread {
   const ChatThread({
     required this.id,
@@ -1214,6 +1228,8 @@ class ChatThread {
 
   ChatThread copyWith({
     List<ChatMessage>? messages,
+    String? participantAAlias,
+    String? participantBAlias,
     bool? identityRevealed,
     String? identityRevealRequestedBy,
     bool clearIdentityRevealRequest = false,
@@ -1227,9 +1243,9 @@ class ChatThread {
     return ChatThread(
       id: id,
       participantAId: participantAId,
-      participantAAlias: participantAAlias,
+      participantAAlias: participantAAlias ?? this.participantAAlias,
       participantBId: participantBId,
-      participantBAlias: participantBAlias,
+      participantBAlias: participantBAlias ?? this.participantBAlias,
       messages: messages ?? this.messages,
       identityRevealed: identityRevealed ?? this.identityRevealed,
       identityRevealRequestedBy: clearIdentityRevealRequest
