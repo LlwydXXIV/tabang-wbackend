@@ -560,7 +560,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
         child: Text(
-          user.alias.isEmpty ? '?' : user.alias.characters.first.toUpperCase(),
+          user.alias.isEmpty ? '?' : user.alias.substring(0, 1).toUpperCase(),
         ),
       ),
       title: Text(user.fullName.isEmpty ? user.alias : user.fullName),
