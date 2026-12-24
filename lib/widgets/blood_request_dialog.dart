@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../core/app_repo.dart';
 
 import '../core/models.dart';
+import '../core/pdf_export.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -136,6 +137,7 @@ Future<void> showBloodRequestDialog(
   var checkingStock = false;
   var stockCheckError = false;
   var submitting = false;
+  var printingDraft = false;
   var stockCheckGeneration = 0;
 
   var postToDonors = true;
@@ -270,6 +272,54 @@ Future<void> showBloodRequestDialog(
                 ),
               ),
             );
+          }
+        }
+
+        Future<void> printDraft() async {
+          if (printingDraft) return;
+          setDialogState(() => printingDraft = true);
+          try {
+            final attachmentSummary = documents.entries
+                .map((entry) => '${entry.key}: ${entry.value.fileName}')
+                .join('\n');
+            await printTabangFormPdf(
+              title: 'Blood request form',
+              subtitle: 'Requester copy · Draft only · Not a confirmation of release',
+              fileName: 'tabang-blood-request.pdf',
+              fields: [
+                TabangPdfField('Requester', user.fullName),
+                TabangPdfField('Contact number', user.phone),
+                TabangPdfField('Patient reference', patientController.text),
+                TabangPdfField('Participating facility', hospital),
+                TabangPdfField('Barangay', barangay),
+                TabangPdfField('Blood type', bloodType.label),
+                TabangPdfField('Component', component.label),
+                TabangPdfField('Units requested', unitsController.text),
+                TabangPdfField('Urgency', urgency.name),
+                TabangPdfField(
+                  'Booked slot',
+                  scheduledFor == null ? '' : formatDateTime(scheduledFor!),
+                ),
+                TabangPdfField(
+                  'Post to donor network',
+                  postToDonors ? 'Yes' : 'No',
+                ),
+                TabangPdfField('Compatible units seen at print time', '$availableUnits'),
+                TabangPdfField('Clinical note', noteController.text),
+                TabangPdfField('Attached documents', attachmentSummary),
+              ],
+            );
+          } catch (error) {
+            if (!dialogContext.mounted) return;
+            ScaffoldMessenger.of(dialogContext).showSnackBar(
+              TabangSnackBar(
+                content: Text('Could not prepare the PDF: $error'),
+              ),
+            );
+          } finally {
+            if (dialogContext.mounted) {
+              setDialogState(() => printingDraft = false);
+            }
           }
         }
 
@@ -751,6 +801,11 @@ Future<void> showBloodRequestDialog(
             TextButton(
               onPressed: submitting ? null : () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
+            ),
+            TextButton.icon(
+              onPressed: submitting || printingDraft ? null : printDraft,
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+              label: Text(printingDraft ? 'Preparing PDF…' : 'Print / Save PDF'),
             ),
             ElevatedButton.icon(
               onPressed: canSubmit ? submit : null,
