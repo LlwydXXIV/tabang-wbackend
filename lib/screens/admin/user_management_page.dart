@@ -387,9 +387,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       TextFormField(
                         controller: aliasController,
                         decoration: const InputDecoration(
-                          labelText: 'Nickname (public)',
+                          labelText: 'Account nickname',
                           helperText:
-                              'The only name other users see; must be unique',
+                              'Unique account nickname. Other users see the role ID by default; '
+                              'public real-name display is controlled in Settings.',
                         ),
                         validator: (v) {
                           final alias = v?.trim() ?? '';
@@ -849,7 +850,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               onChanged: (v) => setState(() => _query = v),
               style: const TextStyle(fontSize: 12.5),
               decoration: InputDecoration(
-                hintText: 'Name, alias, email, barangay',
+                hintText: 'Name, account nickname, email, barangay',
                 isDense: true,
                 prefixIcon: const Icon(Icons.search, size: 17),
                 suffixIcon: _query.isEmpty
@@ -866,7 +867,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
             trailing: const HelpTip(
               title: 'User filters',
               message:
-                  'Search matches the account name, public alias, email or '
+                  'Search matches the legal name, account nickname, email or '
                   'barangay.\n\n'
                   'Status separates unverified, verified, warned and suspended '
                   'accounts. Role separates community users, donors, recipients, '
