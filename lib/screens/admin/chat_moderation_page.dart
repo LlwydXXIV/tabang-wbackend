@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
@@ -50,6 +52,9 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   String? _liveModerationError;
   bool _liveOnlyFlagged = true;
   final Set<String> _liveBusyIds = {};
+  Future<void> Function()? _detachLiveModeration;
+  bool _liveModerationLoadInFlight = false;
+  bool _liveModerationReloadQueued = false;
 
   @override
   void initState() {
@@ -57,6 +62,16 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     if (!AppRepository.isLive) {
       _repo.addListener(_refresh);
     } else {
+      final backend = AppRepository.supabase;
+      if (backend != null) {
+        try {
+          _detachLiveModeration = backend.listenToModerationChanges(
+            _queueLiveModerationReload,
+          );
+        } catch (error) {
+          debugPrint('Could not subscribe to moderation updates: $error');
+        }
+      }
       _loadLiveModeration();
     }
   }
@@ -64,9 +79,21 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   @override
   void dispose() {
     if (!AppRepository.isLive) _repo.removeListener(_refresh);
+    final detach = _detachLiveModeration;
+    _detachLiveModeration = null;
+    if (detach != null) unawaited(detach());
     _reply.dispose();
     _peopleSearch.dispose();
     super.dispose();
+  }
+
+  void _queueLiveModerationReload() {
+    if (!mounted) return;
+    if (_liveModerationLoadInFlight) {
+      _liveModerationReloadQueued = true;
+      return;
+    }
+    unawaited(_loadLiveModeration());
   }
 
   void _refresh() {
@@ -128,6 +155,10 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   }
 
   Future<void> _loadLiveModeration() async {
+    if (_liveModerationLoadInFlight) {
+      _liveModerationReloadQueued = true;
+      return;
+    }
     final backend = AppRepository.supabase;
     if (backend == null) {
       if (!mounted) return;
@@ -138,6 +169,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       return;
     }
 
+    _liveModerationLoadInFlight = true;
     setState(() {
       _liveModerationLoading = true;
       _liveModerationError = null;
@@ -164,6 +196,12 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         _liveModerationError =
             'Could not load live moderation data. Check your staff access and connection.';
       });
+    } finally {
+      _liveModerationLoadInFlight = false;
+      if (mounted && _liveModerationReloadQueued) {
+        _liveModerationReloadQueued = false;
+        unawaited(_loadLiveModeration());
+      }
     }
   }
 
