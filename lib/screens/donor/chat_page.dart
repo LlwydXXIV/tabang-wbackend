@@ -2608,8 +2608,8 @@ class _ChatPageState extends State<ChatPage> {
         content: const Text(
           'Your public label is controlled separately in Settings. This asks '
           'the other participant to share private contact details in this '
-          'conversation. Your real name and contact number appear here only '
-          'after both people agree.',
+          'conversation. If public-name sharing is off, a mutual reveal also '
+          'shares your real name within this conversation.',
           style: TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
@@ -2640,9 +2640,10 @@ class _ChatPageState extends State<ChatPage> {
       builder: (context) => AlertDialog(
         title: const Text('Accept identity reveal?'),
         content: const Text(
-          'Accepting shares your real name and contact number with this '
-          'person in this conversation. This does not change your public-name '
-          'setting on directories or other public identity surfaces.',
+          'Accepting shares your phone number and other private contact '
+          'details in this conversation. If your public-name setting is off, '
+          'it also shares your real name here. This does not change your '
+          'public-name setting on directories or other public identity surfaces.',
           style: TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
