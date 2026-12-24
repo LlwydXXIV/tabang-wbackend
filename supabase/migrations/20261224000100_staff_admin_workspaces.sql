@@ -983,3 +983,387 @@ begin
   return w;
 end;
 $$;
+
+
+-- ------------------------------------------------------ donor applications
+create or replace function public.decide_donor_application(
+  p_application_id uuid,
+  p_status public.donor_application_status,
+  p_note text default null,
+  p_requested_documents text[] default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_application public.donor_applications;
+  v_actor_alias text;
+  v_subject_alias text;
+  v_documents text[];
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  if p_status not in (
+    'documents_requested'::public.donor_application_status,
+    'verified'::public.donor_application_status,
+    'rejected'::public.donor_application_status
+  ) then
+    raise exception 'invalid_application_decision';
+  end if;
+
+  if length(coalesce(p_note, '')) > 1000 then
+    raise exception 'application_note_too_long';
+  end if;
+
+  select * into v_application
+  from public.donor_applications
+  where id = p_application_id
+  for update;
+
+  if v_application.id is null then
+    raise exception 'application_not_found';
+  end if;
+
+  if v_application.status not in (
+    'pending'::public.donor_application_status,
+    'documents_requested'::public.donor_application_status
+  ) then
+    raise exception 'application_already_decided';
+  end if;
+
+  select alias into v_actor_alias
+  from public.profiles
+  where id = auth.uid() and deleted_at is null;
+
+  select alias into v_subject_alias
+  from public.profiles
+  where id = v_application.user_id and deleted_at is null;
+
+  if v_subject_alias is null then
+    raise exception 'applicant_profile_not_found';
+  end if;
+
+  v_documents := coalesce(
+    p_requested_documents,
+    v_application.requested_documents
+  );
+
+  if p_status = 'documents_requested'::public.donor_application_status
+     and coalesce(cardinality(v_documents), 0) = 0 then
+    raise exception 'requested_documents_required';
+  end if;
+
+  if p_status = 'verified'::public.donor_application_status then
+    if not public.verify_donor_card(v_application.user_id) then
+      raise exception 'donor_card_verification_failed';
+    end if;
+  elsif p_status = 'rejected'::public.donor_application_status then
+    update public.profiles
+    set status = 'unverified'::public.account_status,
+        blood_card_verified = false,
+        updated_at = now()
+    where id = v_application.user_id;
+  end if;
+
+  update public.donor_applications
+  set status = p_status,
+      staff_note = nullif(btrim(coalesce(p_note, '')), ''),
+      requested_documents = v_documents,
+      decided_by = auth.uid(),
+      decided_at = now(),
+      updated_at = now()
+  where id = p_application_id;
+
+  insert into public.activity_events (
+    kind, actor_id, subject_id,
+    actor_alias_snapshot, subject_alias_snapshot,
+    summary, metadata
+  ) values (
+    'application'::public.activity_kind,
+    auth.uid(),
+    v_application.user_id,
+    coalesce(v_actor_alias, ''),
+    v_subject_alias,
+    case p_status
+      when 'verified'::public.donor_application_status
+        then 'Verified donor registration for ' || v_subject_alias
+      when 'documents_requested'::public.donor_application_status
+        then 'Requested more donor documents from ' || v_subject_alias
+      else 'Declined donor registration for ' || v_subject_alias
+    end,
+    jsonb_build_object(
+      'application_id', p_application_id,
+      'status', p_status::text,
+      'requested_documents', v_documents
+    )
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.decide_donor_application(
+  uuid, public.donor_application_status, text, text[]
+) from public, anon;
+grant execute on function public.decide_donor_application(
+  uuid, public.donor_application_status, text, text[]
+) to authenticated;
+
+-- --------------------------------------------------------- donor controls
+create or replace function public.set_donor_components(
+  p_user_id uuid,
+  p_components public.blood_component[]
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_profile public.profiles;
+  v_allowed public.blood_component[];
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  if coalesce(cardinality(p_components), 0) = 0 then
+    raise exception 'at_least_one_component_required';
+  end if;
+
+  select * into v_profile
+  from public.profiles
+  where id = p_user_id and deleted_at is null
+  for update;
+
+  if v_profile.id is null or v_profile.role <> 'donor'::public.user_role then
+    raise exception 'donor_not_found';
+  end if;
+
+  if v_profile.role in ('staff'::public.user_role, 'admin'::public.user_role)
+     and not public.is_admin() then
+    raise exception 'admin_required';
+  end if;
+
+  select case
+    when cardinality(p_components) >= cardinality(
+      enum_range(null::public.blood_component)
+    ) then null::public.blood_component[]
+    else p_components
+  end into v_allowed;
+
+  update public.profiles
+  set allowed_components = v_allowed,
+      updated_at = now()
+  where id = p_user_id;
+
+  insert into public.activity_events (
+    kind, actor_id, subject_id,
+    actor_alias_snapshot, subject_alias_snapshot,
+    summary, metadata
+  ) values (
+    'profile'::public.activity_kind,
+    auth.uid(),
+    p_user_id,
+    (select alias from public.profiles where id = auth.uid()),
+    v_profile.alias,
+    'Updated allowed donation components for ' || v_profile.alias,
+    jsonb_build_object(
+      'allowed_components',
+      coalesce(to_jsonb(v_allowed), 'null'::jsonb)
+    )
+  );
+
+  perform public.refresh_donor_directory(p_user_id);
+  return true;
+end;
+$$;
+
+revoke all on function public.set_donor_components(
+  uuid, public.blood_component[]
+) from public, anon;
+grant execute on function public.set_donor_components(
+  uuid, public.blood_component[]
+) to authenticated;
+
+create or replace function public.update_donation_window(
+  p_user_id uuid,
+  p_last_donation_date date,
+  p_component public.blood_component
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_profile public.profiles;
+  v_actor_alias text;
+  v_business_date date := (now() at time zone 'Asia/Manila')::date;
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  if p_last_donation_date is null
+     or p_last_donation_date > v_business_date
+     or p_component is null then
+    raise exception 'invalid_donation_window';
+  end if;
+
+  select * into v_profile
+  from public.profiles
+  where id = p_user_id and deleted_at is null
+  for update;
+
+  if v_profile.id is null or v_profile.role <> 'donor'::public.user_role then
+    raise exception 'donor_not_found';
+  end if;
+
+  select alias into v_actor_alias
+  from public.profiles
+  where id = auth.uid();
+
+  update public.profiles
+  set last_donation_date = p_last_donation_date,
+      last_donation_component = p_component,
+      updated_at = now()
+  where id = p_user_id;
+
+  insert into public.activity_events (
+    kind, actor_id, subject_id,
+    actor_alias_snapshot, subject_alias_snapshot,
+    summary, metadata
+  ) values (
+    'profile'::public.activity_kind,
+    auth.uid(),
+    p_user_id,
+    coalesce(v_actor_alias, ''),
+    v_profile.alias,
+    'Corrected donor cooldown window for ' || v_profile.alias,
+    jsonb_build_object(
+      'last_donation_date', p_last_donation_date,
+      'last_donation_component', p_component::text
+    )
+  );
+
+  perform public.refresh_donor_directory(p_user_id);
+  return true;
+end;
+$$;
+
+revoke all on function public.update_donation_window(
+  uuid, date, public.blood_component
+) from public, anon;
+grant execute on function public.update_donation_window(
+  uuid, date, public.blood_component
+) to authenticated;
+
+-- Keep the displayed cooldown anchor on the Philippine calendar date even
+-- when the database server session is configured for UTC.
+create or replace function public.trg_apply_donation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update public.profiles
+  set total_donations = total_donations + 1,
+      last_donation_date = (new.donated_at at time zone 'Asia/Manila')::date,
+      last_donation_component = new.component,
+      updated_at = now()
+  where id = new.donor_id;
+
+  perform public.refresh_donor_directory(new.donor_id);
+  return new;
+end;
+$$;
+
+create or replace function public.record_donation(
+  p_donor_id uuid,
+  p_component public.blood_component,
+  p_notes text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_profile public.profiles;
+  v_actor_alias text;
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  if p_component is null or length(coalesce(p_notes, '')) > 1000 then
+    raise exception 'invalid_donation_record';
+  end if;
+
+  select * into v_profile
+  from public.profiles
+  where id = p_donor_id and deleted_at is null
+  for update;
+
+  if v_profile.id is null
+     or v_profile.role <> 'donor'::public.user_role
+     or v_profile.status = 'suspended'::public.account_status
+     or not v_profile.blood_card_verified then
+    raise exception 'donor_not_eligible_for_recording';
+  end if;
+
+  if v_profile.allowed_components is not null
+     and not (p_component = any(v_profile.allowed_components)) then
+    raise exception 'component_not_allowed_for_donor';
+  end if;
+
+  select alias into v_actor_alias
+  from public.profiles
+  where id = auth.uid();
+
+  insert into public.donations (
+    donor_id, component, donated_at, recorded_by, notes
+  ) values (
+    p_donor_id,
+    p_component,
+    now(),
+    auth.uid(),
+    nullif(btrim(coalesce(p_notes, '')), '')
+  );
+
+  insert into public.activity_events (
+    kind, actor_id, subject_id,
+    actor_alias_snapshot, subject_alias_snapshot,
+    summary, metadata
+  ) values (
+    'donation'::public.activity_kind,
+    auth.uid(),
+    p_donor_id,
+    coalesce(v_actor_alias, ''),
+    v_profile.alias,
+    'Recorded a ' || replace(lower(p_component::text), '_', ' ')
+      || ' donation for ' || v_profile.alias,
+    jsonb_build_object('component', p_component::text)
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.record_donation(
+  uuid, public.blood_component, text
+) from public, anon;
+grant execute on function public.record_donation(
+  uuid, public.blood_component, text
+) to authenticated;
+
+revoke all on function public.warn_user(uuid, text)
+  from public, anon;
+grant execute on function public.warn_user(uuid, text)
+  to authenticated;
