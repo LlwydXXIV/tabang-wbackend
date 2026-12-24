@@ -1488,9 +1488,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.android_outlined,
               'Android phone or tablet',
-              'Android 7.0 or newer (API 24). At least 2 GB of RAM and 100 MB '
-                  'of free storage are recommended for installation, app data '
-                  'and working space.'
+              'Android 7.0 or newer (API 24). At least 2 GB of RAM and '
+                  '100 MB of free storage are required for installation, app '
+                  'data and working space.'
             ),
             const _Pillar(
               Icons.language_outlined,
