@@ -356,6 +356,16 @@ void main() {
             'sent_as_chapter': false,
           },
           {
+            'id': 'MSG-AT-JOIN',
+            'sender_id': 'staff-2',
+            'sender_alias_snapshot': 'Staff 2',
+            'text': 'First message at join time',
+            'sent_at': '2025-11-02T00:00:00Z',
+            'flag': 'clean',
+            'flag_reason': null,
+            'sent_as_chapter': false,
+          },
+          {
             'id': 'MSG-NEW',
             'sender_id': 'staff-2',
             'sender_alias_snapshot': 'Staff 2',
@@ -368,7 +378,7 @@ void main() {
         ],
       );
 
-      expect(thread.unreadCountFor('staff-1'), 1);
+      expect(thread.unreadCountFor('staff-1'), 2);
       expect(thread.unreadCountFor('staff-2'), 0);
     });
 
