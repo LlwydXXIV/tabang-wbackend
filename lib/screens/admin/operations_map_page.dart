@@ -369,8 +369,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     return counts;
   }
 
-  List<BloodRequest> get _visibleRequests {
-    final q = _query.value.trim().toLowerCase();
+  List<BloodRequest> _visibleRequestsFor(String search) {
+    final q = search.trim().toLowerCase();
     final source = _liveMode
         ? _repo.prioritizedRequests(
             _allRequests.where(
@@ -877,8 +877,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     return ValueListenableBuilder<String>(
       valueListenable: _query,
       builder: (context, query, _) {
-        final requests = _visibleRequests;
-    final donors = _visibleDonors;
+        final requests = _visibleRequestsFor(query);
+        final donors = _visibleDonors;
     final heading = _paneTab == 0
         ? (_selected == null ? 'Open requests' : 'Requests in $_selected')
         : (_selected == null ? 'Donors' : 'Donors in $_selected');
