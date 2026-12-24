@@ -571,6 +571,33 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  /// Subscribes the admin inbox to project feedback changes. RLS on the
+  /// project_feedback table restricts event delivery to administrators.
+  Future<void> Function() listenToProjectFeedback(
+    void Function() onChange,
+  ) {
+    final c = client;
+    if (c == null) {
+      throw StateError(
+        'Project feedback Realtime requires a SupabaseClient.',
+      );
+    }
+
+    final channel = c
+        .channel('tabang:admin:project-feedback')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'project_feedback',
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+
+    return () async {
+      await c.removeChannel(channel);
+    };
+  }
+
   Future<bool> updateProjectFeedback({
     required String feedbackId,
     required ProjectFeedbackStatus status,
