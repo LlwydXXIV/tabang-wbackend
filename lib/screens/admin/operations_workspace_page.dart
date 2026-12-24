@@ -48,13 +48,15 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   List<BloodUnit>? _liveUnits;
   List<AppUser>? _liveUsers;
   List<RemovedUnitRecord>? _liveRemovedUnits;
+  List<AppUser>? _liveDonors;
+  List<BloodDrive>? _liveDrives;
+  List<Map<String, dynamic>>? _liveFacilityRows;
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
   bool _hasLoadedData = false;
   bool _refreshing = false;
   bool _loadInFlight = false;
   bool _reloadQueued = false;
-  int _mapRefreshToken = 0;
   String? _loadError;
 
   @override
@@ -92,12 +94,18 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
         repository.getAllUsers(),
         repository.responses(),
         repository.removedBloodUnits(),
+        repository.staffDonorDirectory(),
+        repository.allDrives(),
+        repository.facilities(),
       ]);
       final reqs = results[0] as List<BloodRequest>;
       final units = results[1] as List<BloodUnit>;
       final users = results[2] as List<AppUser>;
       final responses = results[3] as List<RequestResponse>;
       final removedUnits = results[4] as List<RemovedUnitRecord>;
+      final donors = results[5] as List<AppUser>;
+      final drives = results[6] as List<BloodDrive>;
+      final facilityRows = results[7] as List<Map<String, dynamic>>;
       final responsesByRequest = <String, List<RequestResponse>>{};
       for (final response in responses) {
         responsesByRequest
@@ -110,6 +118,9 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           _liveUnits = units;
           _liveUsers = users;
           _liveRemovedUnits = removedUnits;
+          _liveDonors = donors;
+          _liveDrives = drives;
+          _liveFacilityRows = facilityRows;
           _liveResponsesByRequestId = responsesByRequest;
           _hasLoadedData = true;
           _loadError = null;
@@ -138,9 +149,6 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
 
   Future<void> _refreshOperations() async {
     if (!AppRepository.isLive) return;
-    if (mounted) {
-      setState(() => _mapRefreshToken++);
-    }
     await _loadLiveData();
   }
 
@@ -331,11 +339,17 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
               OperationsMapPage(
                 user: widget.user,
                 embedded: true,
-                refreshToken: _mapRefreshToken,
+                liveRequests: _liveRequests,
+                liveDonors: _liveDonors,
+                liveDrives: _liveDrives,
+                liveFacilityRows: _liveFacilityRows,
+                liveUsers: _liveUsers,
+                liveResponses: _liveResponsesByRequestId.values
+                    .expand((items) => items)
+                    .toList(growable: false),
                 onOpenRequests: _openRequests,
                 onOpenUsers: widget.onOpenUsers,
                 onOpenMessages: widget.onOpenMessages,
-                // Do NOT add liveRequests/liveUnits here yet
               ),
               InventoryManagementPage(
                 currentUser: widget.user,
