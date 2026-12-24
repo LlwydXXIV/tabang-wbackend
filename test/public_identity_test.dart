@@ -9,7 +9,7 @@ void main() {
       String? publicHandle = 'donor0001',
     }) {
       return AppUser(
-        id: '00000000-0000-0000-0000-000000000001',
+        id: '1',
         firstName: 'Sample',
         middleName: 'Middle',
         lastName: 'Donor',
