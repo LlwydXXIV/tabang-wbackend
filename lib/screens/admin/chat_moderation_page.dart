@@ -241,6 +241,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   }
 
   Future<void> _liveWarnUser(AppUser user, {String? initialReason}) async {
+    if (user.id == widget.currentUser.id) return;
     if (user.role.isAdminSide && widget.currentUser.role != UserRole.admin) {
       return;
     }
@@ -554,8 +555,9 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   );
 
   Widget _liveAccountRow(AppUser user) {
-    final canModerate = !user.role.isAdminSide ||
-        widget.currentUser.role == UserRole.admin;
+    final canModerate = user.id != widget.currentUser.id &&
+        (!user.role.isAdminSide ||
+            widget.currentUser.role == UserRole.admin);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
@@ -726,6 +728,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     final reported = _liveUserById(report.reportedUserId);
     final reporterTarget = _liveUserById(report.reporterId);
     final canAct = reported != null &&
+        reported.id != widget.currentUser.id &&
         (!reported.role.isAdminSide ||
             widget.currentUser.role == UserRole.admin);
     final busy = _liveBusyIds.contains(report.id);
