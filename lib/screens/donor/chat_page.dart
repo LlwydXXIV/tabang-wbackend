@@ -1045,6 +1045,21 @@ class _ChatPageState extends State<ChatPage> {
   AppUser? _otherUser(ChatThread thread) =>
       thread.isGroup ? null : _repo.userById(_otherId(thread));
 
+  UserRole? _roleForUser(String userId) {
+    if (userId == widget.user.id) return widget.user.role;
+    if (AppRepository.isLive) return _liveContactsById[userId]?.role;
+    return _repo.userById(userId)?.role;
+  }
+
+  UserRole? _otherRole(ChatThread thread) =>
+      thread.isGroup ? null : _roleForUser(_otherId(thread));
+
+  String? _staffRoleLabel(UserRole? role) {
+    if (role == UserRole.admin) return 'Admin';
+    if (role == UserRole.staff) return 'Staff';
+    return null;
+  }
+
   /// Real names appear only after both participants consent. Until then the
   /// thread shows the alias from the paper's double-blind design. The chapter
   /// thread is the exception: it is an organization identity, so it always
@@ -1339,6 +1354,7 @@ class _ChatPageState extends State<ChatPage> {
     final active = _active?.id == thread.id;
     final last = thread.lastMessage;
     final other = _otherUser(thread);
+    final otherRoleLabel = _staffRoleLabel(_otherRole(thread));
     final type = other?.bloodType;
     // Sending a message implies the thread has been seen up to that point
     // (TabangRepository.sendMessage stamps the sender's read marker), so when
@@ -1437,6 +1453,13 @@ class _ChatPageState extends State<ChatPage> {
                         if (_isChapter(thread)) ...[
                           const SizedBox(width: 4),
                           const VerifiedBadge(),
+                        ] else if (otherRoleLabel != null) ...[
+                          const SizedBox(width: 4),
+                          StatusPill(
+                            otherRoleLabel,
+                            tone: Tone.info,
+                            dense: true,
+                          ),
                         ],
                         if (thread.identityRevealed) ...[
                           const SizedBox(width: 4),
@@ -1659,6 +1682,7 @@ class _ChatPageState extends State<ChatPage> {
   }) {
     final messages = thread.messages;
     final other = _otherUser(thread);
+    final otherRoleLabel = _staffRoleLabel(_otherRole(thread));
     final blockedByMe = _blockedByMe(thread);
     final blockedByOther = _blockedByOther(thread);
     final blocked = blockedByMe || blockedByOther;
@@ -1743,7 +1767,14 @@ class _ChatPageState extends State<ChatPage> {
                             padding: EdgeInsets.only(left: 5),
                             child: VerifiedBadge(size: 16),
                           )
-                        else if (other?.bloodType != null) ...[
+                        else if (otherRoleLabel != null) ...[
+                          const SizedBox(width: 6),
+                          StatusPill(
+                            otherRoleLabel,
+                            tone: Tone.info,
+                            dense: true,
+                          ),
+                        ] else if (other?.bloodType != null) ...[
                           const SizedBox(width: 6),
                           BloodTypeChip(other!.bloodType!, size: 20),
                         ],
@@ -1771,8 +1802,10 @@ class _ChatPageState extends State<ChatPage> {
                         Flexible(
                           child: Text(
                             thread.isGroup
-                                ? 'Staff & admin room · '
-                                      '${thread.memberIds.length} members'
+                                ? (thread.groupName == 'FAQ & Needs'
+                                      ? 'Private support · ${thread.memberIds.length} members'
+                                      : 'Staff & admin room · '
+                                            '${thread.memberIds.length} members')
                                 : _isChapter(thread)
                                 ? TabangRepository.chapterSubtitle
                                 : thread.identityRevealed
@@ -2071,7 +2104,7 @@ class _ChatPageState extends State<ChatPage> {
     final chapterIdentity = chapterThread || message.sentAsChapter;
     final senderRole = chapterIdentity
         ? null
-        : _repo.userById(message.senderId)?.role;
+        : _roleForUser(message.senderId);
     final staffIdentity =
         senderRole == UserRole.staff || senderRole == UserRole.admin;
     // Name the sender only when the speaker changes, the way chat apps group
@@ -2315,12 +2348,24 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  void _showReportDialog(BuildContext context, ChatThread thread) {
-    String? reason;
-    String details = '';
+  Future<void> _showReportDialog(
+    BuildContext context,
+    ChatThread thread,
+  ) async {
     final other = _otherAlias(thread);
+    final detailsController = TextEditingController();
+    const reasons = [
+      'Paid blood solicitation',
+      'Spam or scam',
+      'Harassment or bullying',
+      'Fake donor or recipient profile',
+      'Other',
+    ];
+    String? reason;
+    String? error;
+    bool submitting = false;
 
-    showDialog<void>(
+    final submitted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
@@ -2344,79 +2389,122 @@ class _ChatPageState extends State<ChatPage> {
                 const SizedBox(height: TabangSpace.md),
                 RadioGroup<String>(
                   groupValue: reason,
-                  onChanged: (v) => setDialogState(() => reason = v),
+                  onChanged: submitting
+                      ? null
+                      : (value) => setDialogState(() => reason = value),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    children:
-                        const [
-                              'Paid blood solicitation',
-                              'Spam or scam',
-                              'Harassment or bullying',
-                              'Fake donor or recipient profile',
-                              'Other',
-                            ]
-                            .map(
-                              (r) => RadioListTile<String>(
-                                value: r,
-                                title: Text(
-                                  r,
-                                  style: const TextStyle(fontSize: 12.5),
-                                ),
-                                contentPadding: EdgeInsets.zero,
-                                dense: true,
-                              ),
-                            )
-                            .toList(),
+                    children: [
+                      for (final item in reasons)
+                        RadioListTile<String>(
+                          value: item,
+                          title: Text(
+                            item,
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: TabangSpace.md),
                 TextField(
-                  onChanged: (value) => details = value,
+                  controller: detailsController,
+                  enabled: !submitting,
+                  maxLength: 2000,
                   maxLines: 3,
                   minLines: 2,
                   style: const TextStyle(fontSize: 12.5),
                   decoration: const InputDecoration(
                     labelText: 'Explain what happened',
-                    hintText:
-                        'Add the context staff need — what was said, when it '
-                        'happened, or anything else relevant.',
+                    hintText: 'Add the context staff need.',
                     alignLabelWithHint: true,
                   ),
                 ),
+                if (error != null) ...[
+                  const SizedBox(height: TabangSpace.sm),
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      color: TabangColors.danger,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
+              onPressed: submitting
+                  ? null
+                  : () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel'),
             ),
-            ElevatedButton(
-              onPressed: reason == null
+            FilledButton.icon(
+              onPressed: reason == null || submitting
                   ? null
-                  : () {
-                      _repo.submitReport(
-                        reporterId: widget.user.id,
-                        reportedUserId: _otherId(thread),
-                        reason: reason!,
-                        details: details,
-                        threadId: thread.id,
-                      );
-                      Navigator.pop(dialogContext);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        TabangSnackBar(
-                          content: Text(
-                            'Report submitted against $other. Chapter staff '
-                            'will review it.',
-                          ),
-                        ),
-                      );
+                  : () async {
+                      setDialogState(() {
+                        submitting = true;
+                        error = null;
+                      });
+                      try {
+                        final details = detailsController.text.trim();
+                        if (AppRepository.isLive) {
+                          final backend = AppRepository.supabase;
+                          if (backend == null) {
+                            throw StateError('The TABANG backend is unavailable.');
+                          }
+                          await backend.submitUserReport(
+                            reportedUserId: _otherId(thread),
+                            reason: reason!,
+                            details: details.isEmpty ? null : details,
+                            threadId: thread.id,
+                          );
+                        } else {
+                          _repo.submitReport(
+                            reporterId: widget.user.id,
+                            reportedUserId: _otherId(thread),
+                            reason: reason!,
+                            details: details,
+                            threadId: thread.id,
+                          );
+                        }
+                        if (!dialogContext.mounted) return;
+                        Navigator.pop(dialogContext, true);
+                      } catch (submissionError) {
+                        if (!dialogContext.mounted) return;
+                        setDialogState(() {
+                          submitting = false;
+                          error = 'Report was not submitted. ${submissionError.toString()}';
+                        });
+                      }
                     },
-              child: const Text('Submit report'),
+              icon: submitting
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.flag_outlined, size: 15),
+              label: const Text('Submit report'),
             ),
           ],
         ),
       ),
     );
-  }
-}
+
+    detailsController.dispose();
+    if (submitted != true || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        TabangSnackBar(
+          content: Text(
+            'Report submitted against $other. Chapter staff will review it.',
+          ),
+        ),
+      );
+  }}
