@@ -49,6 +49,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   List<UserReport> _liveUserReports = const [];
   List<AppUser> _liveModerationUsers = const [];
   bool _liveModerationLoading = true;
+  bool _liveModerationHasLoaded = false;
   String? _liveModerationError;
   bool _liveOnlyFlagged = true;
   final Set<String> _liveBusyIds = {};
@@ -179,7 +180,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
 
     _liveModerationLoadInFlight = true;
     setState(() {
-      _liveModerationLoading = true;
+      _liveModerationLoading = !_liveModerationHasLoaded;
       _liveModerationError = null;
     });
     try {
@@ -208,6 +209,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         _liveModerationThreads = communityThreads;
         _liveUserReports = results[1] as List<UserReport>;
         _liveModerationUsers = users;
+        _liveModerationHasLoaded = true;
         _liveModerationLoading = false;
       });
     } catch (error) {
@@ -486,14 +488,58 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                   ),
                   IconButton(
                     tooltip: 'Refresh moderation',
-                    onPressed: _liveModerationLoading ? null : _loadLiveModeration,
-                    icon: const Icon(Icons.refresh),
+                    onPressed: _liveModerationLoadInFlight
+                        ? null
+                        : _loadLiveModeration,
+                    icon: _liveModerationLoadInFlight
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh),
                   ),
                 ],
               ),
             ],
           ),
         ),
+        if (_liveModerationError != null && _liveModerationHasLoaded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TabangSpace.lg,
+              TabangSpace.xs,
+              TabangSpace.lg,
+              TabangSpace.xs,
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.cloud_off_outlined,
+                  color: TabangColors.danger,
+                  size: 15,
+                ),
+                const SizedBox(width: TabangSpace.sm),
+                Expanded(
+                  child: Text(
+                    _liveModerationError!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _liveModerationLoadInFlight
+                      ? null
+                      : _loadLiveModeration,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: TabangSpace.lg),
           child: TextField(
@@ -535,9 +581,9 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
           ),
         ),
         Expanded(
-          child: _liveModerationLoading
+          child: _liveModerationLoading && !_liveModerationHasLoaded
               ? const Center(child: CircularProgressIndicator())
-              : _liveModerationError != null
+              : _liveModerationError != null && !_liveModerationHasLoaded
               ? Center(
                   child: EmptyState(
                     icon: Icons.cloud_off_outlined,
