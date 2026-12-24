@@ -39,6 +39,7 @@ class OperationsWorkspacePage extends StatefulWidget {
 
 class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   late int _section = widget.initialSection.clamp(0, 2);
+  late final Set<int> _visitedSections = <int>{_section};
   bool _sectionsVisible = true;
   int _requestsTabToken = 0;
   String? _focusRequestId;
@@ -54,6 +55,8 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
   bool _hasLoadedData = false;
+  bool _mapLoading = true;
+  bool _hasLoadedMapData = false;
   bool _refreshing = false;
   bool _loadInFlight = false;
   bool _reloadQueued = false;
@@ -68,7 +71,12 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
 
   Future<void> _loadLiveData() async {
     if (!AppRepository.isLive) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _mapLoading = false;
+        });
+      }
       return;
     }
     if (_loadInFlight) {
@@ -81,17 +89,20 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       setState(() {
         _loading = !_hasLoadedData;
         _refreshing = _hasLoadedData;
+        _mapLoading = !_hasLoadedMapData;
         _loadError = null;
+        _liveMapError = null;
       });
     }
+
     try {
       final repository = AppRepository.supabase;
       if (repository == null) {
         throw StateError('The Supabase connection is unavailable.');
       }
-      // The inventory/request snapshot is required for Operations. The map
-      // snapshot is fetched concurrently, but failure there must not make the
-      // inventory and request workspace unavailable.
+
+      // Start both groups immediately, but do not make the map's supporting
+      // directory reads block the requests and inventory workspace.
       final coreFuture = Future.wait<Object>([
         repository.getAllRequests(),
         repository.getAllUnits(),
@@ -107,46 +118,35 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             repository.facilities(),
           ]);
         } catch (error, stackTrace) {
-          debugPrint('Could not refresh Operations map data: $error\n$stackTrace');
+          debugPrint(
+            'Could not refresh Operations map data: $error\n$stackTrace',
+          );
           return null;
         }
       }();
 
-      final results = await coreFuture;
-      final reqs = results[0] as List<BloodRequest>;
-      final units = results[1] as List<BloodUnit>;
-      final users = results[2] as List<AppUser>;
-      final responses = results[3] as List<RequestResponse>;
-      final removedUnits = results[4] as List<RemovedUnitRecord>;
-
-      List<AppUser>? donors;
-      List<BloodDrive>? drives;
-      List<Map<String, dynamic>>? facilityRows;
-      String? mapError;
-      final mapResults = await mapFuture;
-      if (mapResults != null) {
-        donors = mapResults[0] as List<AppUser>;
-        drives = mapResults[1] as List<BloodDrive>;
-        facilityRows = mapResults[2] as List<Map<String, dynamic>>;
-      } else {
-        mapError = 'Could not refresh map data. Retry when your connection is available.';
-      }
+      final coreResults = await coreFuture;
+      final requests = coreResults[0] as List<BloodRequest>;
+      final units = coreResults[1] as List<BloodUnit>;
+      final users = coreResults[2] as List<AppUser>;
+      final responses = coreResults[3] as List<RequestResponse>;
+      final removedUnits = coreResults[4] as List<RemovedUnitRecord>;
       final responsesByRequest = <String, List<RequestResponse>>{};
       for (final response in responses) {
         responsesByRequest
             .putIfAbsent(response.requestId, () => <RequestResponse>[])
             .add(response);
       }
+
+      // Render as soon as essential Operations data is ready. The map remains
+      // visible with its vector base and a small progress indicator while its
+      // donor/drive/facility snapshot finishes independently.
       if (mounted) {
         setState(() {
-          _liveRequests = reqs;
+          _liveRequests = requests;
           _liveUnits = units;
           _liveUsers = users;
           _liveRemovedUnits = removedUnits;
-          if (donors != null) _liveDonors = donors;
-          if (drives != null) _liveDrives = drives;
-          if (facilityRows != null) _liveFacilityRows = facilityRows;
-          _liveMapError = mapError;
           _liveResponsesByRequestId = responsesByRequest;
           _hasLoadedData = true;
           _loadError = null;
@@ -154,14 +154,33 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           _refreshing = false;
         });
       }
+
+      final mapResults = await mapFuture;
+      if (mounted) {
+        setState(() {
+          if (mapResults != null) {
+            _liveDonors = mapResults[0] as List<AppUser>;
+            _liveDrives = mapResults[1] as List<BloodDrive>;
+            _liveFacilityRows =
+                mapResults[2] as List<Map<String, dynamic>>;
+            _liveMapError = null;
+            _hasLoadedMapData = true;
+          } else {
+            _liveMapError =
+                'Could not refresh map data. Retry when your connection is available.';
+          }
+          _mapLoading = false;
+        });
+      }
     } catch (error, stackTrace) {
-      debugPrint('Failed to load operations data: $error\n$stackTrace');
+      debugPrint('Failed to load Operations data: $error\n$stackTrace');
       if (mounted) {
         setState(() {
           _loadError =
               'Could not refresh Operations. Your last loaded data is still shown. Check the connection and retry.';
           _loading = false;
           _refreshing = false;
+          _mapLoading = false;
         });
       }
     } finally {
@@ -183,17 +202,22 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialSection != oldWidget.initialSection) {
       _section = widget.initialSection.clamp(0, 2);
+      _visitedSections.add(_section);
     }
   }
 
   void _select(int section) {
     if (_section == section) return;
-    setState(() => _section = section);
+    setState(() {
+      _section = section;
+      _visitedSections.add(section);
+    });
   }
 
   void _openRequests(String requestId) {
     setState(() {
       _section = 1;
+      _visitedSections.add(1);
       _focusRequestId = requestId;
       _requestsTabToken++;
     });
@@ -362,35 +386,44 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           child: IndexedStack(
             index: _section,
             children: [
-              OperationsMapPage(
-                user: widget.user,
-                embedded: true,
-                liveRequests: _liveRequests,
-                liveDonors: _liveDonors,
-                liveDrives: _liveDrives,
-                liveFacilityRows: _liveFacilityRows,
-                liveUsers: _liveUsers,
-                liveResponsesByRequestId: _liveResponsesByRequestId,
-                liveMapError: _liveMapError,
-                onRefresh: _refreshOperations,
-                onOpenRequests: _openRequests,
-                onOpenUsers: widget.onOpenUsers,
-                onOpenMessages: widget.onOpenMessages,
-                // Do NOT add liveRequests/liveUnits here yet
-              ),
-              InventoryManagementPage(
-                currentUser: widget.user,
-                embedded: true,
-                openRequestsToken: _requestsTabToken,
-                focusRequestId: _focusRequestId,
-                liveRequests: _liveRequests,
-                liveUnits: _liveUnits,
-                liveUsers: _liveUsers,
-                liveRemovedUnits: _liveRemovedUnits,
-                liveResponsesByRequestId: _liveResponsesByRequestId,
-                onRequestChanged: _refreshOperations,
-              ),
-              DriveManagementPage(currentUser: widget.user, embedded: true),
+              if (_visitedSections.contains(0))
+                OperationsMapPage(
+                  user: widget.user,
+                  embedded: true,
+                  liveRequests: _liveRequests,
+                  liveDonors: _liveDonors,
+                  liveDrives: _liveDrives,
+                  liveFacilityRows: _liveFacilityRows,
+                  liveUsers: _liveUsers,
+                  liveResponsesByRequestId: _liveResponsesByRequestId,
+                  liveMapError: _liveMapError,
+                  liveMapLoading: _mapLoading,
+                  onRefresh: _refreshOperations,
+                  onOpenRequests: _openRequests,
+                  onOpenUsers: widget.onOpenUsers,
+                  onOpenMessages: widget.onOpenMessages,
+                )
+              else
+                const SizedBox.shrink(),
+              if (_visitedSections.contains(1))
+                InventoryManagementPage(
+                  currentUser: widget.user,
+                  embedded: true,
+                  openRequestsToken: _requestsTabToken,
+                  focusRequestId: _focusRequestId,
+                  liveRequests: _liveRequests,
+                  liveUnits: _liveUnits,
+                  liveUsers: _liveUsers,
+                  liveRemovedUnits: _liveRemovedUnits,
+                  liveResponsesByRequestId: _liveResponsesByRequestId,
+                  onRequestChanged: _refreshOperations,
+                )
+              else
+                const SizedBox.shrink(),
+              if (_visitedSections.contains(2))
+                DriveManagementPage(currentUser: widget.user, embedded: true)
+              else
+                const SizedBox.shrink(),
             ],
           ),
         ),
