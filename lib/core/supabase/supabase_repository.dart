@@ -20,6 +20,8 @@ import 'package:supabase_flutter/supabase_flutter.dart'
         GoTrueClientSignInProvider,
         OAuthProvider,
         PostgresChangeEvent,
+        PostgresChangeFilter,
+        PostgresChangeFilterType,
         SupabaseClient;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -207,6 +209,39 @@ class SupabaseRepository {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'profiles',
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+
+    return () async {
+      await c.removeChannel(channel);
+    };
+  }
+
+  /// Watches one authenticated conversation so open chat views receive new
+  /// messages and moderation updates without polling the entire message table.
+  Future<void> Function() listenToChatThread({
+    required String threadId,
+    required void Function() onChange,
+  }) {
+    final c = client;
+    if (c == null) {
+      throw StateError(
+        'Chat Realtime subscriptions require a SupabaseClient.',
+      );
+    }
+
+    final channel = c
+        .channel('tabang:chat:$threadId')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_messages',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'thread_id',
+            value: threadId,
+          ),
           callback: (_) => onChange(),
         )
         .subscribe();
