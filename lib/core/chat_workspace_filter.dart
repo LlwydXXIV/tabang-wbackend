@@ -1,7 +1,7 @@
 import 'models.dart';
 
 /// Separates staff/admin conversations from community support conversations.
-enum ChatWorkspaceScope { all, community, communitySupport, staffAdmin }
+enum ChatWorkspaceScope { all, community, communitySupport, staffAdmin, faqNeeds }
 
 /// Filters threads by the role of the other participant.
 ///
@@ -23,10 +23,10 @@ List<ChatThread> filterChatThreadsForWorkspace({
     if (thread.isGroup) {
       final name = (thread.groupName ?? '').trim().toLowerCase();
       if (name == 'faq & needs') {
-        // Membership is per reporter in the database. Community accounts see
-        // their own support room beside community chats; staff/admin see those
-        // private support rooms in the internal workspace.
-        return scope == ChatWorkspaceScope.staffAdmin ||
+        // Each reporter has a private group. Community accounts see only their
+        // own support thread in Community; staff/admin review them in a
+        // dedicated FAQ & Needs workspace, not in internal staff chat.
+        return scope == ChatWorkspaceScope.faqNeeds ||
             scope == ChatWorkspaceScope.communitySupport;
       }
       return scope == ChatWorkspaceScope.staffAdmin && name == 'staff & admin';
@@ -40,6 +40,8 @@ List<ChatThread> filterChatThreadsForWorkspace({
 
     return scope == ChatWorkspaceScope.staffAdmin
         ? otherRole.isAdminSide
+        : scope == ChatWorkspaceScope.faqNeeds
+        ? false
         : !otherRole.isAdminSide;
   }).toList(growable: false);
 }
