@@ -201,8 +201,8 @@ class RequestDocumentRow extends StatelessWidget {
           insetPadding: const EdgeInsets.all(12),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            width: math.min(size.width - 24, 1100),
-            height: math.min(size.height - 24, 900),
+            width: math.min(size.width - 24, 1100.0).toDouble(),
+            height: math.min(size.height - 24, 900.0).toDouble(),
             child: Column(
               children: [
                 _viewerHeader(dialogContext, document.fileName),
@@ -241,8 +241,8 @@ class RequestDocumentRow extends StatelessWidget {
           insetPadding: const EdgeInsets.all(12),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            width: math.min(size.width - 24, 1100),
-            height: math.min(size.height - 24, 900),
+            width: math.min(size.width - 24, 1100.0).toDouble(),
+            height: math.min(size.height - 24, 900.0).toDouble(),
             child: Column(
               children: [
                 _viewerHeader(dialogContext, document.fileName),
