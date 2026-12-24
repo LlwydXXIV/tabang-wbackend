@@ -23,10 +23,10 @@ AppUser _donor({
 
 void main() {
   final donors = <AppUser>[
-    _donor(id: '1', barangay: 'Zone 1', bloodType: BloodType.aPositive),
-    _donor(id: '2', barangay: 'Zone 2', bloodType: BloodType.oNegative),
+    _donor(id: '1', barangay: 'Zone 1', bloodType: BloodType.aPos),
+    _donor(id: '2', barangay: 'Zone 2', bloodType: BloodType.oNeg),
     _donor(id: '3', barangay: 'Zone 1'),
-    _donor(id: '4', barangay: 'Zone 3', bloodType: BloodType.aPositive),
+    _donor(id: '4', barangay: 'Zone 3', bloodType: BloodType.aPos),
   ];
 
   group('filterOperationsDonors', () {
@@ -39,7 +39,7 @@ void main() {
     test('blood type filter returns only exact matches', () {
       final result = filterOperationsDonors(
         donors: donors,
-        bloodType: BloodType.aPositive,
+        bloodType: BloodType.aPos,
       );
 
       expect(result.map((donor) => donor.id), ['1', '4']);
@@ -48,7 +48,7 @@ void main() {
     test('barangay and blood type filters combine', () {
       final result = filterOperationsDonors(
         donors: donors,
-        bloodType: BloodType.aPositive,
+        bloodType: BloodType.aPos,
         barangay: 'Zone 1',
       );
 
