@@ -636,7 +636,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 s != UnitStatus.reserved &&
                 s != UnitStatus.expired &&
                 !(s == UnitStatus.available && unit.isExpiredAt(now)) &&
-                !(s == UnitStatus.dispatched && unit.isExpiredAt(now)),
+                !(s == UnitStatus.dispatched &&
+                    (effective == UnitStatus.expired || unit.isExpiredAt(now))),
           )
           .map(
             (s) => PopupMenuItem(
