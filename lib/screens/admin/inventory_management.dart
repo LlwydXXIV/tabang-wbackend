@@ -612,9 +612,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         : (remaining.inMinutes / total.inMinutes).clamp(0.0, 1.0).toDouble();
 
     final menu = PopupMenuButton<UnitStatus>(
-      tooltip: 'Change status',
+      tooltip: unit.reservedBy == null
+          ? 'Change status'
+          : 'Release the reservation before changing status',
       icon: Icon(Icons.more_horiz, size: 18, color: context.textMuted),
-      onSelected: (status) => _changeUnitStatus(unit, status),
+      onSelected: unit.reservedBy == null
+          ? (status) => _changeUnitStatus(unit, status)
+          : null,
       itemBuilder: (context) => UnitStatus.values
           .where(
             (s) =>
