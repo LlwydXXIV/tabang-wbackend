@@ -73,6 +73,8 @@ class _ChatPageState extends State<ChatPage> {
   bool _liveLoading = false;
   String? _liveError;
   bool _liveSending = false;
+  Future<void> Function()? _detachLiveThread;
+  String? _realtimeThreadId;
 
   String? _selectedThreadId;
   String _query = '';
@@ -119,6 +121,35 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  void _watchLiveThread(String? threadId) {
+    if (_realtimeThreadId == threadId) return;
+    _realtimeThreadId = threadId;
+
+    final previous = _detachLiveThread;
+    _detachLiveThread = null;
+    if (previous != null) unawaited(previous());
+
+    if (threadId == null || !AppRepository.isLive) return;
+    try {
+      _detachLiveThread = AppRepository.supabase?.listenToChatThread(
+        threadId: threadId,
+        onChange: () => _refreshLiveThread(threadId),
+      );
+    } catch (error) {
+      debugPrint('Could not subscribe to chat updates: $error');
+    }
+  }
+
+  void _refreshLiveThread(String threadId) {
+    if (!mounted || _selectedThreadId != threadId) return;
+    unawaited(() async {
+      await _loadLiveThreads(selectThreadId: threadId);
+      if (!mounted || _selectedThreadId != threadId) return;
+      final thread = _liveThread(threadId);
+      if (thread != null) await _markLiveThreadRead(thread);
+    }());
+  }
+
   @override
   void didUpdateWidget(ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -138,6 +169,9 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.dispose();
     _liveComposer.dispose();
     OfflineSyncService.instance.removeListener(_onOfflineStateChanged);
+    final detach = _detachLiveThread;
+    _detachLiveThread = null;
+    if (detach != null) unawaited(detach());
     super.dispose();
   }
 
@@ -208,6 +242,7 @@ class _ChatPageState extends State<ChatPage> {
           _selectedThreadId = null;
         }
       });
+      _watchLiveThread(_selectedThreadId);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -724,6 +759,7 @@ class _ChatPageState extends State<ChatPage> {
                                   : null,
                               onTap: () {
                                 setState(() => _selectedThreadId = thread.id);
+                                _watchLiveThread(thread.id);
                                 _markLiveThreadRead(thread);
                               },
                             );
@@ -744,8 +780,10 @@ class _ChatPageState extends State<ChatPage> {
                         leading: compact
                             ? IconButton(
                                 icon: const Icon(Icons.arrow_back),
-                                onPressed: () =>
-                                    setState(() => _selectedThreadId = null),
+                                onPressed: () {
+                                  setState(() => _selectedThreadId = null);
+                                  _watchLiveThread(null);
+                                },
                               )
                             : _liveThreadAvatar(selected, size: 42),
                         title: Text(
