@@ -189,6 +189,26 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                           onSelect: _select,
                         ),
                       ),
+                      if (AppRepository.isLive) ...[
+                        const SizedBox(width: TabangSpace.sm),
+                        IconButton(
+                          tooltip: 'Refresh operations',
+                          onPressed: _loading ? null : _loadLiveData,
+                          icon: const Icon(Icons.refresh, size: 18),
+                          style: IconButton.styleFrom(
+                            foregroundColor: context.textMuted,
+                            side: BorderSide(color: context.border),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                TabangRadius.sm,
+                              ),
+                            ),
+                            padding: const EdgeInsets.all(8),
+                            minimumSize: const Size(38, 38),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: TabangSpace.sm),
                       IconButton(
                         key: const ValueKey('hideOperationSections'),
