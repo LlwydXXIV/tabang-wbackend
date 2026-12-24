@@ -260,10 +260,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         _Faq(
           'What happens after I respond to a request?',
           'Your response is an offer, not a fulfilled unit. The requester sees '
-              'your alias, optional message and eligibility, then must chat '
-              'with you before selecting a donor. Selection opens a private '
-              'coordination thread. Only chapter staff can mark the request '
-              'fulfilled after the donation is recorded.',
+              'your selected public label, optional message and eligibility, '
+              'then must chat with you before selecting a donor. Selection opens '
+              'a private coordination thread. Only chapter staff can mark the '
+              'request fulfilled after the donation is recorded.',
         ),
         _Faq(
           'What does "compatible donors available" mean?',
