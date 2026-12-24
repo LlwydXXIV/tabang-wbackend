@@ -2,19 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../core/models.dart';
-import '../../core/chat_workspace_filter.dart';
 import '../../core/app_repo.dart';
+import '../../core/chat_workspace_filter.dart';
+import '../../core/models.dart';
 import '../../core/offline_sync_service.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
-import '../../widgets/layout.dart';
-import '../../widgets/common.dart';
 import '../../widgets/chapter_identity.dart';
+import '../../widgets/common.dart';
 import '../../widgets/illustrations.dart';
+import '../../widgets/layout.dart';
+import '../../widgets/offline_status_banner.dart';
 import '../../widgets/photo.dart';
 import '../../widgets/user_record_dialog.dart';
-import '../../widgets/offline_status_banner.dart';
 
 /// How the conversation list is ordered. Both modes sort the chapter thread
 /// alongside people; it is an organization, not an exception to the list.
@@ -79,6 +79,9 @@ class _ChatPageState extends State<ChatPage> {
   bool _liveSending = false;
   Future<void> Function()? _detachLiveThreads;
   String _realtimeThreadIdsKey = '';
+  bool _liveThreadLoadInFlight = false;
+  bool _liveThreadReloadQueued = false;
+  String? _queuedLiveThreadId;
 
   String? _selectedThreadId;
   String _query = '';
@@ -114,6 +117,7 @@ class _ChatPageState extends State<ChatPage> {
         _liveLoading = false;
         _liveError = 'Connect to the internet to reload conversations.';
       });
+      _watchLiveThreads();
     } else if (offline.isOnline) {
       if (_liveThreads.isEmpty || _liveError != null) {
         unawaited(_loadLiveThreads());
@@ -211,6 +215,13 @@ class _ChatPageState extends State<ChatPage> {
     if (live == null) return;
     final offline = OfflineSyncService.instance;
     if (offline.hasCheckedConnection && !offline.isOnline) return;
+
+    if (_liveThreadLoadInFlight) {
+      _liveThreadReloadQueued = true;
+      if (selectThreadId != null) _queuedLiveThreadId = selectThreadId;
+      return;
+    }
+    _liveThreadLoadInFlight = true;
     if (mounted) {
       setState(() {
         _liveLoading = true;
@@ -273,7 +284,16 @@ class _ChatPageState extends State<ChatPage> {
         _liveLoading = false;
         _liveError = 'Could not load conversations. Check your internet connection.';
       });
+      _watchLiveThreads();
       unawaited(OfflineSyncService.instance.checkNow());
+    } finally {
+      _liveThreadLoadInFlight = false;
+      if (mounted && _liveThreadReloadQueued) {
+        _liveThreadReloadQueued = false;
+        final queuedThreadId = _queuedLiveThreadId;
+        _queuedLiveThreadId = null;
+        unawaited(_loadLiveThreads(selectThreadId: queuedThreadId));
+      }
     }
   }
 
