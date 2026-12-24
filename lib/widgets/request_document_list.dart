@@ -314,33 +314,45 @@ class RequestDocumentRow extends StatelessWidget {
   void _showPreview(BuildContext context, ImageProvider preview) {
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          document.kind,
-          style: const TextStyle(fontSize: 15),
-          overflow: TextOverflow.ellipsis,
-        ),
-        content: SizedBox(
-          width: 560,
-          child: InteractiveViewer(
-            maxScale: 4,
-            child: Image(
-              image: preview,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Padding(
-                padding: EdgeInsets.all(TabangSpace.lg),
-                child: Text('This attachment could not be previewed.'),
-              ),
+      builder: (dialogContext) {
+        final size = MediaQuery.sizeOf(dialogContext);
+        final viewerWidth = math.min(size.width - 24, 1100.0).toDouble();
+        final viewerHeight = math.min(size.height - 24, 900.0).toDouble();
+        return Dialog(
+          insetPadding: const EdgeInsets.all(12),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            width: viewerWidth,
+            height: viewerHeight,
+            child: Column(
+              children: [
+                _viewerHeader(dialogContext, document.fileName),
+                Expanded(
+                  child: InteractiveViewer(
+                    minScale: 0.5,
+                    maxScale: 6,
+                    boundaryMargin: const EdgeInsets.all(48),
+                    child: Center(
+                      child: Image(
+                        image: preview,
+                        width: viewerWidth - 32,
+                        height: viewerHeight - 72,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Padding(
+                          padding: EdgeInsets.all(TabangSpace.lg),
+                          child: Text(
+                            'This attachment could not be previewed.',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
