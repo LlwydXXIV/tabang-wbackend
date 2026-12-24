@@ -811,8 +811,9 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         // overlays only when their size has visibly changed.
                         // This avoids rebuilding the map root during a pinch.
                         _syncScale(camera);
-                        if ((camera.zoom - _zoomNotifier.value).abs() >= 0.2) {
-                          _zoomNotifier.value = camera.zoom;
+                        final zoomBucket = camera.zoom.floorToDouble();
+                        if (_zoomNotifier.value != zoomBucket) {
+                          _zoomNotifier.value = zoomBucket;
                         }
                       },
                       // Gesture-start / gesture-end drive the panel fade, so the panels come
