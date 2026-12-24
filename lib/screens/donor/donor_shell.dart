@@ -382,11 +382,12 @@ class _DonorShellState extends State<DonorShell> {
     );
   }
 
-  void _openHelp() {
+  void _openHelp({int initialTab = 0}) {
     _pushPage(
       'About & Help',
       AboutHelpPage(
         user: widget.user,
+        initialTab: initialTab,
         onOpenMessages: () => _openMessagesFromPushedPage(),
         onOpenConversation: _openConversationFromPushedPage,
       ),
@@ -438,6 +439,7 @@ class _DonorShellState extends State<DonorShell> {
           user: widget.user,
           allowNewConversation: true,
           initialThreadId: _chatInitialThreadId,
+          onOpenFaqNeeds: () => _openHelp(initialTab: 1),
         );
       case 5:
         return DonorHubPage(
