@@ -145,6 +145,71 @@ void main() {
       repo = SupabaseRepository(auth: _StubAuth(), rpc: rpc);
     });
 
+    test('addBloodUnit maps the returned server-created row', () async {
+      rpc.response = {
+        'barcode': 'RBC-AB12CD34-O_POS',
+        'blood_type': 'O_POS',
+        'component': 'PACKED_RBC',
+        'storage_bay': 'Fridge A · Shelf 2',
+        'status': 'available',
+        'collected_on': '2026-12-24',
+        'expires_on': '2027-02-04T00:00:00Z',
+        'reserved_by': null,
+        'reservation_note': null,
+        'reserved_at': null,
+      };
+
+      final unit = await repo.addBloodUnit(
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: ' Fridge A · Shelf 2 ',
+        collectedOn: DateTime(2026, 12, 24),
+      );
+
+      expect(unit.barcode, 'RBC-AB12CD34-O_POS');
+      expect(unit.bloodType, BloodType.oPos);
+      expect(unit.status, UnitStatus.available);
+      expect(rpc.calls.single.fn, 'add_blood_unit');
+      expect(rpc.calls.single.params, {
+        'p_blood_type': 'O_POS',
+        'p_component': 'PACKED_RBC',
+        'p_storage_bay': 'Fridge A · Shelf 2',
+        'p_collected_on': '2026-12-24',
+        'p_barcode': null,
+      });
+    });
+
+    test('inventory status, removal and restoration use protected RPCs', () async {
+      rpc.response = true;
+
+      expect(
+        await repo.setBloodUnitStatus('RBC-001', UnitStatus.quarantined),
+        isTrue,
+      );
+      expect(rpc.calls.last.fn, 'set_blood_unit_status');
+      expect(rpc.calls.last.params, {
+        'p_barcode': 'RBC-001',
+        'p_status': 'quarantined',
+      });
+
+      expect(await repo.removeBloodUnit('RBC-001'), isTrue);
+      expect(rpc.calls.last.fn, 'remove_blood_unit');
+      expect(rpc.calls.last.params, {'p_barcode': 'RBC-001'});
+
+      expect(
+        await repo.restoreRemovedBloodUnit(
+          'RBC-001',
+          newBarcode: 'RBC-002',
+        ),
+        isTrue,
+      );
+      expect(rpc.calls.last.fn, 'restore_removed_blood_unit');
+      expect(rpc.calls.last.params, {
+        'p_barcode': 'RBC-001',
+        'p_new_barcode': 'RBC-002',
+      });
+    });
+
     test('verifyRequest sends verify_request', () async {
       rpc.response = true;
       await repo.verifyRequest('REQ-001', actorId: 'USR-010');
@@ -907,6 +972,68 @@ void main() {
         expect(reader.calls.single.table, 'requests');
       },
     );
+  });
+
+  group('SupabaseRepository — live staff dashboard reads', () {
+    late FakePostgrestReader reader;
+    late SupabaseRepository repo;
+    setUp(() {
+      reader = FakePostgrestReader();
+      repo = SupabaseRepository(
+        auth: _StubAuth(),
+        rpc: FakeRpcExecutor(),
+        reader: reader,
+      );
+    });
+
+    test('fetchReadinessTargets reads the configured live row', () async {
+      reader.tables['readiness_targets'] = [
+        {
+          'id': 1,
+          'unit_target': 32,
+          'donor_target': 20,
+          'request_pressure_cap': 16,
+          'community_target': 60,
+        },
+      ];
+
+      final targets = await repo.fetchReadinessTargets();
+
+      expect(targets.unitTarget, 32);
+      expect(targets.donorTarget, 20);
+      expect(targets.requestPressureCap, 16);
+      expect(targets.communityTarget, 60);
+      expect(reader.calls.single.table, 'readiness_targets');
+      expect(reader.calls.single.eq, {'id': 1});
+      expect(reader.calls.single.limit, 1);
+    });
+
+    test('setReadinessTargetsLive calls the admin RPC', () async {
+      final rpc = FakeRpcExecutor()..response = true;
+      repo = SupabaseRepository(
+        auth: _StubAuth(),
+        rpc: rpc,
+        reader: reader,
+      );
+
+      final saved = await repo.setReadinessTargetsLive(
+        const ReadinessTargets(
+          unitTarget: 35,
+          donorTarget: 22,
+          requestPressureCap: 14,
+          communityTarget: 65,
+        ),
+      );
+
+      expect(saved, isTrue);
+      expect(rpc.calls.single.fn, 'set_readiness_targets');
+      expect(rpc.calls.single.params, {
+        'p_unit': 35,
+        'p_donor': 22,
+        'p_request_cap': 14,
+        'p_community': 65,
+      });
+    });
   });
 
   group('SupabaseRepository — seed getters (3c)', () {
