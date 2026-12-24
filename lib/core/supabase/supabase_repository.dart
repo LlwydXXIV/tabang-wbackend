@@ -1873,25 +1873,8 @@ class SupabaseRepository {
   }) => _missing('select_donor_response');
   bool reopenFulfilledRequest(String requestId, {required String actorId}) =>
       _missing('reopen_request');
-  void setUnitStatus(String barcode, UnitStatus status, {String? actorId}) =>
-      _missing('set_unit_status');
   bool cancelReservation({required String barcode, required String userId}) =>
       _missing('release_unit');
-  bool removeBloodUnit(String barcode, {required String actorId}) =>
-      _missing('remove_unit');
-  bool restoreRemovedUnit(
-    String barcode, {
-    required String actorId,
-    String? newBarcode,
-  }) => _missing('restore_unit');
-  BloodUnit? addBloodUnit({
-    required String actorId,
-    required BloodType bloodType,
-    required BloodComponent component,
-    required String storageBay,
-    DateTime? collectedOn,
-    String? barcode,
-  }) => _missing('add_blood_unit');
   ChatThread? startConversation({
     required String initiatorId,
     required String otherId,
