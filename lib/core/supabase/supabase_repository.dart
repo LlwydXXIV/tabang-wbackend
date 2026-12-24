@@ -600,6 +600,115 @@ class SupabaseRepository {
     );
   }
 
+  /// Staff queue of donor applications. RLS on donor_applications limits
+  /// this read to the applicant and active staff; this method is staff-only.
+  Future<List<DonorApplication>> donorApplicationsForStaff() async {
+    if (auth.currentUser?.id == null) {
+      throw StateError('Sign in before reviewing donor registrations.');
+    }
+    final rows = await _resolvedReader.select(
+      'donor_applications',
+      orderBy: 'submitted_at',
+      ascending: false,
+    );
+    return rows
+        .map(RowMappers.donorApplicationFromRow)
+        .toList(growable: false);
+  }
+
+  Future<bool> decideDonorApplication({
+    required String applicationId,
+    required DonorApplicationStatus status,
+    String? note,
+    List<String>? requestedDocuments,
+  }) async {
+    final result = await rpc.call(
+      'decide_donor_application',
+      params: {
+        'p_application_id': applicationId,
+        'p_status': EnumMaps.donorApplicationStatusToDb[status],
+        'p_note': note,
+        'p_requested_documents': requestedDocuments,
+      },
+    );
+    return result == true;
+  }
+
+  Future<List<AccountWarning>> accountWarningsFor(String userId) async {
+    final rows = await _resolvedReader.select(
+      'account_warnings',
+      eq: {'user_id': userId},
+      orderBy: 'issued_at',
+      ascending: false,
+    );
+    return rows
+        .where((row) => row['revoked_at'] == null)
+        .map(RowMappers.accountWarningFromRow)
+        .toList(growable: false);
+  }
+
+  Future<List<ActivityEvent>> activityForUser(String userId) async {
+    final rows = await _resolvedReader.select(
+      'activity_events',
+      eq: {'subject_id': userId},
+      orderBy: 'created_at',
+      ascending: false,
+      limit: 6,
+    );
+    return rows
+        .map(RowMappers.activityEventFromRow)
+        .toList(growable: false);
+  }
+
+  Future<bool> setDonorComponentsLive({
+    required String userId,
+    required List<BloodComponent> components,
+  }) async {
+    final result = await rpc.call(
+      'set_donor_components',
+      params: {
+        'p_user_id': userId,
+        'p_components': components
+            .map((component) => EnumMaps.bloodComponentToDb[component])
+            .toList(growable: false),
+      },
+    );
+    return result == true;
+  }
+
+  Future<bool> updateDonationWindowLive({
+    required String userId,
+    required DateTime lastDonationDate,
+    required BloodComponent component,
+  }) async {
+    final result = await rpc.call(
+      'update_donation_window',
+      params: {
+        'p_user_id': userId,
+        'p_last_donation_date':
+            lastDonationDate.toIso8601String().split('T').first,
+        'p_component': EnumMaps.bloodComponentToDb[component],
+      },
+    );
+    return result == true;
+  }
+
+  Future<bool> recordDonationLive({
+    required String userId,
+    required BloodComponent component,
+    String? notes,
+  }) async {
+    final result = await rpc.call(
+      'record_donation',
+      params: {
+        'p_donor_id': userId,
+        'p_component': EnumMaps.bloodComponentToDb[component],
+        'p_notes': notes,
+      },
+    );
+    return result == true;
+  }
+
   /// Changes the signed-in donor's directory availability and refreshes the
   /// protected donor projection on the server.
   Future<AppUser> setDonorAvailabilityLive(bool isAvailable) async {
