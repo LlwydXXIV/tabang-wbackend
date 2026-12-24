@@ -1314,7 +1314,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   _AboutChip('Voluntary & unpaid'),
                   _AboutChip('RA 7719 aligned'),
                   _AboutChip('RA 10173 privacy'),
-                  _AboutChip('Offline-first'),
+                  _AboutChip('Offline-capable'),
                 ],
               ),
             ],
