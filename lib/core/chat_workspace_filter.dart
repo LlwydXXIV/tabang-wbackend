@@ -18,8 +18,14 @@ List<ChatThread> filterChatThreadsForWorkspace({
 
   return threads.where((thread) {
     if (thread.isGroup) {
-      return scope == ChatWorkspaceScope.staffAdmin &&
-          (thread.groupName ?? '').trim().toLowerCase() == 'staff & admin';
+      final name = (thread.groupName ?? '').trim().toLowerCase();
+      if (name == 'faq & needs') {
+        // A community user sees only their own support room because the
+        // server creates membership per reporter. Staff/admin see that same
+        // room in their internal workspace.
+        return true;
+      }
+      return scope == ChatWorkspaceScope.staffAdmin && name == 'staff & admin';
     }
 
     final otherId = thread.participantAId == userId
