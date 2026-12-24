@@ -1191,13 +1191,16 @@ void main() {
         reportedUserId: 'USR-001',
         reason: 'Other',
       );
-      expect(report.reporterAlias, 'recipient0009');
+      expect(
+        report.reporterAlias,
+        repo.userById('USR-009')!.stablePublicHandle,
+      );
 
       final reporter = repo.userById('USR-009')!;
       repo.updateUser(reporter.copyWith(showRealName: true));
       expect(
         repo.reports.singleWhere((item) => item.id == report.id).reporterAlias,
-        'recipient0009',
+        reporter.stablePublicHandle,
       );
     });
   });
