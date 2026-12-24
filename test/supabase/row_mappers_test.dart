@@ -320,5 +320,44 @@ void main() {
       expect(t.groupName, 'Staff room');
       expect(t.memberIds.length, 3);
     });
+
+    test('userReportFromRow maps a community moderation report', () {
+      final report = RowMappers.userReportFromRow({
+        'id': 'report-1',
+        'reporter_id': 'reporter-1',
+        'reported_user_id': 'reported-1',
+        'reporter_alias_snapshot': 'Reporter',
+        'reported_alias_snapshot': 'Reported',
+        'reason': 'Harassment',
+        'details': 'Repeated unwanted messages.',
+        'thread_id': 'thread-1',
+        'status': 'open',
+        'created_at': '2026-12-24T09:30:00Z',
+      });
+
+      expect(report.reporterAlias, 'Reporter');
+      expect(report.reportedUserId, 'reported-1');
+      expect(report.status, ReportStatus.open);
+      expect(report.details, 'Repeated unwanted messages.');
+    });
+
+    test('projectFeedbackFromRow maps the separate admin report queue', () {
+      final feedback = RowMappers.projectFeedbackFromRow({
+        'id': 'feedback-1',
+        'reporter_id': 'reporter-1',
+        'reporter_alias_snapshot': 'Donor #12',
+        'category': 'System issue',
+        'message': 'The request form does not submit.',
+        'status': 'reviewing',
+        'admin_note': 'Reproduced on web.',
+        'created_at': '2026-12-24T09:30:00Z',
+        'reviewed_at': '2026-12-24T10:00:00Z',
+      });
+
+      expect(feedback.reporterAlias, 'Donor #12');
+      expect(feedback.status, ProjectFeedbackStatus.reviewing);
+      expect(feedback.adminNote, 'Reproduced on web.');
+      expect(feedback.message, contains('request form'));
+    });
   });
 }
