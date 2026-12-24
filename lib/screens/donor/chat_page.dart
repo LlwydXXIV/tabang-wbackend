@@ -2218,7 +2218,7 @@ class _ChatPageState extends State<ChatPage> {
                   // Staff/admin conversations still hide the alias, but the
                   // chapter record is one tap away so staff can act on it.
                   IconButton(
-                    tooltip: 'Show details for ${other.alias}',
+                    tooltip: 'Show details for ${other.mapHandle}',
                     icon: const Icon(Icons.badge_outlined, size: 17),
                     onPressed: () => showUserRecordDialog(context, other),
                   ),
@@ -2407,7 +2407,7 @@ class _ChatPageState extends State<ChatPage> {
                         child: Text(
                           _sendAsChapter
                               ? 'Sending as the PRC chapter identity'
-                              : 'Sending as ${widget.user.alias} · '
+                              : 'Sending as ${widget.user.mapHandle} · '
                                     '${widget.user.role.label}',
                           style: TextStyle(
                             fontSize: 11.5,
