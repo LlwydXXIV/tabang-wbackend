@@ -842,7 +842,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               },
               child: const Text('Release to stock'),
             ),
-          if (widget.currentUser.role.canManageInventory)
+          if (widget.currentUser.role.canManageInventory &&
+              unit.reservedBy == null)
             TextButton(
               onPressed: () async {
                 try {
@@ -1895,7 +1896,6 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => _AddUnitDialog(
-        actorId: widget.currentUser.id,
         onAdd: (bloodType, component, storageBay, collectedOn, barcode) async {
           if (AppRepository.isLive) {
             return AppRepository.supabase!.addBloodUnit(
@@ -1957,9 +1957,9 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
 /// Dialog that collects a new bag and calls [TabangRepository.addBloodUnit].
 class _AddUnitDialog extends StatefulWidget {
-  const _AddUnitDialog({required this.actorId, required this.onAdded});
+  const _AddUnitDialog({required this.onAdd, required this.onAdded});
 
-  final String actorId;
+  
   final Future<BloodUnit?> Function(
     BloodType bloodType,
     BloodComponent component,
@@ -1974,7 +1974,6 @@ class _AddUnitDialog extends StatefulWidget {
 }
 
 class _AddUnitDialogState extends State<_AddUnitDialog> {
-  final TabangRepository _repo = TabangRepository.instance;
   final TextEditingController _bay = TextEditingController();
   final TextEditingController _barcode = TextEditingController();
 
