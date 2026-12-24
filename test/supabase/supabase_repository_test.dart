@@ -1070,7 +1070,12 @@ void main() {
         },
       ];
 
-      final applications = await repo.donorApplicationsForStaff();
+      final staffRepo = SupabaseRepository(
+        auth: _StubAuth(activeUser: _authUser('staff-1')),
+        rpc: FakeRpcExecutor(),
+        reader: reader,
+      );
+      final applications = await staffRepo.donorApplicationsForStaff();
 
       expect(applications, hasLength(1));
       expect(applications.single.id, 'application-1');
