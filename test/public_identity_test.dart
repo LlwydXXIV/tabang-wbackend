@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabang/core/models.dart';
+import 'package:tabang/core/supabase/row_mappers.dart';
 
 void main() {
   group('public identity labels', () {
@@ -30,10 +31,10 @@ void main() {
       expect(user().mapHandle, 'user#A1B2C3D4E5F6');
     });
 
-    test('uses the real name only after explicit opt-in', () {
+    test('uses the chosen username only after explicit opt-in', () {
       expect(
         user(showRealName: true).mapHandle,
-        'Sample Middle Donor',
+        'Friendly nickname',
       );
       expect(user(showRealName: false).mapHandle, 'user#A1B2C3D4E5F6');
     });
@@ -59,16 +60,16 @@ void main() {
       expect(
         user(
           showRealName: true,
-          publicDisplayName: 'Sample Middle Donor',
+          publicDisplayName: 'Friendly nickname',
         ).mapHandle,
-        'Sample Middle Donor',
+        'Friendly nickname',
       );
     });
 
     test('drops a stale projected label when the preference changes', () {
       final realNameProjection = user(
         showRealName: true,
-        publicDisplayName: 'Sample Middle Donor',
+        publicDisplayName: 'Friendly nickname',
       );
       expect(realNameProjection.copyWith(showRealName: false).mapHandle,
           'user#A1B2C3D4E5F6');
@@ -78,10 +79,20 @@ void main() {
       );
       expect(
         privateProjection.copyWith(showRealName: true).mapHandle,
-        'Sample Middle Donor',
+        'Friendly nickname',
       );
     });
 
+    test('maps the public directory username into the donor label', () {
+      final donor = RowMappers.donorFromPublicDirectoryRow({
+        'user_id': '11111111-1111-1111-1111-111111111111',
+        'display_name': 'Friendly nickname',
+        'blood_type': 'O_POS',
+        'barangay': 'Zone 1',
+        'photo_path': null,
+      });
+      expect(donor.mapHandle, 'Friendly nickname');
+    });
     test('falls back to a generic user ID when older data has no handle', () {
       expect(user(publicHandle: null).mapHandle, 'user#000000000001');
     });

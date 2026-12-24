@@ -139,6 +139,17 @@ void main() {
       expect(contact.photoAsset, 'user-123/avatar.png');
     });
 
+    test('public donor display_name carries an opted-in username', () {
+      final donor = RowMappers.donorFromPublicDirectoryRow({
+        'user_id': '11111111-1111-1111-1111-111111111111',
+        'display_name': 'chosen.username',
+        'blood_type': 'O_POS',
+        'barangay': 'Zone 1',
+        'photo_path': null,
+      });
+
+      expect(donor.mapHandle, 'chosen.username');
+    });
     test('public donor row carries only eligible map data', () {
       final donor = RowMappers.donorFromPublicDirectoryRow({
         'user_id': '11111111-1111-1111-1111-111111111111',

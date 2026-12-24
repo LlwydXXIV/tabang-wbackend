@@ -966,12 +966,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         // Keep the street-map imagery identical in both themes.
                         // Dark mode changes the surrounding canvas and vector
                         // overlays, not the familiar land, water and road tiles.
-                        RepaintBoundary(
-                          child: ColorFiltered(
-                            colorFilter: ColorFilter.matrix(
-                              DigosMapColors.lightTileFilter,
-                            ),
-                            child: TileLayer(
+                        TileLayer(
                             // OSM-France's world-wide style, served from the
                             // keyless mirror. Unlike the Bretagne mirror used
                             // before, it carries street and place labels outside
@@ -1011,13 +1006,24 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // zoom 18. The tight tile buffers avoid fetching a
                             // second speculative ring around the visible pane.
                             tileProvider: _tileProvider,
+                            // Filter/cache each tile independently. A single
+                            // ColorFiltered around the complete TileLayer
+                            // forces a large off-screen composite to be
+                            // repainted during every pan and pinch frame.
                             tileBuilder: (context, tileWidget, tile) =>
-                                Transform.translate(
-                                  offset: DigosVectorMap.baseMapResidualFor(
-                                    MapCamera.of(context).zoom,
-                                    tile.coordinates.z,
+                                RepaintBoundary(
+                                  child: ColorFiltered(
+                                    colorFilter: ColorFilter.matrix(
+                                      DigosMapColors.lightTileFilter,
+                                    ),
+                                    child: Transform.translate(
+                                      offset: DigosVectorMap.baseMapResidualFor(
+                                        MapCamera.of(context).zoom,
+                                        tile.coordinates.z,
+                                      ),
+                                      child: tileWidget,
+                                    ),
                                   ),
-                                  child: tileWidget,
                                 ),
                             // No per-tile fade animation: with many tiles loading during a
                             // drag the animation pass was visible as stutter.
@@ -1026,8 +1032,6 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // local vector layers keep rendering over the paper background.
                             // No floating offline banner: it covered the legend on
                             // phones and said nothing the map itself did not.
-                            ),
-                          ),
                         ),
 
                       // Inverse mask: hide every tile outside Digos City and
@@ -1294,7 +1298,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
         ? null
         : Map<String, int>.unmodifiable(requestCounts);
     _baseBarangayLayerCache = PolygonLayer(
-      simplificationTolerance: 0.8,
+      simplificationTolerance: 1.15,
       polygons: List<Polygon>.unmodifiable(
         _features.map((feature) => _barangayPolygon(feature, dark, null)),
       ),
@@ -1332,7 +1336,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     // paint ordering as the former three-layer stack: all halos, all interior
     // strokes, then the city outline on top.
     _boundaryLayersCache = PolylineLayer(
-      simplificationTolerance: 0.8,
+      simplificationTolerance: 1.0,
       polylines: List<Polyline>.unmodifiable([
         for (final arc in _internalBorders)
           Polyline(

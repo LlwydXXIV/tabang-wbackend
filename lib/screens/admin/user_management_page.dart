@@ -951,9 +951,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'These users already have accounts; verifying the blood card is '
-            'what lets them donate and appear in the directory. Interview them '
-            'and complete the screening before verifying.',
+            'This queue includes recipients applying to become donors as well as '
+            'existing donors renewing a card. Only a pending application can be '
+            'verified; approval promotes an eligible recipient into the donor role. '
+            'Complete the in-person interview and screening first.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
@@ -1000,8 +1001,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       ),
                     ),
                     Text(
-                      '${user?.alias ?? ''} · form ${application.id} · '
-                      '${formatRelative(application.submittedAt)}',
+                      '${user?.alias ?? ''} · ${user?.role.label ?? 'Account'} applicant · '
+                      'form ${application.id} · ${formatRelative(application.submittedAt)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: context.textMuted),
@@ -1522,6 +1523,17 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
+  Future<void> _printMemberProfile(BuildContext context, AppUser user) async {
+    if (!canPrintMemberDocuments(widget.currentUser.role)) return;
+    try {
+      await printMemberProfilePdf(user);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not prepare the PDF: $error')),
+      );
+    }
+  }
   Widget _buildActions(BuildContext context, AppUser user) {
     if (user.id == widget.currentUser.id) {
       return const StatusPill('This is you', tone: Tone.neutral, dense: true);
@@ -1539,6 +1551,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
             widget.currentUser.role == UserRole.admin);
     final actions = <Widget>[
       _messageButton(context, user),
+      if (canPrintMemberDocuments(widget.currentUser.role))
+        OutlinedButton.icon(
+          onPressed: () => _printMemberProfile(context, user),
+          icon: const Icon(Icons.picture_as_pdf_outlined, size: 14),
+          label: const Text('Print / Save PDF'),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(
+              horizontal: TabangSpace.md,
+              vertical: TabangSpace.sm,
+            ),
+          ),
+        ),
       if (mayFlag)
         OutlinedButton.icon(
           onPressed: () => _showFlagUserDialog(context, user),
@@ -2482,18 +2506,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                         // right-aligned, which read as broken.
                         if (canPrintMemberDocuments(widget.currentUser.role))
                           OutlinedButton.icon(
-                            onPressed: () async {
-                              try {
-                                await printMemberProfilePdf(user);
-                              } catch (error) {
-                                if (!dialogContext.mounted) return;
-                                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                                  TabangSnackBar(
-                                    content: Text('Could not prepare the PDF: $error'),
-                                  ),
-                                );
-                              }
-                            },
+                            onPressed: () => _printMemberProfile(dialogContext, user),
                             icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
                             label: const Text('Print / Save PDF'),
                           ),

@@ -249,7 +249,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
     } catch (_) {
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not update donor availability.')),
+        const TabangSnackBar(content: Text('Could not update donor availability.')),
       );
     }
   }
@@ -274,7 +274,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
     } catch (_) {
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not update your activity status.')),
+        const TabangSnackBar(content: Text('Could not update your activity status.')),
       );
     }
   }

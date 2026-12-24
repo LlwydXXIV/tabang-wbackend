@@ -184,8 +184,76 @@ class SupabaseRepository {
   final SupabaseClient? client;
   final FlutterSecureStorage _profileStorage = FlutterSecureStorage();
 
+  static const _profileSnapshotFields = <String>[
+    'id',
+    'first_name',
+    'middle_name',
+    'last_name',
+    'alias',
+    'public_handle',
+    'show_real_name',
+    'email',
+    'phone',
+    'barangay',
+    'role',
+    'photo_path',
+    'created_at',
+    'status',
+    'warning_count',
+    'suspension_reason',
+    'last_donation_date',
+    'last_donation_component',
+    'total_donations',
+    'is_available',
+    'last_active_at',
+    'blood_card_verified',
+    'blood_type',
+    'birth_date',
+    'weight_kg',
+    'share_barangay',
+    'notify_requests',
+    'notify_chat',
+    'notify_news',
+    'onboarding_completed',
+    'allowed_components',
+  ];
+
   String _profileSnapshotKey(String userId) =>
       'tabang_own_profile_snapshot_$userId';
+
+  Future<void> _cacheProfileSnapshot(Map<String, dynamic> row) async {
+    final uid = auth.currentUser?.id;
+    if (uid == null || row['id'] != uid) return;
+    final snapshot = <String, dynamic>{
+      for (final key in _profileSnapshotFields)
+        if (row.containsKey(key)) key: row[key],
+    };
+    try {
+      await _profileStorage.write(
+        key: _profileSnapshotKey(uid),
+        value: jsonEncode(snapshot),
+      );
+    } catch (_) {
+      // The live profile remains authoritative if secure storage is unavailable.
+    }
+  }
+
+  /// Reads only the current account's encrypted local profile snapshot.
+  /// It contains the fields needed to paint the last signed-in dashboard while
+  /// the network request refreshes it in the background.
+  Future<AppUser?> cachedCurrentUser() async {
+    final uid = auth.currentUser?.id;
+    if (uid == null) return null;
+    try {
+      final raw = await _profileStorage.read(key: _profileSnapshotKey(uid));
+      if (raw == null || raw.isEmpty) return null;
+      final row = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      if (row['id'] != uid) return null;
+      return RowMappers.appUserFromRow(row);
+    } catch (_) {
+      return null;
+    }
+  }
   final PostgrestReader? reader;
   final RequestDocumentStorage? requestDocumentStorage;
   final PublicTableChangeHub? publicChangeHub;
@@ -410,19 +478,10 @@ class SupabaseRepository {
     try {
       return await fetchProfile();
     } catch (error, stackTrace) {
-      // Restore only this account's encrypted, minimal identity snapshot when
-      // the locally persisted Supabase session exists but the backend is down.
-      try {
-        final raw = await _profileStorage.read(
-          key: _profileSnapshotKey(uid),
-        );
-        if (raw != null && raw.isNotEmpty) {
-          final row = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-          if (row['id'] == uid) return RowMappers.appUserFromRow(row);
-        }
-      } catch (_) {
-        // Preserve the original network/profile error below.
-      }
+      // A failed network refresh must not strand a returning user at login
+      // when this device already has that account's encrypted profile.
+      final cached = await cachedCurrentUser();
+      if (cached != null) return cached;
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
@@ -463,41 +522,7 @@ class SupabaseRepository {
         .timeout(const Duration(seconds: 8));
     if (row == null) return null;
 
-    // Cache only basic identity/preferences for the signed-in user. Donor
-    // eligibility, blood data, donation history and other-user rows stay online.
-    final snapshot = <String, dynamic>{
-      for (final key in const [
-        'id',
-        'first_name',
-        'middle_name',
-        'last_name',
-        'alias',
-        'public_handle',
-        'show_real_name',
-        'email',
-        'phone',
-        'barangay',
-        'role',
-        'status',
-        'created_at',
-        'share_barangay',
-        'show_real_name',
-        'public_handle',
-        'notify_requests',
-        'notify_chat',
-        'notify_news',
-        'onboarding_completed',
-      ])
-        if (row.containsKey(key)) key: row[key],
-    };
-    try {
-      await _profileStorage.write(
-        key: _profileSnapshotKey(uid),
-        value: jsonEncode(snapshot),
-      );
-    } catch (_) {
-      // Profile reads still work if secure local storage is unavailable.
-    }
+    await _cacheProfileSnapshot(row);
     return RowMappers.appUserFromRow(row);
   }
 
@@ -506,9 +531,9 @@ class SupabaseRepository {
       'update_own_profile',
       params: RowMappers.appUserToSelfUpdate(user),
     );
-    return RowMappers.appUserFromRow(
-      (result as List).single as Map<String, dynamic>,
-    );
+    final row = (result as List).single as Map<String, dynamic>;
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
   }
 
   /// Changes only the signed-in user's public identity preference. The
@@ -518,9 +543,9 @@ class SupabaseRepository {
       'set_public_identity_visibility',
       params: {'p_show_real_name': showRealName},
     );
-    return RowMappers.appUserFromRow(
-      _singleRpcRow(result, 'set_public_identity_visibility'),
-    );
+    final row = _singleRpcRow(result, 'set_public_identity_visibility');
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
   }
 
   /// Uploads a cropped profile image to the signed-in user's own avatar folder.
@@ -564,9 +589,9 @@ class SupabaseRepository {
       'update_own_profile',
       params: {'p_photo_path': photoPath},
     );
-    return RowMappers.appUserFromRow(
-      _singleRpcRow(result, 'update_own_profile'),
-    );
+    final row = _singleRpcRow(result, 'update_own_profile');
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
   }
 
   /// Verify actual Supabase reachability through the signed-in user's RLS row.
@@ -606,9 +631,9 @@ class SupabaseRepository {
       for (final entry in patch.entries) 'p_${entry.key}': entry.value,
     };
     final result = await rpc.call('update_own_profile', params: params);
-    return RowMappers.appUserFromRow(
-      _singleRpcRow(result, 'update_own_profile'),
-    );
+    final row = _singleRpcRow(result, 'update_own_profile');
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
   }
 
   Future<String> submitChapterFeedback({

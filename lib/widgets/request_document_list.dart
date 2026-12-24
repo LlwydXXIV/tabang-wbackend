@@ -24,6 +24,13 @@ bool isImageRequestDocument(RequestDocument document) {
 bool isPdfRequestDocument(RequestDocument document) =>
     document.fileName.toLowerCase().endsWith('.pdf');
 
+/// Request files contain private member information. Export is available only
+/// to authorized staff/admin accounts and only when an actual preview exists.
+bool canPrintRequestDocument(AppUser? user, RequestDocument document) =>
+    user != null &&
+    canPrintMemberDocuments(user.role) &&
+    document.hasPreview;
+
 /// Lists the files attached to a blood request.
 ///
 /// Staff used to see only ticked checklist labels, which could not prove the
@@ -84,12 +91,7 @@ class RequestDocumentRow extends StatelessWidget {
   final AppUser? currentUser;
   final bool dense;
 
-  bool get _canPrint {
-    final user = currentUser;
-    return user != null &&
-        canPrintMemberDocuments(user.role) &&
-        document.hasPreview;
-  }
+  bool get _canPrint => canPrintRequestDocument(currentUser, document);
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +144,15 @@ class RequestDocumentRow extends StatelessWidget {
             ],
           ),
         ),
+        if (_canPrint)
+          IconButton(
+            tooltip: 'Print / Save PDF',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            onPressed: () => _printDocument(context),
+            icon: const Icon(Icons.print_outlined, size: 18),
+          ),
       ],
     );
   }

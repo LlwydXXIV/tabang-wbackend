@@ -249,7 +249,7 @@ class _RequestsPageState extends State<RequestsPage> {
       await _loadLiveDonationData();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        TabangSnackBar(
           content: Text(
             joined
                 ? 'You are on the list for ${drive.title}.'

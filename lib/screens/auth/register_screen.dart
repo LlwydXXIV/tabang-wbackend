@@ -146,7 +146,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       Navigator.of(context).popUntil((route) => route.isFirst);
 
       messenger.showSnackBar(
-        const SnackBar(
+        const TabangSnackBar(
           content: Text('Account created successfully! You can now sign in.'),
           behavior: SnackBarBehavior.floating,
         ),

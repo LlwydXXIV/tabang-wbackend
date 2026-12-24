@@ -117,12 +117,7 @@ class _ProfilePageState extends State<ProfilePage> {
             title: 'Profile',
             subtitle: 'Your account, donation history and eligibility.',
             actions: [
-              if (!user.role.isAdminSide)
-                OutlinedButton.icon(
-                  onPressed: () => _previewMemberPdf(context, user),
-                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
-                  label: const Text('Preview PDF'),
-                ),
+
               OutlinedButton.icon(
                 onPressed: () => _showAvatarPicker(context, user),
                 icon: const Icon(Icons.face_outlined, size: 15),
@@ -268,6 +263,49 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: TabangSpace.lg),
 
+          if (!user.role.isAdminSide) ...[
+            SurfaceCard(
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.picture_as_pdf_outlined,
+                    color: TabangColors.crimson,
+                    size: 25,
+                  ),
+                  const SizedBox(width: TabangSpace.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Member PDF',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: context.textColor,
+                          ),
+                        ),
+                        Text(
+                          'Preview your TABANG profile document.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: context.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _previewMemberPdf(context, user),
+                    icon: const Icon(Icons.visibility_outlined, size: 15),
+                    label: const Text('Preview PDF'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: TabangSpace.lg),
+          ],
+
           if (user.warningCount > 0) ...[
             AccountWarningNotice(user: user, warnings: warnings),
             const SizedBox(height: TabangSpace.lg),
@@ -356,7 +394,7 @@ class _ProfilePageState extends State<ProfilePage> {
   /// belongs beside it.
   Widget _buildPrivacyCard(BuildContext context, AppUser user) {
     final publicIdentityNote = user.showRealName
-        ? 'Your real name is currently visible on supported public identity surfaces.'
+        ? 'Your chosen username is visible on supported public identity surfaces.'
         : 'Other people currently see your role ID, ${user.mapHandle}. This is the default setting.';
     return SurfaceCard(
       padding: const EdgeInsets.all(TabangSpace.lg),
@@ -377,9 +415,9 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(width: TabangSpace.sm),
               Expanded(
                 child: Text(
-                  'Your profile always shows your real name. $publicIdentityNote '
-                  'You can change this in Settings. When public-name sharing is '
-                  'off, a mutual reveal also shares your real name in that '
+                  'Your profile keeps your name private. $publicIdentityNote '
+                  'You can change this in Settings. When public username sharing '
+                  'is off, a mutual reveal can still share your real name in that '
                   'conversation. Phone numbers and other private contact details '
                   'always require bilateral consent.',
                   style: TextStyle(

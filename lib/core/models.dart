@@ -325,7 +325,7 @@ enum UserRole {
 ///
 /// [publicHandle] is the stable generic account ID. [publicDisplayName] is the
 /// identity selected for supported public surfaces: the account ID by default,
-/// or the account username after explicit opt-in. Private contact details remain
+/// or the chosen username after explicit opt-in. Private contact details remain
 /// protected by the bilateral identity-reveal workflow. The internal [id]
 /// remains private and is used for audit trails, blocks and lifecycle rules.
 class AppUser {
