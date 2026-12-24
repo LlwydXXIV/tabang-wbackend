@@ -24,10 +24,9 @@ dependencies:
   cupertino_icons: ^1.0.8
 
   # --- Maps ---
-  # Find Donor uses a FlutterMap vector map whose barangay topology ships in
-  # lib/core/digos_geodata.dart. OpenStreetMap raster tiles supply the base
-  # layer only (attribution shown on the map); every TABANG layer — barangays,
-  # donor density, drive pins — is drawn locally and still renders offline.
+  # Digos barangay geometry and all vector overlays ship locally.
+  # OpenStreetMap raster tiles supply the optional street background and
+  # require an internet connection; the vector map remains available offline.
   flutter_map: ^8.4.0
   latlong2: ^0.9.1
 
