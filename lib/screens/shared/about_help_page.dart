@@ -1449,8 +1449,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   'verification forms can be printed or saved as PDF through '
                   'the device/browser print flow; generated PDFs are not '
                   'automatically uploaded. The encrypted local outbox queues '
-                  'supported existing-chat messages and whitelisted profile '
-                  'preferences; other server actions require a connection.',
+                  'supported existing-chat messages and selected profile edits '
+                  'such as name, contact, barangay-sharing and notification '
+                  'preferences. Public-identity changes and other server actions '
+                  'require a connection.',
             ),
             const _Pillar(
               Icons.local_hospital_outlined,
