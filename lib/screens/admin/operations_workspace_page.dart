@@ -48,13 +48,15 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   List<BloodUnit>? _liveUnits;
   List<AppUser>? _liveUsers;
   List<RemovedUnitRecord>? _liveRemovedUnits;
+  List<AppUser>? _liveDonors;
+  List<BloodDrive>? _liveDrives;
+  List<Map<String, dynamic>>? _liveFacilityRows;
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
   bool _hasLoadedData = false;
   bool _refreshing = false;
   bool _loadInFlight = false;
   bool _reloadQueued = false;
-  int _mapRefreshToken = 0;
   String? _loadError;
 
   @override
@@ -86,18 +88,40 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       if (repository == null) {
         throw StateError('The Supabase connection is unavailable.');
       }
-      final results = await Future.wait<Object>([
+      // The inventory/request snapshot is required for Operations. The map
+      // snapshot is fetched concurrently, but failure there must not make the
+      // inventory and request workspace unavailable.
+      final coreFuture = Future.wait<Object>([
         repository.getAllRequests(),
         repository.getAllUnits(),
         repository.getAllUsers(),
         repository.responses(),
         repository.removedBloodUnits(),
       ]);
+      final mapFuture = Future.wait<Object>([
+        repository.staffDonorDirectory(),
+        repository.allDrives(),
+        repository.facilities(),
+      ]);
+
+      final results = await coreFuture;
       final reqs = results[0] as List<BloodRequest>;
       final units = results[1] as List<BloodUnit>;
       final users = results[2] as List<AppUser>;
       final responses = results[3] as List<RequestResponse>;
       final removedUnits = results[4] as List<RemovedUnitRecord>;
+
+      List<AppUser>? donors;
+      List<BloodDrive>? drives;
+      List<Map<String, dynamic>>? facilityRows;
+      try {
+        final mapResults = await mapFuture;
+        donors = mapResults[0] as List<AppUser>;
+        drives = mapResults[1] as List<BloodDrive>;
+        facilityRows = mapResults[2] as List<Map<String, dynamic>>;
+      } catch (error, stackTrace) {
+        debugPrint('Could not refresh Operations map data: $error\\n$stackTrace');
+      }
       final responsesByRequest = <String, List<RequestResponse>>{};
       for (final response in responses) {
         responsesByRequest
@@ -110,6 +134,9 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           _liveUnits = units;
           _liveUsers = users;
           _liveRemovedUnits = removedUnits;
+          if (donors != null) _liveDonors = donors;
+          if (drives != null) _liveDrives = drives;
+          if (facilityRows != null) _liveFacilityRows = facilityRows;
           _liveResponsesByRequestId = responsesByRequest;
           _hasLoadedData = true;
           _loadError = null;
@@ -138,9 +165,6 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
 
   Future<void> _refreshOperations() async {
     if (!AppRepository.isLive) return;
-    if (mounted) {
-      setState(() => _mapRefreshToken++);
-    }
     await _loadLiveData();
   }
 
@@ -331,7 +355,12 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
               OperationsMapPage(
                 user: widget.user,
                 embedded: true,
-                refreshToken: _mapRefreshToken,
+                liveRequests: _liveRequests,
+                liveDonors: _liveDonors,
+                liveDrives: _liveDrives,
+                liveFacilityRows: _liveFacilityRows,
+                liveUsers: _liveUsers,
+                liveResponsesByRequestId: _liveResponsesByRequestId,
                 onOpenRequests: _openRequests,
                 onOpenUsers: widget.onOpenUsers,
                 onOpenMessages: widget.onOpenMessages,
