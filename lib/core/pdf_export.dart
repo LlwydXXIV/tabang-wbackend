@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -180,5 +182,57 @@ Future<void> printTabangFormPdf({
   await Printing.layoutPdf(
     name: fileName,
     onLayout: (_) async => bytes,
+  );
+}
+
+
+/// Prints a private request attachment without altering an uploaded PDF.
+/// Uploaded images are placed on an A4 page for the same print / Save as PDF
+/// workflow used for native PDF attachments.
+Future<void> printRequestDocumentPdf({
+  required List<int> bytes,
+  required String fileName,
+}) async {
+  final data = Uint8List.fromList(bytes);
+  final lowerName = fileName.toLowerCase();
+
+  if (lowerName.endsWith('.pdf')) {
+    await Printing.layoutPdf(
+      name: fileName,
+      onLayout: (_) async => data,
+    );
+    return;
+  }
+
+  final isSupportedImage = lowerName.endsWith('.jpg') ||
+      lowerName.endsWith('.jpeg') ||
+      lowerName.endsWith('.png');
+  if (!isSupportedImage) {
+    throw UnsupportedError(
+      'Only PDF, JPG, JPEG and PNG documents can be printed.',
+    );
+  }
+
+  final document = pw.Document(
+    title: fileName,
+    author: 'TABANG',
+    subject: 'Confidential member document',
+  );
+  final image = pw.MemoryImage(data);
+  document.addPage(
+    pw.Page(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(24),
+      build: (_) => pw.Center(
+        child: pw.Image(image, fit: pw.BoxFit.contain),
+      ),
+    ),
+  );
+
+  final outputName = fileName.replaceFirst(RegExp(r'\.[^.]+$'), '');
+  final pdfBytes = await document.save();
+  await Printing.layoutPdf(
+    name: '$outputName.pdf',
+    onLayout: (_) async => pdfBytes,
   );
 }
