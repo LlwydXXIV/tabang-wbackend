@@ -297,7 +297,7 @@ revoke all on function public.sync_public_identity_projections() from public, an
 
 drop trigger if exists zz_profiles_sync_public_identity_projections on public.profiles;
 create trigger zz_profiles_sync_public_identity_projections
-after insert or update of show_real_name, public_handle, first_name, middle_name, last_name
+after insert or update of show_real_name, public_handle, first_name, middle_name, last_name, role
 on public.profiles
 for each row execute function public.sync_public_identity_projections();
 
@@ -355,16 +355,16 @@ for each row execute function public.sync_chat_message_public_sender_handle();
 -- Existing FAQ requests must also show the reporter's username to staff/admin.
 update public.chat_thread_members m
 set alias_snapshot = p.public_handle
-from public.chat_threads t
-join public.profiles p on p.id = m.user_id
+from public.chat_threads t, public.profiles p
 where m.thread_id = t.id
+  and p.id = m.user_id
   and t.group_name = 'FAQ & Needs';
 
 update public.chat_messages m
 set sender_alias_snapshot = p.public_handle
-from public.chat_threads t
-join public.profiles p on p.id = m.sender_id
+from public.chat_threads t, public.profiles p
 where m.thread_id = t.id
+  and p.id = m.sender_id
   and t.group_name = 'FAQ & Needs';
 
 commit;
