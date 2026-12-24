@@ -11,6 +11,7 @@ create table if not exists public.role_public_handle_counters (
   last_value bigint not null default 0 check (last_value >= 0)
 );
 
+alter table public.role_public_handle_counters enable row level security;
 revoke all on table public.role_public_handle_counters from public, anon, authenticated;
 
 -- Give every existing account a deterministic, human-readable role handle.
@@ -288,6 +289,23 @@ begin
   from public.chat_threads t
   where m.thread_id = t.id
     and m.user_id = new.id;
+
+  -- Existing message snapshots must follow the same privacy preference.
+  -- Otherwise switching back to private could leave an earlier legal name
+  -- visible in a conversation history.
+  update public.chat_messages m
+  set sender_alias_snapshot = case
+    when t.group_name = 'FAQ & Needs' then new.public_handle
+    when new.show_real_name then coalesce(
+      nullif(pg_catalog.btrim(new.full_name), ''),
+      new.public_handle
+    )
+    else new.public_handle
+  end
+  from public.chat_threads t
+  where m.thread_id = t.id
+    and m.sender_id = new.id
+    and m.sent_as_chapter is not true;
 
   return new;
 end;
