@@ -233,6 +233,38 @@ class SupabaseRepository {
   /// Watches only conversations already loaded for the signed-in user.
   /// One IN filter keeps unread counts and previews current across the list,
   /// without subscribing to unrelated community or internal conversations.
+  Future<void> Function() listenToUserChatMemberships({
+    required String userId,
+    required String channelKey,
+    required void Function() onChange,
+  }) {
+    final c = client;
+    if (c == null) {
+      throw StateError(
+        'Chat membership Realtime subscriptions require a SupabaseClient.',
+      );
+    }
+
+    final channel = c
+        .channel('tabang:chat-membership:$channelKey')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_thread_members',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: userId,
+          ),
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+
+    return () async {
+      await c.removeChannel(channel);
+    };
+  }
+
   Future<void> Function() listenToChatThreads({
     required Iterable<String> threadIds,
     required String channelKey,
@@ -1358,6 +1390,23 @@ class SupabaseRepository {
       params: {'p_other_user_id': otherUserId, 'p_first_message': firstMessage},
     );
     return result.toString();
+  }
+
+  Future<List<String>> chatThreadIdsFor(String userId) async {
+    final memberships = await _resolvedReader.select(
+      'chat_thread_members',
+      eq: {'user_id': userId},
+    );
+    return memberships
+        .map((row) => row['thread_id'] as String)
+        .toSet()
+        .toList(growable: false);
+  }
+
+  Future<int> unreadChatMessageCount() async {
+    final result = await rpc.call('unread_chat_message_count');
+    if (result is num) return result.toInt();
+    return int.tryParse(result.toString()) ?? 0;
   }
 
   Future<List<ChatThread>> threadsFor(String userId) async {
