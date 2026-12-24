@@ -107,7 +107,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             repository.facilities(),
           ]);
         } catch (error, stackTrace) {
-          debugPrint('Could not refresh Operations map data: $error\\n$stackTrace');
+          debugPrint('Could not refresh Operations map data: $error\n$stackTrace');
           return null;
         }
       }();
