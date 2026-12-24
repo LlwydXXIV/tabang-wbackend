@@ -166,12 +166,14 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       faqs: [
         _Faq(
           'How do I register as a blood donor on TABANG?',
-          'Create a community account with your first name, middle name '
-              '(optional), last name, an alias, email, contact number and '
-              'barangay. Your alias is what other users see. When you are '
-              'ready, open Donor Hub and choose Register as a donor to add your '
-              'blood type, birth date and weight. A chapter staff member '
-              'verifies your blood card before your profile is marked verified.',
+          'Create a community account with your name, public alias, email, '
+              'contact number and barangay. Other people see your unique role ID '
+              'by default. In Settings, you can explicitly allow your real name '
+              'on supported public identity surfaces. Your own profile always '
+              'shows your real name. When you are ready, open Donor Hub and '
+              'choose Register as a donor to add your blood type, birth date and '
+              'weight. Chapter staff verify your blood card before your profile '
+              'is marked verified.',
         ),
         _Faq(
           'Is TABANG free to use?',
@@ -344,13 +346,15 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         ),
         _Faq(
           'What is not implemented in this build?',
-          'External hospital, EHR and Philippine Red Cross integrations are not connected. '
-              'Native push notifications, voice and video calls are not integrated. '
-              'Profile photos upload to protected Supabase Storage and are shared only '
-              'through the app’s permitted directory and chat projections. Inventory is '
-              'managed for the Davao del Sur chapter rather than synchronized across '
-              'independent facilities. '
-              'TABANG’s own authentication, database, messaging and request workflows are live.',
+          'External hospital EHRs, blood-bank instruments and Philippine Red '
+              'Cross systems are not connected. Native/browser push delivery and '
+              'voice or video calling are not integrated. Profile photos and request '
+              'documents upload to protected Supabase Storage. Public donor and chat '
+              'directories expose only approved identity fields, and authenticated '
+              'Realtime updates support messages and activity. TABANG also provides '
+              'live inventory, requests, blood drives, staff FAQ & Needs support, '
+              'and administrator System Reports & Issues. Inventory remains '
+              'chapter-scoped; it is not synchronized across independent facilities.',
         ),
       ],
     ),
@@ -851,7 +855,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               FilledButton.icon(
                 onPressed: () => _showFeedbackDialog(context),
                 icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Send feedback'),
+                label: const Text('Contact chapter staff'),
               ),
             ],
           ),
