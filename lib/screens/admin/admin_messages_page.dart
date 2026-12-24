@@ -3,16 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/chat_workspace_filter.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../donor/chat_page.dart';
 import 'project_reports_page.dart';
 
-/// Staff/admin messaging workspace.
-///
-/// Community conversations, internal staff coordination, and administrator-only
-/// project feedback have separate views and separate authorization paths.
+/// Staff/admin messaging workspace. FAQ support and system reports are
+/// deliberately separate and available to different chapter roles.
 class AdminMessagesPage extends StatefulWidget {
   const AdminMessagesPage({
     super.key,
@@ -30,7 +29,55 @@ class AdminMessagesPage extends StatefulWidget {
 class _AdminMessagesPageState extends State<AdminMessagesPage> {
   int _section = 0;
 
-  bool get _isAdmin => widget.user.role == UserRole.admin;
+  List<AdminMessageSection> get _sections =>
+      adminMessageSectionsForRole(widget.user.role);
+
+  String _sectionLabel(AdminMessageSection section) => switch (section) {
+    AdminMessageSection.community => 'Community',
+    AdminMessageSection.staffAdmin => 'Staff & Admin',
+    AdminMessageSection.faqNeeds => 'FAQ & Needs',
+    AdminMessageSection.systemReports => 'System Reports & Issues',
+  };
+
+  IconData _sectionIcon(AdminMessageSection section) => switch (section) {
+    AdminMessageSection.community => Icons.forum_outlined,
+    AdminMessageSection.staffAdmin => Icons.groups_outlined,
+    AdminMessageSection.faqNeeds => Icons.support_agent_outlined,
+    AdminMessageSection.systemReports => Icons.inbox_outlined,
+  };
+
+  Widget _buildSectionPane(AdminMessageSection section, bool isActive) {
+    switch (section) {
+      case AdminMessageSection.community:
+        return ChatPage(
+          key: const ValueKey('community-messages'),
+          user: widget.user,
+          allowNewConversation: true,
+          initialThreadId: widget.initialThreadId,
+          communityOnly: true,
+          isActive: isActive,
+        );
+      case AdminMessageSection.staffAdmin:
+        return ChatPage(
+          key: const ValueKey('staff-admin-room'),
+          user: widget.user,
+          allowNewConversation: true,
+          initialThreadId: widget.initialThreadId,
+          staffRoomOnly: true,
+          isActive: isActive,
+        );
+      case AdminMessageSection.faqNeeds:
+        return ChatPage(
+          key: const ValueKey('faq-needs-inbox'),
+          user: widget.user,
+          initialThreadId: widget.initialThreadId,
+          faqNeedsOnly: true,
+          isActive: isActive,
+        );
+      case AdminMessageSection.systemReports:
+        return ProjectReportsPage(currentUser: widget.user);
+    }
+  }
 
   @override
   void initState() {
@@ -42,6 +89,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
     final threadId = widget.initialThreadId;
     if (threadId == null) return;
 
+    final sections = _sections;
     try {
       var destinationSection = 0;
       if (AppRepository.isLive) {
@@ -61,9 +109,10 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
         if (target.isGroup) {
           final groupName = (target.groupName ?? '').trim().toLowerCase();
           if (groupName == 'faq & needs') {
-            destinationSection = 2;
+            destinationSection = sections.indexOf(AdminMessageSection.faqNeeds);
+            if (destinationSection < 0) return;
           } else if (groupName == 'staff & admin') {
-            destinationSection = 1;
+            destinationSection = sections.indexOf(AdminMessageSection.staffAdmin);
           }
         } else {
           final otherId = target.participantAId == widget.user.id
@@ -71,8 +120,10 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
               : target.participantAId;
           final contacts = await backend.chatDirectory();
           for (final contact in contacts) {
-            if (contact.id == otherId) {
-              if (contact.role.isAdminSide) destinationSection = 1;
+            if (contact.id == otherId && contact.role.isAdminSide) {
+              destinationSection = sections.indexOf(
+                AdminMessageSection.staffAdmin,
+              );
               break;
             }
           }
@@ -91,19 +142,25 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
         if (target.isGroup) {
           final groupName = (target.groupName ?? '').trim().toLowerCase();
           if (groupName == 'faq & needs') {
-            destinationSection = 2;
+            destinationSection = sections.indexOf(AdminMessageSection.faqNeeds);
+            if (destinationSection < 0) return;
           } else if (groupName == 'staff & admin') {
-            destinationSection = 1;
+            destinationSection = sections.indexOf(AdminMessageSection.staffAdmin);
           }
         } else {
           final otherId = target.participantAId == widget.user.id
               ? target.participantBId
               : target.participantAId;
-          final otherUser = TabangRepository.instance.userById(otherId);
-          if (otherUser?.role.isAdminSide == true) destinationSection = 1;
+          if (TabangRepository.instance.userById(otherId)?.role.isAdminSide ==
+              true) {
+            destinationSection = sections.indexOf(
+              AdminMessageSection.staffAdmin,
+            );
+          }
         }
       }
 
+      if (destinationSection < 0) return;
       if (mounted && _section != destinationSection) {
         setState(() => _section = destinationSection);
       }
@@ -114,13 +171,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final sections = <({String label, IconData icon})>[
-      (label: 'Community', icon: Icons.forum_outlined),
-      (label: 'Staff & Admin', icon: Icons.groups_outlined),
-      (label: 'FAQ & Needs', icon: Icons.support_agent_outlined),
-      if (_isAdmin)
-        (label: 'System Reports & Issues', icon: Icons.inbox_outlined),
-    ];
+    final sections = _sections;
     final selected = _section.clamp(0, sections.length - 1).toInt();
 
     return Column(
@@ -147,7 +198,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Community chats, staff coordination, private FAQ support, and administrator reports.',
+                'Community chats, staff coordination, staff FAQ support, and administrator system reports.',
                 style: TextStyle(fontSize: 12.5, color: context.textMuted),
               ),
               const SizedBox(height: TabangSpace.md),
@@ -159,8 +210,8 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
                       Padding(
                         padding: const EdgeInsets.only(right: TabangSpace.sm),
                         child: ChoiceChip(
-                          avatar: Icon(sections[i].icon, size: 16),
-                          label: Text(sections[i].label),
+                          avatar: Icon(_sectionIcon(sections[i]), size: 16),
+                          label: Text(_sectionLabel(sections[i])),
                           selected: selected == i,
                           onSelected: (_) => setState(() => _section = i),
                         ),
@@ -176,32 +227,8 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
           child: IndexedStack(
             index: selected,
             children: [
-              ChatPage(
-                key: const ValueKey('community-messages'),
-                user: widget.user,
-                allowNewConversation: true,
-                initialThreadId: widget.initialThreadId,
-                communityOnly: true,
-                isActive: selected == 0,
-              ),
-              ChatPage(
-                key: const ValueKey('staff-admin-room'),
-                user: widget.user,
-                // Internal staff coordination is separate from reporter
-                // support conversations.
-                allowNewConversation: true,
-                initialThreadId: widget.initialThreadId,
-                staffRoomOnly: true,
-                isActive: selected == 1,
-              ),
-              ChatPage(
-                key: const ValueKey('faq-needs-inbox'),
-                user: widget.user,
-                initialThreadId: widget.initialThreadId,
-                faqNeedsOnly: true,
-                isActive: selected == 2,
-              ),
-              if (_isAdmin) ProjectReportsPage(currentUser: widget.user),
+              for (var i = 0; i < sections.length; i++)
+                _buildSectionPane(sections[i], selected == i),
             ],
           ),
         ),

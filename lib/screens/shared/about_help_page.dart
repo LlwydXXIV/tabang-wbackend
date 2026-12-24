@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/chat_workspace_filter.dart';
 import '../../core/eligibility.dart';
 import '../../core/image_credits.dart';
 import '../../core/models.dart';
@@ -184,8 +185,8 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         _Faq(
           'How do I choose what name other people see?',
           'Open Settings and use “Show my real name publicly”. It is off by default, '
-              'so public directory and chat labels use your unique role ID, such '
-              'as donor0001, recipient0001, staff0001 or admin0001. Your own '
+              'so public directory and chat labels use your unique account ID, '
+              'such as user#A1B2C3D4E5F6. Your own '
               'profile always keeps showing your real name. Enabling the setting '
               'shows your real name on supported public identity surfaces. '
               'Bilateral contact reveal remains a separate control. Staff see '
@@ -194,11 +195,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         ),
         _Faq(
           'Where should I send a question or report a system problem?',
-          'Use About & Help → Contact staff for chapter operations and help. '
-              'That private conversation appears in staff FAQ & Needs. Use '
-              'Messages → Contact administrators for system problems, data '
-              'corrections and platform reports. Those appear in the separate '
-              'System Reports & Issues inbox for administrators.',
+          'Use About & Help → Contact staff for chapter operations, donor-registration '
+              'questions and assistance. That private conversation goes to the staff-only '
+              'FAQ & Needs inbox. Only active chapter staff can submit system or platform '
+              'reports: open Messages → Staff & Admin → Report system issue. Those reports '
+              'go to the separate administrator-only System Reports & Issues inbox.',
         ),
       ],
     ),
@@ -786,6 +787,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
 
   Widget _buildFaqs(BuildContext context) {
     final categories = _filteredFaq;
+    final currentUser = _user;
     if (categories.isEmpty) {
       return const EmptyState(
         icon: Icons.search_off,
@@ -796,11 +798,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Straight to a human: the chapter support thread accepts system
-        // questions, data corrections and feedback. Admin-side users reply to
-        // that thread in Moderation, so they do not get a second send form
-        // addressed to themselves.
-        if (_user?.role.isAdminSide != true) ...[
+        // Community users contact chapter staff here. Staff and administrators
+        // use their separate Messages workspaces for their own duties.
+        if (currentUser != null && canContactChapterStaff(currentUser.role)) ...[
           _buildFeedbackCard(context),
           const SizedBox(height: TabangSpace.lg),
         ],
@@ -865,6 +865,16 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
   }
 
   Future<void> _showFeedbackDialog(BuildContext context) async {
+    final currentUser = _user;
+    if (currentUser == null || !canContactChapterStaff(currentUser.role)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text('Contact chapter staff is available to community accounts.'),
+        ),
+      );
+      return;
+    }
+
     final categories = <String>[
       'Donor registration / eligibility',
       'Blood request / appointment',

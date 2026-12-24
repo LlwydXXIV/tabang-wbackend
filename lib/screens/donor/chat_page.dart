@@ -647,7 +647,9 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Future<void> _showAdminContactDialog() async {
+  Future<void> _showSystemIssueReportDialog() async {
+    if (!canSubmitSystemIssueReport(widget.user.role)) return;
+
     final backend = AppRepository.supabase;
     if (!AppRepository.isLive || backend == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -677,7 +679,7 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Contact administrators'),
+          title: const Text('Report a system issue'),
           content: SizedBox(
             width: 440,
             child: Column(
@@ -685,8 +687,9 @@ class _ChatPageState extends State<ChatPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'This private report goes to the System Reports & Issues inbox. '
-                  'For questions that need chapter staff, use FAQ & Needs in About & Help.',
+                  'This private report goes to the administrator-only System Reports & Issues inbox. '
+                  'This form is for active chapter staff. Community questions and assistance must use '
+                  'About & Help → Contact staff to create a separate FAQ & Needs conversation.',
                   style: TextStyle(fontSize: 12.5, height: 1.45),
                 ),
                 const SizedBox(height: TabangSpace.md),
@@ -760,7 +763,7 @@ class _ChatPageState extends State<ChatPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Your report was sent to TABANG administrators.'),
+          content: Text('Your system report was sent to TABANG administrators.'),
         ),
       );
     } catch (error) {
@@ -963,12 +966,13 @@ class _ChatPageState extends State<ChatPage> {
                     label: const Text('FAQ & Needs · Contact staff'),
                   ),
                 ],
-                if (widget.communityOnly) ...[
+                if (widget.staffRoomOnly &&
+                    canSubmitSystemIssueReport(widget.user.role)) ...[
                   const SizedBox(height: TabangSpace.sm),
                   OutlinedButton.icon(
-                    onPressed: _showAdminContactDialog,
+                    onPressed: _showSystemIssueReportDialog,
                     icon: const Icon(Icons.admin_panel_settings_outlined),
-                    label: const Text('Contact administrators'),
+                    label: const Text('Report system issue'),
                   ),
                 ],
               ],
@@ -1049,11 +1053,12 @@ class _ChatPageState extends State<ChatPage> {
                           icon: const Icon(Icons.support_agent_outlined),
                           tooltip: 'FAQ & Needs · Contact staff',
                         ),
-                      if (widget.communityOnly)
+                      if (widget.staffRoomOnly &&
+                          canSubmitSystemIssueReport(widget.user.role))
                         IconButton(
-                          onPressed: _showAdminContactDialog,
+                          onPressed: _showSystemIssueReportDialog,
                           icon: const Icon(Icons.admin_panel_settings_outlined),
-                          tooltip: 'Contact administrators',
+                          tooltip: 'Report a system issue to administrators',
                         ),
                       if (widget.allowNewConversation)
                         IconButton(

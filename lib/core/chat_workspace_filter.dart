@@ -3,14 +3,39 @@ import 'models.dart';
 /// Separates staff/admin conversations from community support conversations.
 enum ChatWorkspaceScope { all, community, communitySupport, staffAdmin, faqNeeds }
 
+/// Messages workspaces available to each chapter role.
+enum AdminMessageSection { community, staffAdmin, faqNeeds, systemReports }
+
+List<AdminMessageSection> adminMessageSectionsForRole(UserRole role) {
+  return switch (role) {
+    UserRole.staff => const [
+      AdminMessageSection.community,
+      AdminMessageSection.staffAdmin,
+      AdminMessageSection.faqNeeds,
+    ],
+    UserRole.admin => const [
+      AdminMessageSection.community,
+      AdminMessageSection.staffAdmin,
+      AdminMessageSection.systemReports,
+    ],
+    _ => const [AdminMessageSection.community],
+  };
+}
+
+/// Only active chapter staff may submit system/platform reports to admins.
+bool canSubmitSystemIssueReport(UserRole role) => role == UserRole.staff;
+
+/// Community accounts use About & Help → Contact staff for chapter assistance.
+bool canContactChapterStaff(UserRole role) =>
+    role == UserRole.user ||
+    role == UserRole.donor ||
+    role == UserRole.recipient;
+
 /// Filters threads by the role of the other participant.
 ///
-/// The Staff & Admin room belongs only to the staff workspace. Reporter-
-/// specific FAQ & Needs conversations are visible to active staff and to the
-/// reporting community account. The database controls membership, so a user
-/// can see only their own private support thread. Unknown direct-message
-/// participants are excluded from scoped workspaces so a failed directory
-/// lookup cannot mix audiences.
+/// FAQ & Needs groups are reporter-specific. Community accounts see only their
+/// own support thread through their membership; staff review support in their
+/// dedicated inbox. The database independently enforces the same boundary.
 List<ChatThread> filterChatThreadsForWorkspace({
   required List<ChatThread> threads,
   required String userId,
@@ -23,9 +48,6 @@ List<ChatThread> filterChatThreadsForWorkspace({
     if (thread.isGroup) {
       final name = (thread.groupName ?? '').trim().toLowerCase();
       if (name == 'faq & needs') {
-        // Each reporter has a private group. Community accounts see only their
-        // own support thread in Community; staff/admin review them in a
-        // dedicated FAQ & Needs workspace, not in internal staff chat.
         return scope == ChatWorkspaceScope.faqNeeds ||
             scope == ChatWorkspaceScope.communitySupport;
       }
