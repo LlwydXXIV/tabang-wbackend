@@ -89,7 +89,6 @@ $$;
 
 revoke all on function public.ensure_staff_room() from public, anon;
 grant execute on function public.ensure_staff_room() to authenticated;
-revoke all on function public.sync_staff_room_membership() from public, anon, authenticated;
 
 create or replace function public.sync_staff_room_membership()
 returns trigger
@@ -124,7 +123,10 @@ begin
 
   return new;
 end;
-$$;
+$;
+
+revoke all on function public.sync_staff_room_membership()
+  from public, anon, authenticated;
 
 drop trigger if exists sync_staff_room_membership on public.profiles;
 create trigger sync_staff_room_membership
@@ -297,8 +299,8 @@ begin
   update public.project_feedback
   set status = p_status,
       admin_note = nullif(btrim(coalesce(p_admin_note, '')), ''),
-      reviewed_by = auth.uid(),
-      reviewed_at = now(),
+      reviewed_by = case when p_status = 'open' then null else auth.uid() end,
+      reviewed_at = case when p_status = 'open' then null else now() end,
       updated_at = now()
   where id = p_feedback_id;
 
