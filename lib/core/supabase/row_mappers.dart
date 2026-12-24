@@ -334,6 +334,42 @@ class RowMappers {
     );
   }
 
+  // -------------------------------------------------------- UserReport
+
+  static UserReport userReportFromRow(Map<String, dynamic> row) {
+    return UserReport(
+      id: row['id'] as String,
+      reporterId: row['reporter_id'] as String,
+      reporterAlias: (row['reporter_alias_snapshot'] as String?) ?? 'TABANG member',
+      reportedUserId: row['reported_user_id'] as String,
+      reportedAlias: (row['reported_alias_snapshot'] as String?) ?? 'TABANG member',
+      reason: row['reason'] as String,
+      details: row['details'] as String?,
+      createdAt: _dt(row['created_at']) ?? DateTime.now(),
+      threadId: row['thread_id'] as String?,
+      status: EnumMaps.reportStatusFromDb[row['status'] as String] ?? ReportStatus.open,
+    );
+  }
+
+  // --------------------------------------------------- ProjectFeedback
+
+  static ProjectFeedback projectFeedbackFromRow(Map<String, dynamic> row) {
+    return ProjectFeedback(
+      id: row['id'] as String,
+      reporterId: row['reporter_id'] as String,
+      reporterAlias: (row['reporter_alias_snapshot'] as String?) ?? 'TABANG member',
+      category: row['category'] as String,
+      message: row['message'] as String,
+      status: ProjectFeedbackStatus.values.firstWhere(
+        (status) => status.name == row['status'],
+        orElse: () => ProjectFeedbackStatus.open,
+      ),
+      adminNote: row['admin_note'] as String?,
+      createdAt: _dt(row['created_at']) ?? DateTime.now(),
+      reviewedAt: _dt(row['reviewed_at']),
+    );
+  }
+
   // --------------------------------------------------------- ChatMessage
 
   static ChatMessage chatMessageFromRow(Map<String, dynamic> row) {
