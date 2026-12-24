@@ -74,8 +74,19 @@ void main() {
 
       expect(
         result.map((thread) => thread.id).toSet(),
-        {'staff-dm', 'admin-dm', 'staff-room', 'faq-needs'},
+        {'staff-dm', 'admin-dm', 'staff-room'},
       );
+    });
+
+    test('FAQ & Needs is isolated from internal staff conversations', () {
+      final result = filterChatThreadsForWorkspace(
+        threads: threads,
+        userId: 'current-user',
+        scope: ChatWorkspaceScope.faqNeeds,
+        roleForUser: (id) => roles[id],
+      );
+
+      expect(result.map((thread) => thread.id), ['faq-needs']);
     });
 
     test('all scope leaves ordinary messaging unchanged', () {
