@@ -57,6 +57,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   bool _hasLoadedData = false;
   bool _mapLoading = true;
   bool _hasLoadedMapData = false;
+  bool _mapLoadInFlight = false;
   bool _refreshing = false;
   bool _loadInFlight = false;
   bool _reloadQueued = false;
@@ -67,16 +68,12 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   void initState() {
     super.initState();
     _loadLiveData();
+    if (_visitedSections.contains(0)) _loadMapData();
   }
 
   Future<void> _loadLiveData() async {
     if (!AppRepository.isLive) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _mapLoading = false;
-        });
-      }
+      if (mounted) setState(() => _loading = false);
       return;
     }
     if (_loadInFlight) {
@@ -89,9 +86,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       setState(() {
         _loading = !_hasLoadedData;
         _refreshing = _hasLoadedData;
-        _mapLoading = !_hasLoadedMapData;
         _loadError = null;
-        _liveMapError = null;
       });
     }
 
@@ -101,36 +96,20 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
         throw StateError('The Supabase connection is unavailable.');
       }
 
-      // Start both groups immediately, but do not make the map's supporting
-      // directory reads block the requests and inventory workspace.
-      final coreFuture = Future.wait<Object>([
+      // Only the data required by request and inventory operations belongs in
+      // this critical path. Map directories are fetched independently below.
+      final results = await Future.wait<Object>([
         repository.getAllRequests(),
         repository.getAllUnits(),
         repository.getAllUsers(),
         repository.responses(),
         repository.removedBloodUnits(),
       ]);
-      final mapFuture = () async {
-        try {
-          return await Future.wait<Object>([
-            repository.staffDonorDirectory(),
-            repository.allDrives(),
-            repository.facilities(),
-          ]);
-        } catch (error, stackTrace) {
-          debugPrint(
-            'Could not refresh Operations map data: $error\n$stackTrace',
-          );
-          return null;
-        }
-      }();
-
-      final coreResults = await coreFuture;
-      final requests = coreResults[0] as List<BloodRequest>;
-      final units = coreResults[1] as List<BloodUnit>;
-      final users = coreResults[2] as List<AppUser>;
-      final responses = coreResults[3] as List<RequestResponse>;
-      final removedUnits = coreResults[4] as List<RemovedUnitRecord>;
+      final requests = results[0] as List<BloodRequest>;
+      final units = results[1] as List<BloodUnit>;
+      final users = results[2] as List<AppUser>;
+      final responses = results[3] as List<RequestResponse>;
+      final removedUnits = results[4] as List<RemovedUnitRecord>;
       final responsesByRequest = <String, List<RequestResponse>>{};
       for (final response in responses) {
         responsesByRequest
@@ -138,9 +117,6 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             .add(response);
       }
 
-      // Render as soon as essential Operations data is ready. The map remains
-      // visible with its vector base and a small progress indicator while its
-      // donor/drive/facility snapshot finishes independently.
       if (mounted) {
         setState(() {
           _liveRequests = requests;
@@ -154,33 +130,14 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           _refreshing = false;
         });
       }
-
-      final mapResults = await mapFuture;
-      if (mounted) {
-        setState(() {
-          if (mapResults != null) {
-            _liveDonors = mapResults[0] as List<AppUser>;
-            _liveDrives = mapResults[1] as List<BloodDrive>;
-            _liveFacilityRows =
-                mapResults[2] as List<Map<String, dynamic>>;
-            _liveMapError = null;
-            _hasLoadedMapData = true;
-          } else {
-            _liveMapError =
-                'Could not refresh map data. Retry when your connection is available.';
-          }
-          _mapLoading = false;
-        });
-      }
     } catch (error, stackTrace) {
-      debugPrint('Failed to load Operations data: $error\n$stackTrace');
+      debugPrint('Failed to load Operations data: $error\\n$stackTrace');
       if (mounted) {
         setState(() {
           _loadError =
               'Could not refresh Operations. Your last loaded data is still shown. Check the connection and retry.';
           _loading = false;
           _refreshing = false;
-          _mapLoading = false;
         });
       }
     } finally {
@@ -192,9 +149,60 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     }
   }
 
+  Future<void> _loadMapData() async {
+    if (!AppRepository.isLive) {
+      if (mounted) setState(() => _mapLoading = false);
+      return;
+    }
+    if (_hasLoadedMapData && _liveMapError == null) return;
+    if (_mapLoadInFlight) return;
+
+    _mapLoadInFlight = true;
+    if (mounted) {
+      setState(() {
+        _mapLoading = true;
+        _liveMapError = null;
+      });
+    }
+
+    try {
+      final repository = AppRepository.supabase;
+      if (repository == null) {
+        throw StateError('The Supabase connection is unavailable.');
+      }
+      final results = await Future.wait<Object>([
+        repository.staffDonorDirectory(),
+        repository.allDrives(),
+        repository.facilities(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _liveDonors = results[0] as List<AppUser>;
+        _liveDrives = results[1] as List<BloodDrive>;
+        _liveFacilityRows = results[2] as List<Map<String, dynamic>>;
+        _hasLoadedMapData = true;
+        _liveMapError = null;
+        _mapLoading = false;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Could not refresh Operations map data: $error\\n$stackTrace');
+      if (mounted) {
+        setState(() {
+          _liveMapError =
+              'Could not refresh map data. Retry when your connection is available.';
+          _mapLoading = false;
+        });
+      }
+    } finally {
+      _mapLoadInFlight = false;
+    }
+  }
+
   Future<void> _refreshOperations() async {
     if (!AppRepository.isLive) return;
-    await _loadLiveData();
+    final refreshes = <Future<void>>[_loadLiveData()];
+    if (_visitedSections.contains(0)) refreshes.add(_loadMapData());
+    await Future.wait(refreshes);
   }
 
   @override
@@ -203,6 +211,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     if (widget.initialSection != oldWidget.initialSection) {
       _section = widget.initialSection.clamp(0, 2);
       _visitedSections.add(_section);
+      if (_section == 0 && !_hasLoadedMapData) _loadMapData();
     }
   }
 
@@ -212,6 +221,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       _section = section;
       _visitedSections.add(section);
     });
+    if (section == 0 && !_hasLoadedMapData) _loadMapData();
   }
 
   void _openRequests(String requestId) {
