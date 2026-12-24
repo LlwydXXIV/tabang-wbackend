@@ -246,6 +246,74 @@ void main() {
       });
     });
 
+    test('decideDonorApplication uses the staff decision RPC', () async {
+      rpc.response = true;
+      final changed = await repo.decideDonorApplication(
+        applicationId: 'application-1',
+        status: DonorApplicationStatus.documentsRequested,
+        note: 'Please bring the donor card.',
+        requestedDocuments: const ['Valid government ID'],
+      );
+
+      expect(changed, isTrue);
+      expect(rpc.calls.single.fn, 'decide_donor_application');
+      expect(rpc.calls.single.params, {
+        'p_application_id': 'application-1',
+        'p_status': 'documents_requested',
+        'p_note': 'Please bring the donor card.',
+        'p_requested_documents': ['Valid government ID'],
+      });
+    });
+
+    test('staff donor controls use guarded Supabase RPCs', () async {
+      rpc.response = true;
+
+      expect(
+        await repo.setDonorComponentsLive(
+          userId: 'donor-1',
+          components: const [
+            BloodComponent.packedRbc,
+            BloodComponent.plasma,
+          ],
+        ),
+        isTrue,
+      );
+      expect(rpc.calls.last.fn, 'set_donor_components');
+      expect(rpc.calls.last.params, {
+        'p_user_id': 'donor-1',
+        'p_components': ['PACKED_RBC', 'PLASMA'],
+      });
+
+      expect(
+        await repo.updateDonationWindowLive(
+          userId: 'donor-1',
+          lastDonationDate: DateTime(2026, 12, 20),
+          component: BloodComponent.platelets,
+        ),
+        isTrue,
+      );
+      expect(rpc.calls.last.fn, 'update_donation_window');
+      expect(rpc.calls.last.params, {
+        'p_user_id': 'donor-1',
+        'p_last_donation_date': '2026-12-20',
+        'p_component': 'PLATELETS',
+      });
+
+      expect(
+        await repo.recordDonationLive(
+          userId: 'donor-1',
+          component: BloodComponent.wholeBlood,
+        ),
+        isTrue,
+      );
+      expect(rpc.calls.last.fn, 'record_donation');
+      expect(rpc.calls.last.params, {
+        'p_donor_id': 'donor-1',
+        'p_component': 'WHOLE_BLOOD',
+        'p_notes': null,
+      });
+    });
+
     test('getOrCreateChatThread calls the secure thread RPC', () async {
       const threadId = '11111111-1111-4111-8111-111111111111';
       rpc.response = threadId;
@@ -984,6 +1052,92 @@ void main() {
         rpc: FakeRpcExecutor(),
         reader: reader,
       );
+    });
+
+    test('donorApplicationsForStaff reads the staff application queue', () async {
+      reader.tables['donor_applications'] = [
+        {
+          'id': 'application-1',
+          'user_id': 'donor-1',
+          'submitted_at': '2026-12-23T08:00:00Z',
+          'status': 'pending',
+          'has_existing_card': true,
+          'card_number': 'PRC-100',
+          'preferred_visit': '2026-12-28',
+          'note': 'Available in the morning.',
+          'requested_documents': [],
+          'staff_note': null,
+        },
+      ];
+
+      final applications = await repo.donorApplicationsForStaff();
+
+      expect(applications, hasLength(1));
+      expect(applications.single.id, 'application-1');
+      expect(applications.single.status, DonorApplicationStatus.pending);
+      expect(reader.calls.single.table, 'donor_applications');
+      expect(reader.calls.single.orderBy, 'submitted_at');
+    });
+
+    test('accountWarningsFor returns active warnings only', () async {
+      reader.tables['account_warnings'] = [
+        {
+          'id': 'warning-1',
+          'user_id': 'donor-1',
+          'level': 1,
+          'message': 'Please follow the community rules.',
+          'issued_by': 'staff-1',
+          'issued_by_alias_snapshot': 'Staff',
+          'issued_at': '2026-12-23T08:00:00Z',
+          'acknowledged_at': null,
+          'revoked_at': null,
+        },
+        {
+          'id': 'warning-2',
+          'user_id': 'donor-1',
+          'level': 1,
+          'message': 'An older warning.',
+          'issued_by': 'staff-1',
+          'issued_by_alias_snapshot': 'Staff',
+          'issued_at': '2026-12-20T08:00:00Z',
+          'acknowledged_at': null,
+          'revoked_at': '2026-12-21T08:00:00Z',
+        },
+      ];
+
+      final warnings = await repo.accountWarningsFor('donor-1');
+
+      expect(warnings, hasLength(1));
+      expect(warnings.single.id, 'warning-1');
+      expect(reader.calls.single.table, 'account_warnings');
+      expect(reader.calls.single.eq, {'user_id': 'donor-1'});
+      expect(reader.calls.single.ascending, isFalse);
+    });
+
+    test('activityForUser requests the latest subject activity', () async {
+      reader.tables['activity_events'] = [
+        {
+          'id': 'event-1',
+          'legacy_id': null,
+          'kind': 'warning',
+          'actor_id': 'staff-1',
+          'actor_alias_snapshot': 'Staff',
+          'subject_id': 'donor-1',
+          'subject_alias_snapshot': 'Donor',
+          'summary': 'Issued warning 1 to Donor',
+          'created_at': '2026-12-23T08:00:00Z',
+        },
+      ];
+
+      final events = await repo.activityForUser('donor-1');
+
+      expect(events, hasLength(1));
+      expect(events.single.subjectId, 'donor-1');
+      expect(events.single.summary, 'Issued warning 1 to Donor');
+      expect(reader.calls.single.table, 'activity_events');
+      expect(reader.calls.single.eq, {'subject_id': 'donor-1'});
+      expect(reader.calls.single.orderBy, 'created_at');
+      expect(reader.calls.single.limit, 6);
     });
 
     test('fetchReadinessTargets reads the configured live row', () async {
