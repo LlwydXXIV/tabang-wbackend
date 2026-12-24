@@ -147,6 +147,53 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _setPublicIdentityVisibility(bool value) async {
+    final previousUser = _user;
+    if (_savingProfile) return;
+    setState(() {
+      _savingProfile = true;
+      _userOverride = previousUser.copyWith(showRealName: value);
+    });
+
+    try {
+      AppUser updatedUser;
+      if (AppRepository.isLive) {
+        if (!await showInternetRequiredDialog(
+          context,
+          action: 'update your public identity visibility',
+        )) {
+          if (mounted) setState(() => _userOverride = previousUser);
+          return;
+        }
+        final backend = AppRepository.supabase;
+        if (backend == null) {
+          throw StateError('The TABANG backend is unavailable.');
+        }
+        updatedUser = await backend.setPublicIdentityVisibility(value);
+      } else {
+        updatedUser = previousUser.copyWith(
+          showRealName: value,
+          publicDisplayName: value ? previousUser.fullName : previousUser.publicHandle,
+        );
+        _repo.updateUser(updatedUser);
+      }
+      if (!mounted) return;
+      setState(() => _userOverride = updatedUser);
+      widget.onUserUpdated?.call(updatedUser);
+      _showSettingsMessage(
+        value
+            ? 'Your real name is now visible on public identity surfaces.'
+            : 'Your public identity now uses ${updatedUser.publicHandle ?? updatedUser.mapHandle}.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _userOverride = previousUser);
+      _showSettingsMessage('Could not update public identity: $error');
+    } finally {
+      if (mounted) setState(() => _savingProfile = false);
+    }
+  }
+
   Future<void> _setDonorAvailability(bool value) async {
     final user = _user;
     try {
@@ -333,9 +380,20 @@ class _SettingsPageState extends State<SettingsPage> {
             'Privacy & directory',
             'Control what other community members can see.',
             help:
-                'A donor who is unavailable is removed from public donor matching. '
+                'Your real name is private by default. Turn on public name sharing only '
+                'when you want other people to see it; your own account always shows '
+                'your full name. Otherwise, public surfaces use your role-based ID. '
                 'Barangay sharing reveals only the barangay name, never a street address.',
             children: [
+              _switchRow(
+                context,
+                'Show my real name publicly',
+                user.showRealName
+                    ? 'Other people see your real name on supported public identity surfaces.'
+                    : 'Other people see ${user.publicHandle ?? user.mapHandle}. Your own profile still shows your real name.',
+                user.showRealName,
+                _savingProfile ? null : _setPublicIdentityVisibility,
+              ),
               _switchRow(
                 context,
                 'Share my barangay',
