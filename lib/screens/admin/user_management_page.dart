@@ -1481,8 +1481,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
         user.status != AccountStatus.suspended &&
         user.status != AccountStatus.unverified;
 
-    final mayFlag = !user.role.isAdminSide ||
-        widget.currentUser.role == UserRole.admin;
+    final mayFlag = user.id != widget.currentUser.id &&
+        (!user.role.isAdminSide ||
+            widget.currentUser.role == UserRole.admin);
     final actions = <Widget>[
       _messageButton(context, user),
       if (mayFlag)
