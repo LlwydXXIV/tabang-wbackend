@@ -81,6 +81,8 @@ class OperationsMapPage extends StatefulWidget {
     this.liveFacilityRows,
     this.liveUsers,
     this.liveResponsesByRequestId,
+    this.liveMapError,
+    this.onRefresh,
   });
 
   final AppUser user;
@@ -109,6 +111,8 @@ class OperationsMapPage extends StatefulWidget {
   final List<Map<String, dynamic>>? liveFacilityRows;
   final List<AppUser>? liveUsers;
   final Map<String, List<RequestResponse>>? liveResponsesByRequestId;
+  final String? liveMapError;
+  final VoidCallback? onRefresh;
 
   @override
   State<OperationsMapPage> createState() => _OperationsMapPageState();
@@ -145,7 +149,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     _liveUsers = widget.liveUsers ?? const [];
     _liveResponsesByRequestId = widget.liveResponsesByRequestId ?? const {};
     _liveLoading = false;
-    _liveError = null;
+    _liveError = widget.liveMapError;
   }
 
   bool get _liveMode => AppRepository.isLive;
@@ -287,7 +291,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           !identical(
             widget.liveResponsesByRequestId,
             oldWidget.liveResponsesByRequestId,
-          );
+          ) ||
+          widget.liveMapError != oldWidget.liveMapError;
       if (changed) setState(_applySharedLiveSnapshot);
     } else if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
       _loadLiveData();
@@ -433,7 +438,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     ),
                   ),
                   TextButton(
-                    onPressed: _loadLiveData,
+                    onPressed: widget.onRefresh ?? _loadLiveData,
                     child: const Text('Retry'),
                   ),
                 ],
