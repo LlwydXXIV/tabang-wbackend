@@ -51,6 +51,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
   final Map<String, List<AccountWarning>> _liveWarningsByUser = {};
   final Map<String, List<ActivityEvent>> _liveActivityByUser = {};
   bool _loading = true;
+  bool _loadInFlight = false;
+  bool _reloadQueued = false;
   String? _loadError;
   Future<void> Function()? _detachStaffData;
 
@@ -98,53 +100,81 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
     if (AppRepository.isLive) {
       _detachStaffData = AppRepository.supabase!.listenToStaffUserData(() {
-        if (mounted) {
-          _loadUsers();
-        }
+        if (mounted) _queueUsersReload();
       });
     }
 
     _loadUsers();
   }
 
-  Future<void> _loadUsers() async {
-    if (AppRepository.isLive) {
-      try {
-        final backend = AppRepository.supabase!;
-        final results = await Future.wait([
-          backend.getAllUsers(),
-          backend.donorApplicationsForStaff(),
-        ]);
-        final users = results[0] as List<AppUser>;
-        final applications = results[1] as List<DonorApplication>;
-        if (mounted) {
-          setState(() {
-            _liveUsers = users;
-            _liveApplications = applications
-                .where(
-                  (application) =>
-                      application.status == DonorApplicationStatus.pending ||
-                      application.status ==
-                          DonorApplicationStatus.documentsRequested,
-                )
-                .toList(growable: false);
-            _loadError = null;
-            _loading = false;
-          });
+  void _queueUsersReload() {
+    if (!mounted) return;
+    if (_loadInFlight) {
+      _reloadQueued = true;
+      return;
+    }
+    _loadUsers();
+  }
 
-          _profileRevision.value++;
-        }
-      } catch (e) {
-        debugPrint('Failed to load users and donor registrations: $e');
-        if (mounted) {
-          setState(() {
-            _loadError = e.toString();
-            _loading = false;
-          });
-        }
+  Future<void> _loadUsers() async {
+    if (!AppRepository.isLive) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    if (_loadInFlight) {
+      _reloadQueued = true;
+      return;
+    }
+
+    _loadInFlight = true;
+    if (mounted) {
+      setState(() {
+        _loading = _liveUsers == null;
+        _loadError = null;
+      });
+    }
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The Supabase connection is unavailable.');
       }
-    } else {
-      _loading = false;
+      final results = await Future.wait([
+        backend.getAllUsers(),
+        backend.donorApplicationsForStaff(),
+      ]);
+      final users = results[0] as List<AppUser>;
+      final applications = results[1] as List<DonorApplication>;
+      if (mounted) {
+        setState(() {
+          _liveUsers = users;
+          _liveApplications = applications
+              .where(
+                (application) =>
+                    application.status == DonorApplicationStatus.pending ||
+                    application.status ==
+                        DonorApplicationStatus.documentsRequested,
+              )
+              .toList(growable: false);
+          _loadError = null;
+          _loading = false;
+        });
+        _profileRevision.value++;
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load users and donor registrations: $error\n$stackTrace');
+      if (mounted) {
+        setState(() {
+          _loadError =
+              'Could not refresh accounts. Your last loaded data is still shown.';
+          _loading = false;
+        });
+      }
+    } finally {
+      _loadInFlight = false;
+      if (mounted && _reloadQueued) {
+        _reloadQueued = false;
+        _loadUsers();
+      }
     }
   }
 
@@ -739,6 +769,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
             subtitle:
                 'Verify donors, issue warnings and manage account standing.',
             actions: [
+              if (AppRepository.isLive)
+                IconButton(
+                  tooltip: 'Refresh accounts',
+                  onPressed: _loadInFlight ? null : _loadUsers,
+                  icon: _loadInFlight && _liveUsers != null
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh),
+                ),
               if (!AppRepository.isLive)
                 OutlinedButton.icon(
                   onPressed: () => _showCreateUserDialog(context),
@@ -753,6 +795,35 @@ class _UserManagementPageState extends State<UserManagementPage> {
                 ),
             ],
           ),
+          if (AppRepository.isLive && _loadError != null && _liveUsers != null)
+            Padding(
+              padding: const EdgeInsets.only(top: TabangSpace.sm),
+              child: SurfaceCard(
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.cloud_off_outlined,
+                      color: TabangColors.danger,
+                      size: 16,
+                    ),
+                    const SizedBox(width: TabangSpace.sm),
+                    Expanded(
+                      child: Text(
+                        _loadError!,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: context.textMuted,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _loadInFlight ? null : _loadUsers,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           const SizedBox(height: TabangSpace.xl),
 
           // Donor registrations submitted from Donor Hub. They are a different
