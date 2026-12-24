@@ -59,8 +59,9 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
         if (target == null) return;
 
         if (target.isGroup) {
+          final groupName = (target.groupName ?? '').trim().toLowerCase();
           isInternal =
-              (target.groupName ?? '').trim().toLowerCase() == 'staff & admin';
+              groupName == 'staff & admin' || groupName == 'faq & needs';
         } else {
           final otherId = target.participantAId == widget.user.id
               ? target.participantBId
@@ -85,8 +86,9 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
         if (target == null) return;
 
         if (target.isGroup) {
+          final groupName = (target.groupName ?? '').trim().toLowerCase();
           isInternal =
-              (target.groupName ?? '').trim().toLowerCase() == 'staff & admin';
+              groupName == 'staff & admin' || groupName == 'faq & needs';
         } else {
           final otherId = target.participantAId == widget.user.id
               ? target.participantBId
