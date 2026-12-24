@@ -151,6 +151,36 @@ void main() {
       expect(rpc.calls.single.fn, 'verify_request');
     });
 
+    test('submitProjectFeedback calls the private report RPC', () async {
+      rpc.response = 'feedback-1';
+      final id = await repo.submitProjectFeedback(
+        category: 'System issue',
+        message: 'The form fails to submit.',
+      );
+      expect(id, 'feedback-1');
+      expect(rpc.calls.single.fn, 'submit_project_feedback');
+      expect(rpc.calls.single.params, {
+        'p_category': 'System issue',
+        'p_message': 'The form fails to submit.',
+      });
+    });
+
+    test('updateProjectFeedback uses the admin status RPC', () async {
+      rpc.response = true;
+      final changed = await repo.updateProjectFeedback(
+        feedbackId: 'feedback-1',
+        status: ProjectFeedbackStatus.resolved,
+        adminNote: 'Fixed in the latest release.',
+      );
+      expect(changed, isTrue);
+      expect(rpc.calls.single.fn, 'update_project_feedback');
+      expect(rpc.calls.single.params, {
+        'p_feedback_id': 'feedback-1',
+        'p_status': 'resolved',
+        'p_admin_note': 'Fixed in the latest release.',
+      });
+    });
+
     test('getOrCreateChatThread calls the secure thread RPC', () async {
       const threadId = '11111111-1111-4111-8111-111111111111';
       rpc.response = threadId;
@@ -1102,9 +1132,97 @@ void main() {
       expect(list.first.messages.single.text, 'Hello');
     });
 
-    test('staffRoom returns null when no legacy STAFF-ROOM exists', () async {
+    test('staffRoom ensures the room before reading it', () async {
+      rpc.response = 'staff-room-id';
       final t = await repo.staffRoom();
       expect(t, isNull);
+      expect(rpc.calls.single.fn, 'ensure_staff_room');
+      expect(reader.calls.any((call) => call.table == 'chat_threads'), isTrue);
+    });
+
+    test('projectFeedback reads only the administrator report table', () async {
+      reader.tables['project_feedback'] = [
+        {
+          'id': 'feedback-1',
+          'reporter_id': 'reporter-1',
+          'reporter_alias_snapshot': 'Donor #12',
+          'category': 'System issue',
+          'message': 'The request form does not submit.',
+          'status': 'open',
+          'admin_note': null,
+          'created_at': '2026-12-24T09:30:00Z',
+          'reviewed_at': null,
+        },
+      ];
+      final items = await repo.projectFeedback();
+      expect(items.single.id, 'feedback-1');
+      expect(items.single.status, ProjectFeedbackStatus.open);
+      expect(reader.calls.single.table, 'project_feedback');
+    });
+
+    test('moderationThreads batches its read queries', () async {
+      reader.tables['chat_threads'] = [
+        {
+          'id': 'thread-1',
+          'legacy_id': 'thread-1',
+          'kind': 'direct',
+          'group_name': null,
+          'identity_revealed': false,
+          'identity_reveal_requested_by': null,
+          'is_muted': false,
+        },
+      ];
+      reader.tables['chat_thread_members'] = [
+        {
+          'thread_id': 'thread-1',
+          'user_id': 'user-1',
+          'alias_snapshot': 'One',
+          'last_read_at': null,
+        },
+        {
+          'thread_id': 'thread-1',
+          'user_id': 'user-2',
+          'alias_snapshot': 'Two',
+          'last_read_at': null,
+        },
+      ];
+      reader.tables['chat_messages'] = [
+        {
+          'id': 'message-1',
+          'thread_id': 'thread-1',
+          'sender_id': 'user-1',
+          'sender_alias_snapshot': 'One',
+          'text': 'Visible message',
+          'sent_at': '2026-12-24T09:30:00Z',
+          'flag': 'clean',
+          'flag_reason': null,
+          'sent_as_chapter': false,
+          'deleted_at': null,
+        },
+        {
+          'id': 'message-2',
+          'thread_id': 'thread-1',
+          'sender_id': 'user-2',
+          'sender_alias_snapshot': 'Two',
+          'text': 'Deleted message',
+          'sent_at': '2026-12-24T09:31:00Z',
+          'flag': 'clean',
+          'flag_reason': null,
+          'sent_as_chapter': false,
+          'deleted_at': '2026-12-24T09:32:00Z',
+        },
+      ];
+
+      final threads = await repo.moderationThreads();
+
+      expect(threads, hasLength(1));
+      expect(threads.single.messages, hasLength(1));
+      expect(threads.single.messages.single.text, 'Visible message');
+      expect(reader.calls.map((call) => call.table).toSet(), {
+        'chat_threads',
+        'chat_thread_members',
+        'chat_messages',
+      });
     });
   });
 
