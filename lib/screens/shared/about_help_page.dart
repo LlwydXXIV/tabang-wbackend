@@ -881,6 +881,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                 TextField(
                   controller: controller,
                   maxLines: 4,
+                  maxLength: 3900,
                   autofocus: true,
                   decoration: const InputDecoration(
                     labelText: 'Message',
