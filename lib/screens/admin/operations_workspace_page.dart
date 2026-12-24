@@ -46,6 +46,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   List<BloodRequest>? _liveRequests;
   List<BloodUnit>? _liveUnits;
   List<AppUser>? _liveUsers;
+  List<RemovedUnitRecord>? _liveRemovedUnits;
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
 
@@ -64,11 +65,13 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           repository.getAllUnits(),
           repository.getAllUsers(),
           repository.responses(),
+          repository.removedBloodUnits(),
         ]);
         final reqs = results[0] as List<BloodRequest>;
         final units = results[1] as List<BloodUnit>;
         final users = results[2] as List<AppUser>;
         final responses = results[3] as List<RequestResponse>;
+        final removedUnits = results[4] as List<RemovedUnitRecord>;
         final responsesByRequest = <String, List<RequestResponse>>{};
         for (final response in responses) {
           responsesByRequest
@@ -80,6 +83,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             _liveRequests = reqs;
             _liveUnits = units;
             _liveUsers = users;
+            _liveRemovedUnits = removedUnits;
             _liveResponsesByRequestId = responsesByRequest;
             _loading = false;
           });
@@ -91,6 +95,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             _liveRequests = const [];
             _liveUnits = const [];
             _liveUsers = const [];
+            _liveRemovedUnits = const [];
             _liveResponsesByRequestId = {};
             _loading = false;
           });
@@ -214,6 +219,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                 liveRequests: _liveRequests,
                 liveUnits: _liveUnits,
                 liveUsers: _liveUsers,
+                liveRemovedUnits: _liveRemovedUnits,
                 liveResponsesByRequestId: _liveResponsesByRequestId,
                 onRequestChanged: _loadLiveData,
               ),
