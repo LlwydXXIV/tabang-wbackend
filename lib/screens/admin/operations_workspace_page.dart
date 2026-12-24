@@ -57,6 +57,11 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   bool _hasLoadedData = false;
   bool _mapLoading = true;
   bool _hasLoadedMapData = false;
+  bool _inventoryLoading = false;
+  bool _hasLoadedInventory = false;
+  bool _inventoryLoadInFlight = false;
+  bool _inventoryReloadQueued = false;
+  String? _inventoryError;
   bool _mapLoadInFlight = false;
   bool _mapReloadQueued = false;
   bool _refreshing = false;
@@ -70,6 +75,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     super.initState();
     _loadLiveData();
     if (_visitedSections.contains(0)) _loadMapData();
+    if (_visitedSections.contains(1)) _loadInventoryData();
   }
 
   Future<void> _loadLiveData() async {
@@ -97,20 +103,16 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
         throw StateError('The Supabase connection is unavailable.');
       }
 
-      // Only the data required by request and inventory operations belongs in
-      // this critical path. Map directories are fetched independently below.
+      // Requests, people and responses power the default Operations map.
+      // Inventory units and removal history load only when Inventory opens.
       final results = await Future.wait<Object>([
         repository.getAllRequests(),
-        repository.getAllUnits(),
         repository.getAllUsers(),
         repository.responses(),
-        repository.removedBloodUnits(),
       ]);
       final requests = results[0] as List<BloodRequest>;
-      final units = results[1] as List<BloodUnit>;
-      final users = results[2] as List<AppUser>;
-      final responses = results[3] as List<RequestResponse>;
-      final removedUnits = results[4] as List<RemovedUnitRecord>;
+      final users = results[1] as List<AppUser>;
+      final responses = results[2] as List<RequestResponse>;
       final responsesByRequest = <String, List<RequestResponse>>{};
       for (final response in responses) {
         responsesByRequest
@@ -121,9 +123,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       if (mounted) {
         setState(() {
           _liveRequests = requests;
-          _liveUnits = units;
           _liveUsers = users;
-          _liveRemovedUnits = removedUnits;
           _liveResponsesByRequestId = responsesByRequest;
           _hasLoadedData = true;
           _loadError = null;
@@ -146,6 +146,66 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       if (mounted && _reloadQueued) {
         _reloadQueued = false;
         _loadLiveData();
+      }
+    }
+  }
+
+  Future<void> _loadInventoryData({bool force = false}) async {
+    if (!AppRepository.isLive) {
+      if (mounted) {
+        setState(() {
+          _hasLoadedInventory = true;
+          _inventoryLoading = false;
+          _inventoryError = null;
+        });
+      }
+      return;
+    }
+    if (!force && _hasLoadedInventory && _inventoryError == null) return;
+    if (_inventoryLoadInFlight) {
+      _inventoryReloadQueued = _inventoryReloadQueued || force;
+      return;
+    }
+
+    _inventoryLoadInFlight = true;
+    if (mounted) {
+      setState(() {
+        _inventoryLoading = true;
+        _inventoryError = null;
+      });
+    }
+
+    try {
+      final repository = AppRepository.supabase;
+      if (repository == null) {
+        throw StateError('The Supabase connection is unavailable.');
+      }
+      final results = await Future.wait<Object>([
+        repository.getAllUnits(),
+        repository.removedBloodUnits(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _liveUnits = results[0] as List<BloodUnit>;
+        _liveRemovedUnits = results[1] as List<RemovedUnitRecord>;
+        _hasLoadedInventory = true;
+        _inventoryLoading = false;
+        _inventoryError = null;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load inventory data: $error\n$stackTrace');
+      if (mounted) {
+        setState(() {
+          _inventoryError =
+              'Could not load inventory. Check the connection and retry.';
+          _inventoryLoading = false;
+        });
+      }
+    } finally {
+      _inventoryLoadInFlight = false;
+      if (mounted && _inventoryReloadQueued) {
+        _inventoryReloadQueued = false;
+        _loadInventoryData(force: true);
       }
     }
   }
@@ -209,9 +269,8 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   Future<void> _refreshOperations() async {
     if (!AppRepository.isLive) return;
     final refreshes = <Future<void>>[_loadLiveData()];
-    if (_visitedSections.contains(0)) {
-      refreshes.add(_loadMapData(force: true));
-    }
+    if (_section == 0) refreshes.add(_loadMapData(force: true));
+    if (_section == 1) refreshes.add(_loadInventoryData(force: true));
     await Future.wait(refreshes);
   }
 
@@ -222,6 +281,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       _section = widget.initialSection.clamp(0, 2);
       _visitedSections.add(_section);
       if (_section == 0 && !_hasLoadedMapData) _loadMapData();
+      if (_section == 1 && !_hasLoadedInventory) _loadInventoryData();
     }
   }
 
@@ -232,6 +292,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       _visitedSections.add(section);
     });
     if (section == 0 && !_hasLoadedMapData) _loadMapData();
+    if (section == 1 && !_hasLoadedInventory) _loadInventoryData();
   }
 
   void _openRequests(String requestId) {
@@ -241,6 +302,48 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       _focusRequestId = requestId;
       _requestsTabToken++;
     });
+    if (!_hasLoadedInventory) _loadInventoryData();
+  }
+
+  Widget _buildInventorySection() {
+    if (!_hasLoadedData || !_hasLoadedInventory) {
+      if (_inventoryError != null) {
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.all(TabangSpace.xl),
+              child: EmptyState(
+                icon: Icons.inventory_2_outlined,
+                title: 'Inventory unavailable',
+                message: _inventoryError!,
+                action: FilledButton.icon(
+                  onPressed: _inventoryLoading
+                      ? null
+                      : () => _loadInventoryData(force: true),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return InventoryManagementPage(
+      currentUser: widget.user,
+      embedded: true,
+      openRequestsToken: _requestsTabToken,
+      focusRequestId: _focusRequestId,
+      liveRequests: _liveRequests,
+      liveUnits: _liveUnits,
+      liveUsers: _liveUsers,
+      liveRemovedUnits: _liveRemovedUnits,
+      liveResponsesByRequestId: _liveResponsesByRequestId,
+      onRequestChanged: _refreshOperations,
+    );
   }
 
   @override
@@ -426,18 +529,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
               else
                 const SizedBox.shrink(),
               if (_visitedSections.contains(1))
-                InventoryManagementPage(
-                  currentUser: widget.user,
-                  embedded: true,
-                  openRequestsToken: _requestsTabToken,
-                  focusRequestId: _focusRequestId,
-                  liveRequests: _liveRequests,
-                  liveUnits: _liveUnits,
-                  liveUsers: _liveUsers,
-                  liveRemovedUnits: _liveRemovedUnits,
-                  liveResponsesByRequestId: _liveResponsesByRequestId,
-                  onRequestChanged: _refreshOperations,
-                )
+                _buildInventorySection()
               else
                 const SizedBox.shrink(),
               if (_visitedSections.contains(2))
