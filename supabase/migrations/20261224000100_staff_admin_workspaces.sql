@@ -589,14 +589,18 @@ declare
   v_shelf_life integer;
   v_component_code text;
   v_barcode text;
-  v_collected date := coalesce(p_collected_on, current_date);
+  v_business_date date := (now() at time zone 'Asia/Manila')::date;
+  v_collected date := coalesce(
+    p_collected_on,
+    (now() at time zone 'Asia/Manila')::date
+  );
   v_unit public.blood_units;
 begin
   if v_actor is null or not public.is_staff() then
     raise exception 'staff_only';
   end if;
 
-  if v_collected > current_date or v_collected < current_date - 2 then
+  if v_collected > v_business_date or v_collected < v_business_date - 2 then
     raise exception 'invalid_collection_date';
   end if;
 
@@ -637,7 +641,8 @@ begin
     coalesce(nullif(btrim(p_storage_bay), ''), 'Unassigned'),
     'available'::public.unit_status,
     v_collected,
-    (v_collected + make_interval(days => v_shelf_life))::timestamptz,
+    (v_collected + make_interval(days => v_shelf_life))::timestamp
+      at time zone 'Asia/Manila',
     v_actor
   )
   returning * into v_unit;
