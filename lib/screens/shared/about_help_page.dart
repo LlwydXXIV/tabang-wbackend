@@ -100,7 +100,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       icon: Icons.forum_outlined,
       summary: 'Public-name controls, bilateral reveal, reporting and blocking.',
       steps: [
-        'Open Messages and choose a conversation. Your public label follows the privacy option in Settings: your role ID by default, or your real name only when you explicitly enable it. Your private contact details remain protected.',
+        'Open Messages and choose a conversation. Your public label follows the privacy option in Settings: your unique account ID by default, or your real name only when you explicitly enable it. Your private contact details remain protected.',
         'Ask about availability, hospital logistics and timing. Keep clinical details minimal and share private contact information only after both sides agree.',
         'Use the identity control for a bilateral contact reveal. Public-name visibility is a separate preference; never assume that a public label reveals a phone number or other private contact details.',
         'Never solicit or offer payment. Paid blood donation is prohibited and messages demanding payment are flagged for moderation.',
@@ -132,7 +132,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       icon: Icons.badge_outlined,
       summary: 'Your real name, public ID, donor status and availability controls.',
       steps: [
-        'Open Profile to review your real name, public ID, barangay, blood type and account status. Your own profile continues to show your real name even when other people see your role ID.',
+        'Open Profile to review your real name, public ID, barangay, blood type and account status. Your own profile continues to show your real name even when other people see your unique account ID.',
         'New accounts start as community users. You can request blood and browse donors immediately.',
         'When you are ready to donate, open Donor Hub and choose Register as a donor. Enter your blood type, birth date and weight.',
         'Chapter staff verify your blood card before you appear in the donor directory. Until then your profile stays unverified.',
@@ -805,7 +805,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           _buildFeedbackCard(context),
           const SizedBox(height: TabangSpace.lg),
         ],
-        if (currentUser?.role == UserRole.staff) ...[
+        if (currentUser != null && canSubmitSystemIssueReport(currentUser.role)) ...[
           _buildSystemIssueReportCard(context),
           const SizedBox(height: TabangSpace.lg),
         ],
@@ -921,7 +921,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
   }
 
   Future<void> _showSystemIssueDialog(BuildContext context) async {
-    if (_user?.role != UserRole.staff) return;
+    if (!canSubmitSystemIssueReport(_user?.role ?? UserRole.user)) return;
     if (!AppRepository.isLive) {
       ScaffoldMessenger.of(context).showSnackBar(
         const TabangSnackBar(
@@ -955,7 +955,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           content: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 460,
-              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.62,
+              maxHeight: MediaQuery.of(dialogContext).size.height * 0.62,
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -968,7 +968,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                     style: TextStyle(fontSize: 12.5, height: 1.5),
                   ),
                   const SizedBox(height: TabangSpace.md),
-                  TabangDropdown<String>(
+                  DropdownButtonFormField<String>(
                     initialValue: category,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -1092,7 +1092,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           content: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 460,
-              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.62,
+              maxHeight: MediaQuery.of(dialogContext).size.height * 0.62,
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -1540,7 +1540,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               'Verified donor directory',
               'Chapter staff verify blood cards. Community users browse by '
                   'barangay and blood type. They see each account’s selected public label: '
-                  'the unique role ID by default, or the real name after explicit opt-in.',
+                  'the unique account ID by default, or the real name after explicit opt-in.',
             ),
             const _Pillar(
               Icons.map_outlined,

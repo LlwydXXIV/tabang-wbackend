@@ -1281,7 +1281,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   /// Before bilateral identity reveal, the thread uses the server-snapshotted
-  /// public label: the stable role ID by default or the real name after the
+  /// public label: the stable generic account ID by default or the real name after the
   /// account owner explicitly opts in. Bilateral contact reveal remains a
   /// separate consent step. The chapter thread always uses the organization
   /// identity rather than a staff member's personal name.
