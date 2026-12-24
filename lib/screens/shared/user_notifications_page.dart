@@ -139,15 +139,12 @@ class _UserNotificationsPageState extends State<UserNotificationsPage> {
     if (unread.isEmpty || backend == null || _markingAll) return;
     setState(() => _markingAll = true);
     try {
-      final results = await Future.wait(
-        unread.map((item) => backend.markNotificationRead(item.id)),
+      final changed = await backend.markNotificationsRead(
+        unread.map((item) => item.id),
       );
-      if (!mounted) return;
-      final readIds = <String>{
-        for (var i = 0; i < unread.length; i++)
-          if (results[i]) unread[i].id,
-      };
+      if (!mounted || changed == 0) return;
       final now = DateTime.now();
+      final readIds = unread.map((item) => item.id).toSet();
       setState(() {
         _items = [
           for (final item in _items)

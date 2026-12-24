@@ -852,13 +852,52 @@ class SupabaseRepository {
     if (signedInId == null || signedInId != userId) {
       throw StateError('Notifications can only be read by their owner.');
     }
-    final rows = await _resolvedReader.select(
-      'notifications',
-      eq: {'user_id': signedInId},
-      orderBy: 'created_at',
-      ascending: false,
-      limit: limit,
-    );
+
+    final c = client;
+    if (c == null) {
+      final rows = await _resolvedReader.select(
+        'notifications',
+        eq: {'user_id': signedInId},
+        orderBy: 'created_at',
+        ascending: false,
+        limit: limit,
+      );
+      return rows
+          .map(RowMappers.notificationFromRow)
+          .toList(growable: false);
+    }
+
+    final rows = <Map<String, dynamic>>[];
+    if (limit != null) {
+      final response = await c
+          .from('notifications')
+          .select()
+          .eq('user_id', signedInId)
+          .order('created_at', ascending: false)
+          .limit(limit);
+      rows.addAll(
+        (response as List).map(
+          (row) => Map<String, dynamic>.from(row as Map),
+        ),
+      );
+    } else {
+      const pageSize = 200;
+      var offset = 0;
+      while (true) {
+        final response = await c
+            .from('notifications')
+            .select()
+            .eq('user_id', signedInId)
+            .order('created_at', ascending: false)
+            .range(offset, offset + pageSize - 1);
+        final page = (response as List)
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList(growable: false);
+        rows.addAll(page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
+    }
     return rows
         .map(RowMappers.notificationFromRow)
         .toList(growable: false);
@@ -874,6 +913,20 @@ class SupabaseRepository {
       params: {'p_notification_id': notificationId},
     );
     return result == true;
+  }
+
+  Future<int> markNotificationsRead(Iterable<String> notificationIds) async {
+    final signedInId = auth.currentUser?.id;
+    if (signedInId == null) {
+      throw StateError('Sign in before updating notifications.');
+    }
+    final ids = notificationIds.toList(growable: false);
+    if (ids.isEmpty) return 0;
+    final result = await rpc.call(
+      'mark_notifications_read',
+      params: {'p_notification_ids': ids},
+    );
+    return (result as num).toInt();
   }
 
   /// Watches only this account's notification rows; RLS independently enforces
