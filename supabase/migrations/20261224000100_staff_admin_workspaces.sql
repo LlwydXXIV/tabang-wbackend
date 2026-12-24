@@ -45,8 +45,8 @@ begin
     returning id into v_thread_id;
   else
     update public.chat_threads
-    set legacy_id = coalesce(legacy_id, 'STAFF-ROOM'),
-        pair_key = coalesce(pair_key, 'group:staff-room'),
+    set legacy_id = 'STAFF-ROOM',
+        pair_key = 'group:staff-room',
         kind = 'group'::public.thread_kind,
         group_name = 'Staff & Admin',
         updated_at = now()
