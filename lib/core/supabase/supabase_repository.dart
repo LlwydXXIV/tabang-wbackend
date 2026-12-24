@@ -1501,6 +1501,39 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  /// Loads one authorized conversation snapshot for Realtime updates.
+  /// This prevents a new message in one thread from refetching every other
+  /// conversation and all of their message history.
+  Future<ChatThread?> threadFor(String threadId) async {
+    final headerRows = await _resolvedReader.select(
+      'chat_threads',
+      eq: {'id': threadId},
+    );
+    if (headerRows.isEmpty) return null;
+
+    final snapshots = await Future.wait([
+      _resolvedReader.select(
+        'chat_thread_members',
+        eq: {'thread_id': threadId},
+      ),
+      _resolvedReader.select(
+        'chat_messages',
+        eq: {'thread_id': threadId},
+        orderBy: 'sent_at',
+        ascending: true,
+      ),
+    ]);
+    final messages = snapshots[1]
+        .where((message) => message['deleted_at'] == null)
+        .toList(growable: false);
+
+    return RowMappers.chatThreadFromRows(
+      threadRow: headerRows.single,
+      members: snapshots[0],
+      messages: messages,
+    );
+  }
+
   Future<String> ensureStaffRoom() async {
     final result = await rpc.call('ensure_staff_room');
     if (result is String && result.isNotEmpty) return result;
