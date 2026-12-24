@@ -5,12 +5,12 @@ enum ChatWorkspaceScope { all, community, communitySupport, staffAdmin }
 
 /// Filters threads by the role of the other participant.
 ///
-/// The Staff & Admin room and reporter-specific FAQ & Needs conversations
-/// belong to the staff workspace. The FAQ & Needs reporter membership is
-/// created server-side, so a community account's unscoped Messages page sees
-/// only its own support conversation. Unknown direct-message participants are
-/// excluded from scoped workspaces so a failed directory lookup cannot mix
-/// audiences.
+/// The Staff & Admin room belongs only to the staff workspace. Reporter-
+/// specific FAQ & Needs conversations are visible to active staff and to the
+/// reporting community account. The database controls membership, so a user
+/// can see only their own private support thread. Unknown direct-message
+/// participants are excluded from scoped workspaces so a failed directory
+/// lookup cannot mix audiences.
 List<ChatThread> filterChatThreadsForWorkspace({
   required List<ChatThread> threads,
   required String userId,
@@ -23,9 +23,9 @@ List<ChatThread> filterChatThreadsForWorkspace({
     if (thread.isGroup) {
       final name = (thread.groupName ?? '').trim().toLowerCase();
       if (name == 'faq & needs') {
-        // Community accounts use the unscoped Messages page and see only
-        // their own support room. Staff/admin see support rooms in their
-        // internal workspace, not in the Community conversation list.
+        // Membership is per reporter in the database. Community accounts see
+        // their own support room beside community chats; staff/admin see those
+        // private support rooms in the internal workspace.
         return scope == ChatWorkspaceScope.staffAdmin ||
             scope == ChatWorkspaceScope.communitySupport;
       }
