@@ -37,6 +37,7 @@ class ChatPage extends StatefulWidget {
     this.initialThreadId,
     this.communityOnly = false,
     this.staffRoomOnly = false,
+    this.isActive = true,
   }) : assert(!(communityOnly && staffRoomOnly));
 
   final AppUser user;
@@ -53,8 +54,11 @@ class ChatPage extends StatefulWidget {
   /// channel. Group rooms are kept out of the community list.
   final bool communityOnly;
 
-  /// Show the authenticated staff/admin group room only.
+  /// Show the authenticated staff/admin group room and internal direct chats.
   final bool staffRoomOnly;
+
+  /// Hidden IndexedStack panes stay mounted but must not consume read receipts.
+  final bool isActive;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -144,7 +148,9 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted || _selectedThreadId != threadId) return;
     unawaited(() async {
       await _loadLiveThreads(selectThreadId: threadId);
-      if (!mounted || _selectedThreadId != threadId) return;
+      if (!mounted || !widget.isActive || _selectedThreadId != threadId) {
+        return;
+      }
       final thread = _liveThread(threadId);
       if (thread != null) await _markLiveThreadRead(thread);
     }());
@@ -159,6 +165,10 @@ class _ChatPageState extends State<ChatPage> {
       if (AppRepository.isLive) {
         unawaited(_loadLiveThreads(selectThreadId: widget.initialThreadId));
       }
+    }
+    if (!oldWidget.isActive && widget.isActive && AppRepository.isLive) {
+      final thread = _liveThread(_selectedThreadId);
+      if (thread != null) unawaited(_markLiveThreadRead(thread));
     }
   }
 
