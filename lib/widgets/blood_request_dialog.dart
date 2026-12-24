@@ -930,13 +930,6 @@ class _DocumentUploadTile extends StatelessWidget {
   }
 }
 
-(String fileName) {
-  final lower = fileName.toLowerCase();
-  return lower.endsWith('.jpg') ||
-      lower.endsWith('.jpeg') ||
-      lower.endsWith('.png');
-}
-
 String _formatSlotDay(DateTime day) {
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const months = [
