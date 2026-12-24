@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' show Size;
 
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:tabang/widgets/digos_vector_map.dart';
@@ -220,6 +222,67 @@ void main() {
 
       // A point outside the city resolves to nothing.
       expect(DigosVectorMap.barangayAt(const LatLng(0, 0)), isNull);
+    });
+  });
+
+  group('Digos vector map rendering', () {
+    testWidgets('reuses static polygons and invalidates changed map data', (
+      tester,
+    ) async {
+      final previousTilesEnabled = DigosVectorMap.tilesEnabled;
+      DigosVectorMap.tilesEnabled = false;
+      final controller = MapController();
+      addTearDown(() {
+        DigosVectorMap.tilesEnabled = previousTilesEnabled;
+        controller.dispose();
+      });
+
+      Widget buildMap({Map<String, int> donorCounts = const {}}) {
+        return MaterialApp(
+          home: Scaffold(
+            body: SizedBox.expand(
+              child: DigosVectorMap(
+                controller: controller,
+                donorCounts: donorCounts,
+                drives: const [],
+                selectedBarangay: null,
+                mapDark: false,
+                onSelectBarangay: (_) {},
+                onDriveTap: (_) {},
+                onFacilityTap: (_) {},
+              ),
+            ),
+          ),
+        );
+      }
+
+      // No tile requests: this exercises the local polygon and polyline
+      // feature layers directly, including the debug-web paint path.
+      await tester.view.setPhysicalSize(const Size(1000, 800));
+      await tester.view.setDevicePixelRatio(1);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(buildMap());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final layerFinder = find.byType(PolygonLayer).first;
+      final originalPolygons = tester.widget<PolygonLayer>(layerFinder).polygons;
+
+      // A parent rebuild with identical values must not regenerate and
+      // re-project all 26 barangay polygons.
+      await tester.pumpWidget(buildMap());
+      await tester.pumpAndSettle();
+      final stablePolygons = tester.widget<PolygonLayer>(layerFinder).polygons;
+      expect(identical(stablePolygons, originalPolygons), isTrue);
+
+      // Real data changes still invalidate the cache and repaint the heatmap.
+      await tester.pumpWidget(
+        buildMap(donorCounts: const {'Zone 1': 3}),
+      );
+      await tester.pumpAndSettle();
+      final updatedPolygons = tester.widget<PolygonLayer>(layerFinder).polygons;
+      expect(identical(updatedPolygons, stablePolygons), isFalse);
+      expect(tester.takeException(), isNull);
     });
   });
 }
