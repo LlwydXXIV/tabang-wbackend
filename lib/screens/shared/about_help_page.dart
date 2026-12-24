@@ -84,7 +84,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         'Open Requests and tap New request. Start with a patient alias — never the real patient name.',
         'Choose the blood type, component, units, hospital, barangay and urgency. TABANG checks participating inventory as you type.',
         'If compatible stock exists, submit to the blood bank for staff processing. If stock is short, post to the donor network.',
-        'Donors respond with an offer. Review their alias, blood type and eligibility, then open a conversation.',
+        'Donors respond with an offer. Review their selected public label, blood type and eligibility, then open a conversation.',
         'Chat first. Selection is only enabled after both sides have exchanged a real message — a system notice does not count.',
         'After the donation, chapter staff verify and mark the request fulfilled. A request is never fulfilled automatically.',
       ],
@@ -1504,8 +1504,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   'donor and request data, inventory, blood drives, new conversations, '
                   'document/photo uploads, and server-side actions. Barangay geometry '
                   'and vector overlays are bundled locally; base-map tiles require '
-                  'internet access. Supported existing-chat messages and profile '
-                  'preference updates can be queued securely for later sync.',
+                  'internet access. Existing-chat messages and selected name, contact, '
+                  'barangay-sharing and notification edits can be queued securely '
+                  'for later sync. Public-identity changes require a connection.',
             ),
             const _Pillar(
               Icons.storage_outlined,
@@ -1513,7 +1514,8 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               'The Flutter client uses Supabase Auth, PostgreSQL with row-level '
                   'security, role-checked database functions, Realtime and Storage. '
                   'A small encrypted local outbox supports selected offline '
-                  'message and profile-preference updates. The Digos barangay '
+                  'message and profile edits. Public-identity changes require an '
+                  'active connection. The Digos barangay '
                   'geometry, heat layers, facility pins and drive overlays are '
                   'rendered by the app; OpenStreetMap-based raster tiles supply '
                   'the street background. Printable PDF forms use the platform print/save '
