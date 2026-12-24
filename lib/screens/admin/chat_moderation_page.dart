@@ -594,9 +594,12 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   }
 
   Widget _liveThreadCard(ChatThread thread) {
-    final messages = thread.messages.where((message) {
-      return !_liveOnlyFlagged || message.flag != ModerationFlag.clean;
-    }).toList(growable: false);
+    final messages = thread.messages
+        .where((message) => !_liveOnlyFlagged || message.flag != ModerationFlag.clean)
+        .toList(growable: false)
+        .reversed
+        .take(8)
+        .toList(growable: false);
     if (_liveOnlyFlagged && messages.isEmpty) return const SizedBox.shrink();
     final title = thread.isGroup
         ? (thread.groupName ?? 'Group conversation')
