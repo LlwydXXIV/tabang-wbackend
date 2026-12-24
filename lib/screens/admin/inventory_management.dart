@@ -1502,7 +1502,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     'Request ${request.id} cannot be fulfilled in its current '
                         'state.',
         ),
-        duration: const Duration(seconds: 6),
+
         action: ok && !AppRepository.isLive
             ? SnackBarAction(
                 label: 'Undo',
@@ -1909,7 +1909,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               ? 'Request ${request.id} reopened — no longer fulfilled.'
               : 'Request ${request.id} could not be reopened.',
         ),
-        duration: const Duration(seconds: 6),
+
         action: ok
             ? SnackBarAction(
                 label: 'Undo',

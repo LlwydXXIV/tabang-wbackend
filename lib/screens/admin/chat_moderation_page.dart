@@ -1351,7 +1351,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                     'their next sign-in and in Profile.'
               : 'That account cannot be warned.',
         ),
-        duration: const Duration(seconds: 6),
+
         action: warned
             ? SnackBarAction(
                 label: 'Undo',
@@ -2131,7 +2131,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       TabangSnackBar(
         content: Text(message),
-        duration: const Duration(seconds: 6),
+
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () => _repo.resolveReport(reportId, ReportStatus.open),
@@ -2311,7 +2311,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     TabangSnackBar(
                       content: Text('Warning recorded for ${sender.alias}.'),
-                      duration: const Duration(seconds: 6),
+              
                       action: SnackBarAction(
                         label: 'Undo',
                         onPressed: () => _repo.revokeWarning(

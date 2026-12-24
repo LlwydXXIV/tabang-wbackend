@@ -130,7 +130,7 @@ class _ChatPageState extends State<ChatPage> {
     // Live-mode test doubles and partially initialized sessions can expose a
     // repository before its underlying Supabase client is ready. Membership
     // Realtime is optional; thread loading remains available without it.
-    if (backend?.client == null) return;
+    if (backend == null || backend.client == null) return;
     final previous = _detachLiveMemberships;
     _detachLiveMemberships = null;
     if (previous != null) unawaited(previous());

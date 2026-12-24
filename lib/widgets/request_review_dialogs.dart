@@ -460,7 +460,7 @@ Future<void> showRejectRequestDialog(
                                 : 'Could not reject ${request.id}. '
                                       'Check its status and permissions.',
                           ),
-                          duration: const Duration(seconds: 6),
+                  
                           action: ok && allowUndo
                               ? SnackBarAction(
                                   label: 'Undo',
