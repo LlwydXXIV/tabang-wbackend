@@ -1413,10 +1413,11 @@ class _ChatPageState extends State<ChatPage> {
     return null;
   }
 
-  /// Real names appear only after both participants consent. Until then the
-  /// thread shows the alias from the paper's double-blind design. The chapter
-  /// thread is the exception: it is an organization identity, so it always
-  /// reads as the Philippine Red Cross chapter rather than a staff member.
+  /// Before bilateral identity reveal, the thread uses the server-snapshotted
+  /// public label: the stable role ID by default or the real name after the
+  /// account owner explicitly opts in. Bilateral contact reveal remains a
+  /// separate consent step. The chapter thread always uses the organization
+  /// identity rather than a staff member's personal name.
   String _displayName(ChatThread thread) {
     if (thread.isGroup) return thread.groupName ?? 'Group';
     if (_isChapter(thread)) return TabangRepository.chapterName;
