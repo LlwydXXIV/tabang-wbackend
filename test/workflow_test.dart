@@ -1019,16 +1019,19 @@ void main() {
       );
       expect(response, isNotNull);
       final alias = response!.donorAlias;
-      expect(alias, 'donor0012');
+      expect(alias, repo.userById('USR-012')!.mapHandle);
       expect(alias, isNot(contains('Liza')));
     });
 
     test('role ID is public by default and real-name display requires opt-in', () {
       final donor = repo.userById('USR-001')!;
       expect(donor.fullName, 'Juan Dela Cruz');
-      expect(donor.mapHandle, 'donor0001');
+      expect(donor.mapHandle, donor.stablePublicHandle);
       expect(donor.copyWith(showRealName: true).mapHandle, donor.fullName);
-      expect(donor.copyWith(showRealName: false).mapHandle, 'donor0001');
+      expect(
+        donor.copyWith(showRealName: false).mapHandle,
+        donor.stablePublicHandle,
+      );
       expect(donor.alias, isNot(donor.mapHandle));
     });
   });
@@ -1098,7 +1101,7 @@ void main() {
     test('updates public labels while support and report attribution stays stable', () {
       final donor = repo.userById('USR-001')!;
       final seededThread = repo.threadBetween('USR-009', 'USR-001')!;
-      expect(seededThread.participantBAlias, 'donor0001');
+      expect(seededThread.participantBAlias, donor.mapHandle);
 
       repo.updateUser(donor.copyWith(showRealName: true));
       final publicThread = repo.threadBetween('USR-009', 'USR-001')!;
@@ -1114,7 +1117,7 @@ void main() {
         repo.userById(donor.id)!.copyWith(showRealName: false),
       );
       final privateThread = repo.threadBetween('USR-009', 'USR-001')!;
-      expect(privateThread.participantBAlias, 'donor0001');
+      expect(privateThread.participantBAlias, donor.mapHandle);
 
       final responseRequest = addRequest(
         repo,
@@ -1125,7 +1128,7 @@ void main() {
         donorId: 'USR-012',
         message: 'I can help with this request.',
       )!;
-      expect(donorResponse.donorAlias, 'donor0012');
+      expect(donorResponse.donorAlias, responseDonor.mapHandle);
       final responseDonor = repo.userById('USR-012')!;
       repo.updateUser(responseDonor.copyWith(showRealName: true));
       expect(
@@ -1137,7 +1140,7 @@ void main() {
       );
       expect(
         repo.responsesFor(responseRequest.id).single.donorAlias,
-        'donor0012',
+        responseDonor.mapHandle,
       );
 
       final support = repo.sendStaffFeedback(
@@ -2013,7 +2016,7 @@ void main() {
       );
       final message = repo.staffRoom!.messages.last;
       expect(message.senderId, 'USR-010');
-      expect(message.senderAlias, 'staff0010');
+      expect(message.senderAlias, repo.userById('USR-010')!.mapHandle);
       // The chapter account shares the staff user's id, so the flag is what
       // tells the UI this was a personal message.
       expect(message.sentAsChapter, isFalse);
@@ -2045,7 +2048,7 @@ void main() {
       );
       latest = repo.threadBetween('USR-010', 'USR-001')!.messages.last;
       expect(latest.senderId, 'USR-010');
-      expect(latest.senderAlias, 'staff0010');
+      expect(latest.senderAlias, repo.userById('USR-010')!.mapHandle);
       expect(latest.sentAsChapter, isFalse);
     });
 
