@@ -192,35 +192,44 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _refreshLiveThread(String threadId) {
+  Future<void> _refreshLiveThreadSnapshot(String threadId) async {
     if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
       return;
     }
     final backend = AppRepository.supabase;
     if (backend == null) return;
 
+    final refreshed = await backend.threadFor(threadId);
+    if (!mounted) return;
+    setState(() {
+      final index = _liveThreads.indexWhere(
+        (thread) => thread.id == threadId,
+      );
+      if (index < 0) return;
+      if (refreshed == null) {
+        _liveThreads = _liveThreads
+            .where((thread) => thread.id != threadId)
+            .toList(growable: false);
+        if (_selectedThreadId == threadId) _selectedThreadId = null;
+      } else {
+        final updated = List<ChatThread>.of(_liveThreads);
+        updated[index] = refreshed;
+        _liveThreads = updated;
+      }
+    });
+    _watchLiveThreads();
+  }
+
+  void _refreshLiveThread(String threadId) {
+    if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
+      return;
+    }
     unawaited(() async {
       try {
-        final refreshed = await backend.threadFor(threadId);
-        if (!mounted) return;
-        setState(() {
-          final index = _liveThreads.indexWhere(
-            (thread) => thread.id == threadId,
-          );
-          if (index < 0) return;
-          if (refreshed == null) {
-            _liveThreads = _liveThreads
-                .where((thread) => thread.id != threadId)
-                .toList(growable: false);
-            if (_selectedThreadId == threadId) _selectedThreadId = null;
-          } else {
-            final updated = List<ChatThread>.of(_liveThreads);
-            updated[index] = refreshed;
-            _liveThreads = updated;
-          }
-        });
-        _watchLiveThreads();
-        if (!widget.isActive || _selectedThreadId != threadId) return;
+        await _refreshLiveThreadSnapshot(threadId);
+        if (!mounted || !widget.isActive || _selectedThreadId != threadId) {
+          return;
+        }
         final thread = _liveThread(threadId);
         if (thread != null) await _markLiveThreadRead(thread);
       } catch (error) {
@@ -414,7 +423,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
         );
       } else {
-        await _loadLiveThreads(selectThreadId: threadId);
+        await _refreshLiveThreadSnapshot(threadId);
       }
     } catch (error) {
       if (mounted) {
@@ -432,7 +441,7 @@ class _ChatPageState extends State<ChatPage> {
     if (live == null || !thread.hasUnreadFor(widget.user.id)) return;
     try {
       await live.markThreadRead(thread.id, widget.user.id);
-      await _loadLiveThreads(selectThreadId: thread.id);
+      await _refreshLiveThreadSnapshot(thread.id);
     } catch (_) {
       // A failed read receipt must not prevent the conversation from opening.
     }
@@ -870,8 +879,26 @@ class _ChatPageState extends State<ChatPage> {
                             return ListTile(
                               selected: thread.id == _selectedThreadId,
                               leading: _liveThreadAvatar(thread),
-                              title: Text(
-                                alias.isEmpty ? 'TABANG member' : alias,
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      alias.isEmpty ? 'TABANG member' : alias,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (_liveContactForThread(thread)
+                                          ?.role.isAdminSide ==
+                                      true) ...[
+                                    const SizedBox(width: 6),
+                                    StatusPill(
+                                      _liveContactForThread(thread)!.role.label,
+                                      tone: Tone.neutral,
+                                      dense: true,
+                                    ),
+                                  ],
+                                ],
                               ),
                               subtitle: Text(
                                 last?.text ?? 'No messages yet',
@@ -908,14 +935,33 @@ class _ChatPageState extends State<ChatPage> {
                                 },
                               )
                             : _liveThreadAvatar(selected, size: 42),
-                        title: Text(
-                          selected.isGroup
-                              ? (selected.groupName ?? 'Group')
-                              : (selected.participantAId == widget.user.id
-                                    ? selected.participantBAlias
-                                    : selected.participantAAlias),
+                        title: Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              selected.isGroup
+                                  ? (selected.groupName ?? 'Group')
+                                  : (selected.participantAId == widget.user.id
+                                        ? selected.participantBAlias
+                                        : selected.participantAAlias),
+                            ),
+                            if (_liveContactForThread(selected)
+                                    ?.role.isAdminSide ==
+                                true)
+                              StatusPill(
+                                _liveContactForThread(selected)!.role.label,
+                                tone: Tone.neutral,
+                                dense: true,
+                              ),
+                          ],
                         ),
-                        subtitle: const Text('Conversation'),
+                        subtitle: Text(
+                          _liveContactForThread(selected)?.role.isAdminSide ==
+                                  true
+                              ? 'Verified TABANG staff account'
+                              : 'Conversation',
+                        ),
                       ),
                       const Divider(height: 1),
                       Expanded(
@@ -968,19 +1014,43 @@ class _ChatPageState extends State<ChatPage> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           if (!mine)
-                                            Text(
-                                              message.senderAlias,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .labelSmall
-                                                  ?.copyWith(
-                                                    color: dark
-                                                        ? const Color(
-                                                            0xFFDADADA,
-                                                          )
-                                                        : scheme.onSurfaceVariant,
-                                                    fontWeight: FontWeight.w700,
+                                            Wrap(
+                                              spacing: 6,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  message.sentAsChapter
+                                                      ? 'TABANG Chapter'
+                                                      : message.senderAlias,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall
+                                                      ?.copyWith(
+                                                        color: dark
+                                                            ? const Color(
+                                                                0xFFDADADA,
+                                                              )
+                                                            : scheme.onSurfaceVariant,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                                if (message.sentAsChapter)
+                                                  const VerifiedBadge(size: 13)
+                                                else if (_liveContactsById[
+                                                            message.senderId]
+                                                        ?.role.isAdminSide ==
+                                                    true)
+                                                  StatusPill(
+                                                    _liveContactsById[
+                                                            message.senderId]!
+                                                        .role
+                                                        .label,
+                                                    tone: Tone.neutral,
+                                                    dense: true,
                                                   ),
+                                              ],
                                             ),
                                           Text(
                                             message.text,
