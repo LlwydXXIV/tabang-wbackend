@@ -266,22 +266,35 @@ void main() {
       expect(tester.takeException(), isNull);
 
       final layerFinder = find.byType(PolygonLayer).first;
-      final originalPolygons = tester.widget<PolygonLayer>(layerFinder).polygons;
+      final originalLayer = tester.widget<PolygonLayer>(layerFinder);
+      final originalBoundaryLayers = tester
+          .widgetList<PolylineLayer>(find.byType(PolylineLayer))
+          .toList(growable: false);
+      expect(originalBoundaryLayers, hasLength(3));
 
-      // A parent rebuild with identical values must not regenerate and
-      // re-project all 26 barangay polygons.
+      // A parent rebuild with identical values must preserve the actual layer
+      // widgets, not just their input lists. flutter_map can then keep its
+      // projected and simplified geometry caches alive.
       await tester.pumpWidget(buildMap());
       await tester.pumpAndSettle();
-      final stablePolygons = tester.widget<PolygonLayer>(layerFinder).polygons;
-      expect(identical(stablePolygons, originalPolygons), isTrue);
+      final stableLayer = tester.widget<PolygonLayer>(layerFinder);
+      final stableBoundaryLayers = tester
+          .widgetList<PolylineLayer>(find.byType(PolylineLayer))
+          .toList(growable: false);
+      expect(identical(stableLayer, originalLayer), isTrue);
+      expect(stableBoundaryLayers, hasLength(originalBoundaryLayers.length));
+      for (var i = 0; i < stableBoundaryLayers.length; i++) {
+        expect(identical(stableBoundaryLayers[i], originalBoundaryLayers[i]), isTrue);
+      }
 
-      // Real data changes still invalidate the cache and repaint the heatmap.
+      // Real data changes still invalidate the fill layer and repaint the
+      // heatmap, while its boundary geometry remains reusable.
       await tester.pumpWidget(
         buildMap(donorCounts: const {'Zone 1': 3}),
       );
       await tester.pumpAndSettle();
-      final updatedPolygons = tester.widget<PolygonLayer>(layerFinder).polygons;
-      expect(identical(updatedPolygons, stablePolygons), isFalse);
+      final updatedLayer = tester.widget<PolygonLayer>(layerFinder);
+      expect(identical(updatedLayer, stableLayer), isFalse);
       expect(tester.takeException(), isNull);
     });
   });
