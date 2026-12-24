@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../core/offline_sync_service.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
+import '../../widgets/admin_system_issue_report_dialog.dart';
 import '../../widgets/chapter_identity.dart';
 import '../../widgets/common.dart';
 import '../../widgets/illustrations.dart';
@@ -40,7 +41,7 @@ class ChatPage extends StatefulWidget {
     this.staffRoomOnly = false,
     this.faqNeedsOnly = false,
     this.isActive = true,
-    this.onOpenHelpFaq,
+    this.communitySupport = false,
   }) : assert(
          !(communityOnly && staffRoomOnly) &&
              !(communityOnly && faqNeedsOnly) &&
@@ -70,8 +71,9 @@ class ChatPage extends StatefulWidget {
   /// Hidden IndexedStack panes stay mounted but must not consume read receipts.
   final bool isActive;
 
-  /// Opens the Help & FAQ section from Community Messages.
-  final VoidCallback? onOpenHelpFaq;
+  /// Keeps the reporter's own FAQ & Needs support thread visible in Messages.
+  /// The adjacent report action sends system issues to administrators.
+  final bool communitySupport;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -192,7 +194,7 @@ class _ChatPageState extends State<ChatPage> {
         ? 'faq-needs'
         : widget.communityOnly
         ? 'community'
-        : widget.onOpenHelpFaq != null
+        : widget.communitySupport
         ? 'community-support'
         : 'all';
     try {
@@ -334,7 +336,7 @@ class _ChatPageState extends State<ChatPage> {
           ? ChatWorkspaceScope.faqNeeds
           : widget.communityOnly
           ? ChatWorkspaceScope.community
-          : widget.onOpenHelpFaq != null
+          : widget.communitySupport
           ? ChatWorkspaceScope.communitySupport
           : ChatWorkspaceScope.all;
       final threads = filterChatThreadsForWorkspace(
@@ -830,13 +832,16 @@ class _ChatPageState extends State<ChatPage> {
                     icon: const Icon(Icons.add_comment_outlined),
                     label: const Text('Start a conversation'),
                   ),
-                if (widget.onOpenHelpFaq != null) ...[
+                if (widget.communitySupport) ...[
                   if (widget.allowNewConversation)
                     const SizedBox(height: TabangSpace.sm),
                   FilledButton.tonalIcon(
-                    onPressed: widget.onOpenHelpFaq,
-                    icon: const Icon(Icons.support_agent_outlined),
-                    label: const Text('Help & FAQ'),
+                    onPressed: () => showAdminSystemIssueReportDialog(
+                      context: context,
+                      user: widget.user,
+                    ),
+                    icon: const Icon(Icons.admin_panel_settings_outlined),
+                    label: const Text('Report to admin'),
                   ),
                 ],
               ],
@@ -911,11 +916,14 @@ class _ChatPageState extends State<ChatPage> {
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      if (widget.onOpenHelpFaq != null)
+                      if (widget.communitySupport)
                         IconButton(
-                          onPressed: widget.onOpenHelpFaq,
-                          icon: const Icon(Icons.support_agent_outlined),
-                          tooltip: 'Help & FAQ',
+                          onPressed: () => showAdminSystemIssueReportDialog(
+                            context: context,
+                            user: widget.user,
+                          ),
+                          icon: const Icon(Icons.admin_panel_settings_outlined),
+                          tooltip: 'Report to admin',
                         ),
                       if (widget.allowNewConversation)
                         IconButton(
