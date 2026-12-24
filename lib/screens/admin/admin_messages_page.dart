@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../core/app_repo.dart';
 import '../../core/models.dart';
+import '../../core/repository.dart';
 import '../../theme.dart';
 import '../donor/chat_page.dart';
 import 'project_reports_page.dart';
@@ -27,6 +31,79 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
   int _section = 0;
 
   bool get _isAdmin => widget.user.role == UserRole.admin;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_resolveInitialThreadWorkspace());
+  }
+
+  Future<void> _resolveInitialThreadWorkspace() async {
+    final threadId = widget.initialThreadId;
+    if (threadId == null) return;
+
+    try {
+      var isInternal = false;
+      if (AppRepository.isLive) {
+        final backend = AppRepository.supabase;
+        if (backend == null) return;
+
+        final threads = await backend.threadsFor(widget.user.id);
+        ChatThread? target;
+        for (final thread in threads) {
+          if (thread.id == threadId) {
+            target = thread;
+            break;
+          }
+        }
+        if (target == null) return;
+
+        if (target.isGroup) {
+          isInternal =
+              (target.groupName ?? '').trim().toLowerCase() == 'staff & admin';
+        } else {
+          final otherId = target.participantAId == widget.user.id
+              ? target.participantBId
+              : target.participantAId;
+          final contacts = await backend.chatDirectory();
+          for (final contact in contacts) {
+            if (contact.id == otherId) {
+              isInternal = contact.role.isAdminSide;
+              break;
+            }
+          }
+        }
+      } else {
+        final threads = TabangRepository.instance.threadsFor(widget.user.id);
+        ChatThread? target;
+        for (final thread in threads) {
+          if (thread.id == threadId) {
+            target = thread;
+            break;
+          }
+        }
+        if (target == null) return;
+
+        if (target.isGroup) {
+          isInternal =
+              (target.groupName ?? '').trim().toLowerCase() == 'staff & admin';
+        } else {
+          final otherId = target.participantAId == widget.user.id
+              ? target.participantBId
+              : target.participantAId;
+          isInternal =
+              TabangRepository.instance.userById(otherId)?.role.isAdminSide ==
+              true;
+        }
+      }
+
+      if (mounted && isInternal && _section != 1) {
+        setState(() => _section = 1);
+      }
+    } catch (error) {
+      debugPrint('Could not determine the initial message workspace: $error');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -104,6 +181,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
                 // Staff and admins can use the shared room and open private
                 // direct conversations with other staff/admin accounts.
                 allowNewConversation: true,
+                initialThreadId: widget.initialThreadId,
                 staffRoomOnly: true,
                 isActive: selected == 1,
               ),
