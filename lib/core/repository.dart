@@ -2274,32 +2274,81 @@ class TabangRepository {
     sendMessage(thread.id, chapterAccountId, text, asChapter: true);
   }
 
-  /// Send a chapter-support question or request to the chapter.
+  /// Submit a community question to the staff-only FAQ & Needs inbox.
   ///
-  /// Opens (or reuses) the private chapter-support thread and adds an
-  /// acknowledgement from the chapter so the request visibly lands in a
-  /// conversation that staff can answer.
+  /// Each community reporter gets a private group thread containing only that
+  /// reporter and active staff accounts. Administrators are deliberately not
+  /// members; they receive system reports through Project Reports instead.
   ChatThread? sendStaffFeedback({
     required String userId,
     required String category,
     required String message,
   }) {
-    if (userId == chapterAccountId) return null;
-    final thread = startConversation(
-      initiatorId: userId,
-      otherId: chapterAccountId,
-      firstMessage: '[$category] ${message.trim()}',
+    final reporter = userById(userId);
+    if (reporter == null ||
+        reporter.status == AccountStatus.suspended ||
+        ![
+          UserRole.user,
+          UserRole.donor,
+          UserRole.recipient,
+        ].contains(reporter.role)) {
+      return null;
+    }
+
+    const categories = {
+      'Donor registration / eligibility',
+      'Blood request / appointment',
+      'Blood drive / chapter operations',
+      'Account or profile assistance',
+      'Other question or need',
+    };
+    final trimmed = message.trim();
+    if (!categories.contains(category) ||
+        trimmed.length < 5 ||
+        trimmed.length > 3900) {
+      return null;
+    }
+
+    final staffIds = _users
+        .where(
+          (user) =>
+              user.role == UserRole.staff &&
+              user.status != AccountStatus.suspended,
+        )
+        .map((user) => user.id)
+        .toSet();
+    if (staffIds.isEmpty) return null;
+
+    final existingIndex = _threads.indexWhere(
+      (thread) =>
+          thread.isGroup &&
+          thread.groupName == 'FAQ & Needs' &&
+          thread.participantAId == userId,
     );
-    if (thread == null) return null;
-    sendMessage(
-      thread.id,
-      chapterAccountId,
-      'Thanks — your ${category.toLowerCase()} was received. Chapter staff '
-      'review messages during office hours (Mon–Sat, 8:00 AM – 5:00 PM) and '
-      'will reply in this thread.',
-      asChapter: true,
+    final existing = existingIndex < 0 ? null : _threads[existingIndex];
+    final memberIds = <String>{userId, ...staffIds}.toList(growable: false);
+    final threadId = existing?.id ?? 'FAQ-NEEDS-$userId';
+
+    final thread = ChatThread(
+      id: threadId,
+      participantAId: userId,
+      participantAAlias: reporter.stablePublicHandle,
+      participantBId: 'FAQ-NEEDS-STAFF',
+      participantBAlias: 'TABANG staff',
+      messages: existing?.messages ?? const [],
+      groupName: 'FAQ & Needs',
+      memberIds: memberIds,
+      memberReadAt: existing?.memberReadAt ?? const {},
     );
-    return threadBetween(userId, chapterAccountId);
+
+    if (existingIndex < 0) {
+      _threads.insert(0, thread);
+    } else {
+      _threads[existingIndex] = thread;
+    }
+
+    sendMessage(threadId, userId, '[$category] $trimmed');
+    return _threads.firstWhere((item) => item.id == threadId);
   }
 
   /// True when both participants have sent at least one human message. System

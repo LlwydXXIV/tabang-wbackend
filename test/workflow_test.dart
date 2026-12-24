@@ -1145,14 +1145,27 @@ void main() {
         category: 'Other question or need',
         message: 'Please help with a chapter appointment.',
       )!;
-      expect(support.participantAAlias, 'recipient0009');
+      expect(support.groupName, 'FAQ & Needs');
+      expect(support.isGroup, isTrue);
+      expect(support.participantAId, 'USR-009');
+      expect(support.memberIds, contains('USR-009'));
+      expect(support.memberIds, contains('USR-010'));
+      expect(support.memberIds, isNot(contains('USR-011')));
       expect(
         support.messages.any(
           (message) =>
               message.senderId == 'USR-009' &&
-              message.senderAlias == 'recipient0009',
+              message.senderAlias == repo.userById('USR-009')!.stablePublicHandle,
         ),
         isTrue,
+      );
+      expect(
+        repo.threadsFor('USR-010').any((thread) => thread.id == support.id),
+        isTrue,
+      );
+      expect(
+        repo.threadsFor('USR-011').any((thread) => thread.id == support.id),
+        isFalse,
       );
       final report = repo.submitReport(
         reporterId: 'USR-009',
