@@ -51,6 +51,23 @@ void main() {
       );
     });
 
+    test('drops a stale projected label when the preference changes', () {
+      final realNameProjection = user(
+        showRealName: true,
+        publicDisplayName: 'Sample Middle Donor',
+      );
+      expect(realNameProjection.copyWith(showRealName: false).mapHandle,
+          'donor0001');
+
+      final privateProjection = user(
+        publicDisplayName: 'donor0001',
+      );
+      expect(
+        privateProjection.copyWith(showRealName: true).mapHandle,
+        'Sample Middle Donor',
+      );
+    });
+
     test('falls back to a role-based ID when older data has no handle', () {
       expect(user(publicHandle: null).mapHandle, 'donor0001');
     });
