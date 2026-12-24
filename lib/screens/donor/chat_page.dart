@@ -415,7 +415,7 @@ class _ChatPageState extends State<ChatPage> {
         height: size,
         child: TabangPhoto(
           contact?.photoAsset,
-          semanticLabel: alias + ' profile photo',
+          semanticLabel: '$alias profile photo',
           creditLabel: alias,
           fallbackIcon: Icons.person_outline,
           fallbackIconSize: size * 0.5,
@@ -567,7 +567,7 @@ class _ChatPageState extends State<ChatPage> {
                                     child: TabangPhoto(
                                       candidate.photoAsset,
                                       semanticLabel:
-                                          candidate.alias + ' profile photo',
+                                          '${candidate.alias} profile photo',
                                       creditLabel: candidate.alias,
                                       fallbackIcon: Icons.person_outline,
                                       fallbackIconSize: 20,

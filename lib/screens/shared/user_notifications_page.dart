@@ -56,7 +56,7 @@ class _UserNotificationsPageState extends State<UserNotificationsPage> {
     try {
       _detach = backend!.listenToNotifications(
         userId: widget.user.id,
-        channelKey: 'user-notifications:' + widget.user.id + ':' + identityHashCode(this).toString(),
+        channelKey: 'user-notifications:${widget.user.id}:${identityHashCode(this)}',
         onChange: () {
           if (mounted) unawaited(_load());
         },
@@ -276,7 +276,7 @@ class _UserNotificationsPageState extends State<UserNotificationsPage> {
                     Text('Notifications', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.textColor)),
                     const SizedBox(height: 3),
                     Text(
-                      unread == 0 ? 'Your notification history.' : unread.toString() + ' unread notification' + (unread == 1 ? '.' : 's.'),
+                      unread == 0 ? 'Your notification history.' : '$unread unread notification${unread == 1 ? '.' : 's.'},
                       style: TextStyle(fontSize: 12, color: context.textMuted),
                     ),
                   ],

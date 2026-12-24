@@ -197,7 +197,7 @@ class _AdminShellState extends State<AdminShell> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           TabangSnackBar(
-            content: Text('Could not open this conversation: ' + error.toString()),
+            content: Text('Could not open this conversation: $error'),
           ),
         );
       }

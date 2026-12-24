@@ -249,7 +249,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
-          content: Text('Could not update message moderation: ' + error.toString()),
+          content: Text('Could not update message moderation: $error'),
         ),
       );
     } finally {
@@ -271,7 +271,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
-          content: Text('Could not update conversation: ' + error.toString()),
+          content: Text('Could not update conversation: $error'),
         ),
       );
     } finally {
@@ -293,7 +293,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
-          content: Text('Could not update report: ' + error.toString()),
+          content: Text('Could not update report: $error'),
         ),
       );
     } finally {
@@ -310,7 +310,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     final reason = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Warn ' + user.alias + '?'),
+        title: Text('Warn ${user.alias}?'),
         content: SizedBox(
           width: 440,
           child: Column(
@@ -360,13 +360,13 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       await _loadLiveModeration();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(content: Text('Warning recorded for ' + user.alias + '.')),
+        TabangSnackBar(content: Text('Warning recorded for ${user.alias}.')),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
-          content: Text('Could not issue warning: ' + error.toString()),
+          content: Text('Could not issue warning: $error'),
         ),
       );
     }
@@ -380,7 +380,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     final suspend = user.status != AccountStatus.suspended;
     final confirmed = await confirmAction(
       context,
-      title: suspend ? 'Suspend ' + user.alias + '?' : 'Reinstate ' + user.alias + '?',
+      title: suspend ? 'Suspend ${user.alias}?' : 'Reinstate ${user.alias}?',
       message: suspend
           ? 'This account will lose access to TABANG. Its donor listing will also be removed.'
           : 'This account will regain access. Donor eligibility will still be checked separately.',
@@ -402,8 +402,8 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         TabangSnackBar(
           content: Text(
             suspend
-                ? user.alias + ' was suspended.'
-                : user.alias + ' was reinstated.',
+                ? '${user.alias} was suspended.'
+                : '${user.alias} was reinstated.',
           ),
         ),
       );
@@ -411,7 +411,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
-          content: Text('Could not update account status: ' + error.toString()),
+          content: Text('Could not update account status: $error'),
         ),
       );
     }
@@ -477,12 +477,12 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                 spacing: TabangSpace.sm,
                 children: [
                   StatusPill(
-                    flaggedCount.toString() + ' flagged',
+                    '$flaggedCount flagged',
                     tone: flaggedCount > 0 ? Tone.warning : Tone.success,
                     dense: true,
                   ),
                   StatusPill(
-                    openReports.toString() + ' open reports',
+                    '$openReports open reports',
                     tone: openReports > 0 ? Tone.warning : Tone.neutral,
                     dense: true,
                   ),
@@ -672,7 +672,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       ),
       title: Text(user.fullName.isEmpty ? user.alias : user.fullName),
       subtitle: Text(
-        user.alias + ' · ' + user.role.name + ' · ' + user.status.label,
+        '${user.alias} · ${user.role.name} · ${user.status.label}',
       ),
       trailing: canModerate
           ? Wrap(
@@ -710,7 +710,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     if (_liveOnlyFlagged && messages.isEmpty) return const SizedBox.shrink();
     final title = thread.isGroup
         ? (thread.groupName ?? 'Group conversation')
-        : thread.participantAAlias + ' ↔ ' + thread.participantBAlias;
+        : '${thread.participantAAlias} ↔ ${thread.participantBAlias}';
     final busy = _liveBusyIds.contains(thread.id);
 
     return Padding(
@@ -732,7 +732,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                   ),
                 ),
                 StatusPill(
-                  thread.flaggedCount.toString() + ' flagged',
+                  '${thread.flaggedCount} flagged',
                   tone: thread.hasFlaggedMessages ? Tone.warning : Tone.neutral,
                   dense: true,
                 ),
@@ -799,7 +799,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          'Flag reason: ' + message.flagReason!,
+                          'Flag reason: ${message.flagReason!}',
                           style: TextStyle(
                             color: context.textMuted,
                             fontSize: 11,
@@ -851,7 +851,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  report.reporterAlias + ' reported ' + report.reportedAlias,
+                  '${report.reporterAlias} reported ${report.reportedAlias}',
                   style: TextStyle(
                     color: context.textColor,
                     fontWeight: FontWeight.w700,
@@ -911,8 +911,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                     TextButton.icon(
                       onPressed: () => _liveWarnUser(
                         reported,
-                        initialReason: 'A community member reported your account: ' +
-                            report.reason,
+                        initialReason: 'A community member reported your account: ${report.reason}',
                       ),
                       icon: const Icon(Icons.warning_amber_outlined, size: 15),
                       label: const Text('Issue warning'),
