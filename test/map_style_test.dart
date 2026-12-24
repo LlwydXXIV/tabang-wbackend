@@ -196,8 +196,8 @@ void main() {
       ];
 
       for (final color in colors) {
-        expect(color.red, color.green, reason: 'red/green differ for $color');
-        expect(color.green, color.blue, reason: 'green/blue differ for $color');
+        expect((color.r * 255).round(), (color.g * 255).round(), reason: 'red/green differ for $color');
+        expect((color.g * 255).round(), (color.b * 255).round(), reason: 'green/blue differ for $color');
       }
     });
   });

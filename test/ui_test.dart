@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient;
 import 'package:tabang/core/app_repo.dart';
 import 'package:tabang/core/eligibility.dart';

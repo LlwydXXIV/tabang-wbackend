@@ -31,7 +31,7 @@ void main() {
     });
 
     test('does not classify unsupported files as images or PDFs', () {
-      final document = RequestDocument(
+      const document = RequestDocument(
         kind: 'Other',
         fileName: 'notes.docx',
       );
@@ -72,7 +72,7 @@ void main() {
     });
 
     test('staff cannot print a missing document preview', () {
-      final missing = RequestDocument(kind: 'ID', fileName: 'id.pdf');
+      const missing = RequestDocument(kind: 'ID', fileName: 'id.pdf');
       expect(canPrintRequestDocument(member(UserRole.staff), missing), isFalse);
     });
   });

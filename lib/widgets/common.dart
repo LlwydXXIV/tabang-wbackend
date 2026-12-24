@@ -77,19 +77,12 @@ const double kTabangWordmarkGap = 6;
 /// on small screens and while assistive technology is active.
 class TabangSnackBar extends SnackBar {
   const TabangSnackBar({
-    Key? key,
-    required Widget content,
-    SnackBarAction? action,
-    SnackBarBehavior? behavior,
-    DismissDirection dismissDirection = DismissDirection.horizontal,
-  }) : super(
-         key: key,
-         content: content,
-         action: action,
-         behavior: behavior,
-         duration: const Duration(seconds: 10),
-         dismissDirection: dismissDirection,
-       );
+    super.key,
+    required super.content,
+    super.action,
+    super.behavior,
+    super.dismissDirection = DismissDirection.horizontal,
+  }) : super(duration: const Duration(seconds: 10));
 }
 
 /// Branded confirmation for actions that are hard to undo: signing out,

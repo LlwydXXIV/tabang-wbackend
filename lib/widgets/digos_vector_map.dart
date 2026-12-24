@@ -1013,7 +1013,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             tileBuilder: (context, tileWidget, tile) =>
                                 RepaintBoundary(
                                   child: ColorFiltered(
-                                    colorFilter: ColorFilter.matrix(
+                                    colorFilter: const ColorFilter.matrix(
                                       DigosMapColors.lightTileFilter,
                                     ),
                                     child: Transform.translate(

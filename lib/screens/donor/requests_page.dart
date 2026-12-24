@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../core/app_repo.dart';
 import '../../core/offline_sync_service.dart';
