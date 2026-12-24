@@ -1054,6 +1054,19 @@ class _ChatPageState extends State<ChatPage> {
                               ? 'Private support · TABANG staff'
                               : 'Conversation',
                         ),
+                        trailing: compact && widget.communitySupport
+                            ? IconButton(
+                                onPressed: () =>
+                                    showAdminSystemIssueReportDialog(
+                                      context: context,
+                                      user: widget.user,
+                                    ),
+                                icon: const Icon(
+                                  Icons.admin_panel_settings_outlined,
+                                ),
+                                tooltip: 'Report to admin',
+                              )
+                            : null,
                       ),
                       const Divider(height: 1),
                       Expanded(
