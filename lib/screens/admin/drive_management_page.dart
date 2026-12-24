@@ -997,6 +997,7 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
       });
       return;
     }
+    if (!mounted) return;
     if (bytes.isEmpty) {
       setState(() {
         _selectionError = 'The selected image is empty. Choose another file.';

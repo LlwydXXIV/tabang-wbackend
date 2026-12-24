@@ -1195,7 +1195,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                 const SizedBox(height: 4),
                 RequestDocumentList(
                   documents: request.documents,
-                  currentUser: widget.currentUser,
+                  currentUser: widget.user,
                   dense: true,
                 ),
               ],

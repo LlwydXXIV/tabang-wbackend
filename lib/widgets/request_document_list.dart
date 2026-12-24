@@ -84,10 +84,12 @@ class RequestDocumentRow extends StatelessWidget {
   final AppUser? currentUser;
   final bool dense;
 
-  bool get _canPrint =>
-      currentUser != null &&
-      canPrintMemberDocuments(currentUser!.role) &&
-      document.hasPreview;
+  bool get _canPrint {
+    final user = currentUser;
+    return user != null &&
+        canPrintMemberDocuments(user.role) &&
+        document.hasPreview;
+  }
 
   @override
   Widget build(BuildContext context) {
