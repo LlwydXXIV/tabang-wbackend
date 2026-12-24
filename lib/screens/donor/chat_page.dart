@@ -196,14 +196,36 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
       return;
     }
-    final selectedThreadId = _selectedThreadId;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+
     unawaited(() async {
-      await _loadLiveThreads(selectThreadId: selectedThreadId);
-      if (!mounted || !widget.isActive || _selectedThreadId != threadId) {
-        return;
+      try {
+        final refreshed = await backend.threadFor(threadId);
+        if (!mounted) return;
+        setState(() {
+          final index = _liveThreads.indexWhere(
+            (thread) => thread.id == threadId,
+          );
+          if (index < 0) return;
+          if (refreshed == null) {
+            _liveThreads = _liveThreads
+                .where((thread) => thread.id != threadId)
+                .toList(growable: false);
+            if (_selectedThreadId == threadId) _selectedThreadId = null;
+          } else {
+            final updated = List<ChatThread>.of(_liveThreads);
+            updated[index] = refreshed;
+            _liveThreads = updated;
+          }
+        });
+        _watchLiveThreads();
+        if (!widget.isActive || _selectedThreadId != threadId) return;
+        final thread = _liveThread(threadId);
+        if (thread != null) await _markLiveThreadRead(thread);
+      } catch (error) {
+        debugPrint('Could not refresh conversation $threadId: $error');
       }
-      final thread = _liveThread(threadId);
-      if (thread != null) await _markLiveThreadRead(thread);
     }());
   }
 
