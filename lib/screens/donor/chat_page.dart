@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../core/chat_workspace_filter.dart';
 import '../../core/app_repo.dart';
 import '../../core/offline_sync_service.dart';
 import '../../core/repository.dart';
@@ -177,23 +178,17 @@ class _ChatPageState extends State<ChatPage> {
         }
       }
       final directory = contactsById ?? _liveContactsById;
-      final threads = loaded.where((thread) {
-        if (thread.isGroup) {
-          return widget.staffRoomOnly &&
-              (thread.groupName ?? '').trim().toLowerCase() == 'staff & admin';
-        }
-        if (!widget.communityOnly && !widget.staffRoomOnly) return true;
-        final otherId = thread.participantAId == widget.user.id
-            ? thread.participantBId
-            : thread.participantAId;
-        final contact = directory[otherId];
-        // Unknown contacts are excluded from scoped workspaces to avoid
-        // leaking internal conversations into Community.
-        if (contact == null) return false;
-        return widget.staffRoomOnly
-            ? contact.role.isAdminSide
-            : !contact.role.isAdminSide;
-      }).toList(growable: false);
+      final scope = widget.staffRoomOnly
+          ? ChatWorkspaceScope.staffAdmin
+          : widget.communityOnly
+          ? ChatWorkspaceScope.community
+          : ChatWorkspaceScope.all;
+      final threads = filterChatThreadsForWorkspace(
+        threads: loaded,
+        userId: widget.user.id,
+        scope: scope,
+        roleForUser: (userId) => directory[userId]?.role,
+      );
       if (!mounted) return;
       setState(() {
         if (contactsById != null) {
@@ -901,21 +896,17 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   List<ChatThread> get _threads {
-    var all = _repo.threadsFor(widget.user.id);
-    if (widget.staffRoomOnly) {
-      all = all.where((thread) {
-        if (thread.isGroup) {
-          return (thread.groupName ?? '').trim().toLowerCase() ==
-              'staff & admin';
-        }
-        return _repo.userById(_otherId(thread))?.role.isAdminSide == true;
-      }).toList();
-    } else if (widget.communityOnly) {
-      all = all.where((thread) {
-        if (thread.isGroup) return false;
-        return _repo.userById(_otherId(thread))?.role.isAdminSide == false;
-      }).toList();
-    }
+    final scope = widget.staffRoomOnly
+        ? ChatWorkspaceScope.staffAdmin
+        : widget.communityOnly
+        ? ChatWorkspaceScope.community
+        : ChatWorkspaceScope.all;
+    var all = filterChatThreadsForWorkspace(
+      threads: _repo.threadsFor(widget.user.id),
+      userId: widget.user.id,
+      scope: scope,
+      roleForUser: (userId) => _repo.userById(userId)?.role,
+    );
     if (_query.isNotEmpty) {
       final q = _query.toLowerCase();
       all = all.where((t) {
