@@ -363,6 +363,9 @@ class AppUser {
     this.onboardingCompleted = false,
     this.photoAsset,
     this.allowedComponents,
+    this.publicHandle,
+    this.publicDisplayName,
+    this.showRealName = false,
   });
 
   final String id;
@@ -376,6 +379,15 @@ class AppUser {
   final String lastName;
 
   final String alias;
+
+  /// Stable role-scoped public identifier, e.g. donor0001 or admin0001.
+  final String? publicHandle;
+
+  /// Identity selected for public surfaces. This is either the legal name
+  /// after explicit opt-in or the role-scoped handle by default.
+  final String? publicDisplayName;
+  final bool showRealName;
+
   final String email;
   final String phone;
   final String barangay;
@@ -493,9 +505,12 @@ class AppUser {
   /// token instead; real names and aliases only surface in a thread after the
   /// mutual identity reveal.
   String get mapHandle {
+    final display = publicDisplayName?.trim();
+    if (display != null && display.isNotEmpty) return display;
+    final handle = publicHandle?.trim();
+    if (handle != null && handle.isNotEmpty) return handle;
     final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
-    final number = digits.isEmpty ? id : digits;
-    return 'Donor #$number';
+    return '${role.name}${digits.padLeft(4, '0')}';
   }
 
   AppUser copyWith({
@@ -537,6 +552,9 @@ class AppUser {
     bool? onboardingCompleted,
     List<BloodComponent>? allowedComponents,
     bool clearAllowedComponents = false,
+    String? publicHandle,
+    String? publicDisplayName,
+    bool? showRealName,
   }) {
     return AppUser(
       id: id,
@@ -544,6 +562,9 @@ class AppUser {
       middleName: clearMiddleName ? null : (middleName ?? this.middleName),
       lastName: lastName ?? this.lastName,
       alias: alias ?? this.alias,
+      publicHandle: publicHandle ?? this.publicHandle,
+      publicDisplayName: publicDisplayName ?? this.publicDisplayName,
+      showRealName: showRealName ?? this.showRealName,
       email: email ?? this.email,
       phone: phone ?? this.phone,
       barangay: barangay ?? this.barangay,
@@ -1004,6 +1025,7 @@ class ProjectFeedback {
     required this.id,
     required this.reporterId,
     required this.reporterAlias,
+    this.reporterHandle,
     required this.category,
     required this.message,
     required this.status,
@@ -1015,6 +1037,7 @@ class ProjectFeedback {
   final String id;
   final String reporterId;
   final String reporterAlias;
+  final String? reporterHandle;
   final String category;
   final String message;
   final ProjectFeedbackStatus status;
@@ -1031,6 +1054,7 @@ class ProjectFeedback {
     id: id,
     reporterId: reporterId,
     reporterAlias: reporterAlias,
+    reporterHandle: reporterHandle,
     category: category,
     message: message,
     status: status ?? this.status,
