@@ -987,6 +987,59 @@ class UserReport {
   );
 }
 
+/// Lifecycle of a project-level report or suggestion sent to TABANG.
+enum ProjectFeedbackStatus {
+  open('Open'),
+  reviewing('Reviewing'),
+  resolved('Resolved'),
+  dismissed('Dismissed');
+
+  const ProjectFeedbackStatus(this.label);
+  final String label;
+}
+
+/// A support submission stored separately from user-to-user chat reports.
+class ProjectFeedback {
+  const ProjectFeedback({
+    required this.id,
+    required this.reporterId,
+    required this.reporterAlias,
+    required this.category,
+    required this.message,
+    required this.status,
+    required this.createdAt,
+    this.adminNote,
+    this.reviewedAt,
+  });
+
+  final String id;
+  final String reporterId;
+  final String reporterAlias;
+  final String category;
+  final String message;
+  final ProjectFeedbackStatus status;
+  final String? adminNote;
+  final DateTime createdAt;
+  final DateTime? reviewedAt;
+
+  ProjectFeedback copyWith({
+    ProjectFeedbackStatus? status,
+    String? adminNote,
+    bool clearAdminNote = false,
+    DateTime? reviewedAt,
+  }) => ProjectFeedback(
+    id: id,
+    reporterId: reporterId,
+    reporterAlias: reporterAlias,
+    category: category,
+    message: message,
+    status: status ?? this.status,
+    adminNote: clearAdminNote ? null : (adminNote ?? this.adminNote),
+    createdAt: createdAt,
+    reviewedAt: reviewedAt ?? this.reviewedAt,
+  );
+}
+
 /// Moderation state of a single chat message.
 enum ModerationFlag {
   clean('Clean'),
