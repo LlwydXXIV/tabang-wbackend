@@ -80,7 +80,7 @@ class OperationsMapPage extends StatefulWidget {
     this.liveDrives,
     this.liveFacilityRows,
     this.liveUsers,
-    this.liveResponses,
+    this.liveResponsesByRequestId,
   });
 
   final AppUser user;
@@ -109,7 +109,7 @@ class OperationsMapPage extends StatefulWidget {
   final List<BloodDrive>? liveDrives;
   final List<Map<String, dynamic>>? liveFacilityRows;
   final List<AppUser>? liveUsers;
-  final List<RequestResponse>? liveResponses;
+  final Map<String, List<RequestResponse>>? liveResponsesByRequestId;
 
   @override
   State<OperationsMapPage> createState() => _OperationsMapPageState();
@@ -126,7 +126,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   List<BloodDrive> _liveDrives = const [];
   List<DigosFacilityPin> _liveFacilities = const [];
   List<AppUser> _liveUsers = const [];
-  List<RequestResponse> _liveResponses = const [];
+  Map<String, List<RequestResponse>> _liveResponsesByRequestId = const {};
   bool _liveLoadInFlight = false;
   bool _liveReloadQueued = false;
 
@@ -136,7 +136,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       widget.liveDrives != null &&
       widget.liveFacilityRows != null &&
       widget.liveUsers != null &&
-      widget.liveResponses != null;
+      widget.liveResponsesByRequestId != null;
 
   void _applySharedLiveSnapshot() {
     _liveRequests = widget.liveRequests ?? const [];
@@ -144,7 +144,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     _liveDrives = widget.liveDrives ?? const [];
     _liveFacilities = _facilityPinsFromRows(widget.liveFacilityRows ?? const []);
     _liveUsers = widget.liveUsers ?? const [];
-    _liveResponses = widget.liveResponses ?? const [];
+    _liveResponsesByRequestId = widget.liveResponsesByRequestId ?? const {};
     _liveLoading = false;
     _liveError = null;
   }
@@ -166,9 +166,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   }
 
   List<RequestResponse> _responsesFor(String requestId) => _liveMode
-      ? _liveResponses
-            .where((response) => response.requestId == requestId)
-            .toList()
+      ? (_liveResponsesByRequestId[requestId] ?? const [])
       : _repo.responsesFor(requestId);
 
   String? _selected;
@@ -252,7 +250,14 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           values[3] as List<Map<String, dynamic>>,
         );
         _liveUsers = values[4] as List<AppUser>;
-        _liveResponses = values[5] as List<RequestResponse>;
+        final responses = values[5] as List<RequestResponse>;
+        final responsesByRequest = <String, List<RequestResponse>>{};
+        for (final response in responses) {
+          responsesByRequest
+              .putIfAbsent(response.requestId, () => <RequestResponse>[])
+              .add(response);
+        }
+        _liveResponsesByRequestId = responsesByRequest;
         _liveLoading = false;
         _liveError = null;
       });
@@ -281,7 +286,10 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           !identical(widget.liveDrives, oldWidget.liveDrives) ||
           !identical(widget.liveFacilityRows, oldWidget.liveFacilityRows) ||
           !identical(widget.liveUsers, oldWidget.liveUsers) ||
-          !identical(widget.liveResponses, oldWidget.liveResponses);
+          !identical(
+            widget.liveResponsesByRequestId,
+            oldWidget.liveResponsesByRequestId,
+          );
       if (snapshotChanged) setState(_applySharedLiveSnapshot);
     } else if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
       _loadLiveData();
