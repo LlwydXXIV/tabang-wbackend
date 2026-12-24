@@ -372,7 +372,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                           if (alias.toLowerCase() == fullName.toLowerCase()) {
                             return 'Use a nickname, not the full name';
                           }
-                          if (_repo.isAliasTaken(alias)) {
+                          if (!AppRepository.isLive && _repo.isAliasTaken(alias)) {
                             return 'That nickname is already taken';
                           }
                           return null;
