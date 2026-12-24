@@ -50,6 +50,20 @@ void main() {
       expect(result.map((thread) => thread.id), ['community-dm']);
     });
 
+    test('community Messages include FAQ support but not staff direct chats', () {
+      final result = filterChatThreadsForWorkspace(
+        threads: threads,
+        userId: 'current-user',
+        scope: ChatWorkspaceScope.communitySupport,
+        roleForUser: (id) => roles[id],
+      );
+
+      expect(
+        result.map((thread) => thread.id).toSet(),
+        {'community-dm', 'faq-needs'},
+      );
+    });
+
     test('staff workspace includes staff room and staff/admin direct chats', () {
       final result = filterChatThreadsForWorkspace(
         threads: threads,
