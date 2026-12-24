@@ -1201,50 +1201,38 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
 
     _cachedBoundaryDark = dark;
     _cachedBoundaryZoomBucket = zoomBucket;
-    _boundaryLayersCache = Stack(
-      fit: StackFit.expand,
-      children: [
-        PolylineLayer(
-          simplificationTolerance: 0.8,
-          polylines: [
-            for (final arc in _internalBorders)
-              Polyline(
-                points: arc,
-                color: haloColor,
-                strokeWidth: internalWidth + 2.4,
-                strokeCap: StrokeCap.round,
-                strokeJoin: StrokeJoin.round,
-              ),
-          ],
+    // One layer batches all shared arcs into one render pass. Keep the same
+    // paint ordering as the former three-layer stack: all halos, all interior
+    // strokes, then the city outline on top.
+    _boundaryLayersCache = PolylineLayer(
+      simplificationTolerance: 0.8,
+      polylines: List<Polyline>.unmodifiable([
+        for (final arc in _internalBorders)
+          Polyline(
+            points: arc,
+            color: haloColor,
+            strokeWidth: internalWidth + 2.4,
+            strokeCap: StrokeCap.round,
+            strokeJoin: StrokeJoin.round,
+          ),
+        for (final arc in _internalBorders)
+          Polyline(
+            points: arc,
+            color: borderColor,
+            strokeWidth: internalWidth,
+            strokeCap: StrokeCap.round,
+            strokeJoin: StrokeJoin.round,
+          ),
+        Polyline(
+          points: _cityRing,
+          color: dark
+              ? DigosMapColors.cityBorderDark
+              : DigosMapColors.cityBorder,
+          strokeWidth: outerWidth,
+          strokeCap: StrokeCap.round,
+          strokeJoin: StrokeJoin.round,
         ),
-        PolylineLayer(
-          simplificationTolerance: 0.8,
-          polylines: [
-            for (final arc in _internalBorders)
-              Polyline(
-                points: arc,
-                color: borderColor,
-                strokeWidth: internalWidth,
-                strokeCap: StrokeCap.round,
-                strokeJoin: StrokeJoin.round,
-              ),
-          ],
-        ),
-        PolylineLayer(
-          simplificationTolerance: 0.8,
-          polylines: [
-            Polyline(
-              points: _cityRing,
-              color: dark
-                  ? DigosMapColors.cityBorderDark
-                  : DigosMapColors.cityBorder,
-              strokeWidth: outerWidth,
-              strokeCap: StrokeCap.round,
-              strokeJoin: StrokeJoin.round,
-            ),
-          ],
-        ),
-      ],
+      ]),
     );
     return _boundaryLayersCache!;
   }
