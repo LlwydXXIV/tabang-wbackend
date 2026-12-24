@@ -41,6 +41,7 @@ typedef _AdminLiveData = ({
   List<BloodRequest> openRequests,
   List<ActivityEvent> activity,
   Map<String, AppUser> users,
+  ReadinessTargets targets,
 });
 
 class _AdminOverviewPageState extends State<AdminOverviewPage> {
@@ -83,6 +84,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
       repository.getAllRequests(),
       repository.recentActivity(limit: 12),
       repository.getAllUsers(),
+      repository.fetchReadinessTargets(),
     ]);
 
     final summary = values[0] as AnalyticsSummary?;
@@ -92,6 +94,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
 
     final requests = values[4] as List<BloodRequest>;
     final users = values[6] as List<AppUser>;
+    final targets = values[7] as ReadinessTargets;
     return (
       summary: summary,
       types: values[1] as List<BloodTypeStat>,
@@ -102,6 +105,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
           .toList(growable: false),
       activity: values[5] as List<ActivityEvent>,
       users: {for (final user in users) user.id: user},
+      targets: targets,
     );
   }
 
@@ -213,7 +217,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             openRequests: data.openRequests,
             activity: data.activity,
             users: data.users,
-            targets: _repo.readinessTargets,
+            targets: data.targets,
           );
         },
       );
@@ -749,7 +753,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               if (!formKey.currentState!.validate()) return;
               final targets = ReadinessTargets(
                 unitTarget: int.parse(unitController.text.trim()),
@@ -757,20 +761,41 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
                 requestPressureCap: int.parse(pressureController.text.trim()),
                 communityTarget: int.parse(communityController.text.trim()),
               );
-              final ok = _repo.setReadinessTargets(
-                targets,
-                actorId: widget.user!.id,
-              );
-              Navigator.pop(dialogContext);
-              ScaffoldMessenger.of(context).showSnackBar(
-                TabangSnackBar(
-                  content: Text(
-                    ok
-                        ? 'Readiness targets updated: ${targets.describe()}'
-                        : 'Those targets could not be saved.',
+              try {
+                final bool ok;
+                if (AppRepository.isLive) {
+                  ok = await AppRepository.supabase!.setReadinessTargetsLive(
+                    targets,
+                  );
+                } else {
+                  ok = _repo.setReadinessTargets(
+                    targets,
+                    actorId: widget.user!.id,
+                  );
+                }
+                if (!ok) {
+                  throw StateError('The targets were not saved.');
+                }
+                if (!mounted || !dialogContext.mounted) return;
+                Navigator.pop(dialogContext);
+                if (AppRepository.isLive) {
+                  setState(() => _liveData = _fetchLiveData());
+                }
+                ScaffoldMessenger.of(context).showSnackBar(
+                  TabangSnackBar(
+                    content: Text(
+                      'Readiness targets updated: ${targets.describe()}',
+                    ),
                   ),
-                ),
-              );
+                );
+              } catch (error) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  TabangSnackBar(
+                    content: Text('Could not save readiness targets: $error'),
+                  ),
+                );
+              }
             },
             child: const Text('Save targets'),
           ),
