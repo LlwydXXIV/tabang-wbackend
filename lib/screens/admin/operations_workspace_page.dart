@@ -48,9 +48,9 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   List<BloodUnit>? _liveUnits;
   List<AppUser>? _liveUsers;
   List<RemovedUnitRecord>? _liveRemovedUnits;
-  List<AppUser>? _liveDonors;
-  List<BloodDrive>? _liveDrives;
-  List<Map<String, dynamic>>? _liveFacilityRows;
+  List<AppUser> _liveDonors = const [];
+  List<BloodDrive> _liveDrives = const [];
+  List<Map<String, dynamic>> _liveFacilityRows = const [];
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
   bool _hasLoadedData = false;
