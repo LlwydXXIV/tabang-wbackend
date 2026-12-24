@@ -37,9 +37,12 @@ class ChatPage extends StatefulWidget {
     this.initialThreadId,
     this.communityOnly = false,
     this.staffRoomOnly = false,
+    this.faqNeedsOnly = false,
     this.isActive = true,
     this.onOpenFaqNeeds,
-  }) : assert(!(communityOnly && staffRoomOnly));
+  }) : assert(
+         [communityOnly, staffRoomOnly, faqNeedsOnly].where((value) => value).length <= 1,
+       );
 
   final AppUser user;
 
@@ -57,6 +60,9 @@ class ChatPage extends StatefulWidget {
 
   /// Show the authenticated staff/admin group room and internal direct chats.
   final bool staffRoomOnly;
+
+  /// Staff/admin-only view of reporter-specific FAQ & Needs threads.
+  final bool faqNeedsOnly;
 
   /// Hidden IndexedStack panes stay mounted but must not consume read receipts.
   final bool isActive;
@@ -179,6 +185,8 @@ class _ChatPageState extends State<ChatPage> {
 
     final scope = widget.staffRoomOnly
         ? 'staff-admin'
+        : widget.faqNeedsOnly
+        ? 'faq-needs'
         : widget.communityOnly
         ? 'community'
         : widget.onOpenFaqNeeds != null
@@ -319,6 +327,8 @@ class _ChatPageState extends State<ChatPage> {
       final directory = contactsById ?? _liveContactsById;
       final scope = widget.staffRoomOnly
           ? ChatWorkspaceScope.staffAdmin
+          : widget.faqNeedsOnly
+          ? ChatWorkspaceScope.faqNeeds
           : widget.communityOnly
           ? ChatWorkspaceScope.community
           : widget.onOpenFaqNeeds != null
@@ -634,6 +644,130 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _showAdminContactDialog() async {
+    final backend = AppRepository.supabase;
+    if (!AppRepository.isLive || backend == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Contacting administrators requires a live connection.'),
+        ),
+      );
+      return;
+    }
+    if (!await showInternetRequiredDialog(
+      context,
+      action: 'send a private report to TABANG administrators',
+    )) {
+      return;
+    }
+
+    const categories = [
+      'Report a problem',
+      'System issue',
+      'Data correction',
+      'Feedback or suggestion',
+    ];
+    var category = categories.first;
+    var errorText = '';
+    final controller = TextEditingController();
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Contact administrators'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'This private report goes to the System Reports & Issues inbox. '
+                  'For questions that need chapter staff, use FAQ & Needs in About & Help.',
+                  style: TextStyle(fontSize: 12.5, height: 1.45),
+                ),
+                const SizedBox(height: TabangSpace.md),
+                DropdownButtonFormField<String>(
+                  initialValue: category,
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                    isDense: true,
+                  ),
+                  items: [
+                    for (final value in categories)
+                      DropdownMenuItem(value: value, child: Text(value)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => category = value);
+                  },
+                ),
+                const SizedBox(height: TabangSpace.md),
+                TextField(
+                  controller: controller,
+                  minLines: 3,
+                  maxLines: 5,
+                  maxLength: 3900,
+                  decoration: const InputDecoration(
+                    labelText: 'Message',
+                    hintText: 'Describe the issue or request',
+                  ),
+                ),
+                if (errorText.isNotEmpty)
+                  Text(
+                    errorText,
+                    style: const TextStyle(
+                      color: TabangColors.danger,
+                      fontSize: 12,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                if (controller.text.trim().length < 5) {
+                  setDialogState(
+                    () => errorText = 'Please enter at least five characters.',
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              icon: const Icon(Icons.send_outlined, size: 16),
+              label: const Text('Send to administrators'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final message = controller.text.trim();
+    controller.dispose();
+    if (sent != true || !mounted) return;
+
+    try {
+      await backend.submitProjectFeedback(
+        category: category,
+        message: message,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your report was sent to TABANG administrators.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not send your report: $error')),
+      );
+    }
+  }
+
   Widget _buildOfflineChatView(BuildContext context) {
     final threadId = _selectedThreadId;
     final pending = OfflineSyncService.instance.pendingMessages
@@ -826,6 +960,14 @@ class _ChatPageState extends State<ChatPage> {
                     label: const Text('FAQ & Needs · Contact staff'),
                   ),
                 ],
+                if (widget.communityOnly) ...[
+                  const SizedBox(height: TabangSpace.sm),
+                  OutlinedButton.icon(
+                    onPressed: _showAdminContactDialog,
+                    icon: const Icon(Icons.admin_panel_settings_outlined),
+                    label: const Text('Contact administrators'),
+                  ),
+                ],
               ],
             ),
           ),
@@ -903,6 +1045,12 @@ class _ChatPageState extends State<ChatPage> {
                           onPressed: widget.onOpenFaqNeeds,
                           icon: const Icon(Icons.support_agent_outlined),
                           tooltip: 'FAQ & Needs · Contact staff',
+                        ),
+                      if (widget.communityOnly)
+                        IconButton(
+                          onPressed: _showAdminContactDialog,
+                          icon: const Icon(Icons.admin_panel_settings_outlined),
+                          tooltip: 'Contact administrators',
                         ),
                       if (widget.allowNewConversation)
                         IconButton(
