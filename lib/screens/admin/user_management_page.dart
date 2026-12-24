@@ -2635,18 +2635,44 @@ class _UserManagementPageState extends State<UserManagementPage> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
-                _repo.updateDonationWindow(
-                  user.id,
-                  lastDonationDate: date,
-                  component: component,
-                );
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  TabangSnackBar(
-                    content: Text('Donation window updated for ${user.alias}.'),
-                  ),
-                );
+              onPressed: () async {
+                try {
+                  final bool changed;
+                  if (AppRepository.isLive) {
+                    changed = await AppRepository.supabase!
+                        .updateDonationWindowLive(
+                          userId: user.id,
+                          lastDonationDate: date,
+                          component: component,
+                        );
+                    if (changed) await _loadUsers();
+                  } else {
+                    _repo.updateDonationWindow(
+                      user.id,
+                      lastDonationDate: date,
+                      component: component,
+                    );
+                    changed = true;
+                  }
+                  if (!dialogContext.mounted) return;
+                  if (!changed) {
+                    throw StateError('The donation window was not updated.');
+                  }
+                  Navigator.pop(dialogContext);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    TabangSnackBar(
+                      content: Text('Donation window updated for ${user.alias}.'),
+                    ),
+                  );
+                } catch (error) {
+                  if (!dialogContext.mounted) return;
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    TabangSnackBar(
+                      content: Text('Could not update donation window: $error'),
+                    ),
+                  );
+                }
               },
               child: const Text('Update window'),
             ),
@@ -2722,22 +2748,44 @@ class _UserManagementPageState extends State<UserManagementPage> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
-                final ok = _repo.setDonorComponents(
-                  user.id,
-                  components: selected.toList(),
-                  actorId: widget.currentUser.id,
-                );
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  TabangSnackBar(
-                    content: Text(
-                      ok
-                          ? 'Donation types updated for ${user.alias}.'
-                          : 'Could not update the donation types.',
+              onPressed: () async {
+                try {
+                  final components = selected.toList(growable: false);
+                  final bool ok;
+                  if (AppRepository.isLive) {
+                    ok = await AppRepository.supabase!.setDonorComponentsLive(
+                      userId: user.id,
+                      components: components,
+                    );
+                    if (ok) await _loadUsers();
+                  } else {
+                    ok = _repo.setDonorComponents(
+                      user.id,
+                      components: components,
+                      actorId: widget.currentUser.id,
+                    );
+                  }
+                  if (!dialogContext.mounted) return;
+                  if (!ok) {
+                    throw StateError('The donation types were not updated.');
+                  }
+                  Navigator.pop(dialogContext);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    TabangSnackBar(
+                      content: Text(
+                        'Donation types updated for ${user.alias}.',
+                      ),
                     ),
-                  ),
-                );
+                  );
+                } catch (error) {
+                  if (!dialogContext.mounted) return;
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    TabangSnackBar(
+                      content: Text('Could not update donation types: $error'),
+                    ),
+                  );
+                }
               },
               child: const Text('Save'),
             ),
@@ -2797,16 +2845,40 @@ class _UserManagementPageState extends State<UserManagementPage> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
-                _repo.recordDonation(user.id, component: component);
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  TabangSnackBar(
-                    content: Text(
-                      'Donation recorded for ${user.alias}. Cooldown updated.',
+              onPressed: () async {
+                try {
+                  final bool recorded;
+                  if (AppRepository.isLive) {
+                    recorded = await AppRepository.supabase!.recordDonationLive(
+                      userId: user.id,
+                      component: component,
+                    );
+                    if (recorded) await _loadUsers();
+                  } else {
+                    _repo.recordDonation(user.id, component: component);
+                    recorded = true;
+                  }
+                  if (!dialogContext.mounted) return;
+                  if (!recorded) {
+                    throw StateError('The donation was not recorded.');
+                  }
+                  Navigator.pop(dialogContext);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    TabangSnackBar(
+                      content: Text(
+                        'Donation recorded for ${user.alias}. Cooldown updated.',
+                      ),
                     ),
-                  ),
-                );
+                  );
+                } catch (error) {
+                  if (!dialogContext.mounted) return;
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    TabangSnackBar(
+                      content: Text('Could not record donation: $error'),
+                    ),
+                  );
+                }
               },
               child: const Text('Record donation'),
             ),
