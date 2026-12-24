@@ -23,11 +23,19 @@ begin
   from public.chapter_settings cs
   where cs.id = 1;
 
+  if v_thread_id is not null and not exists (
+    select 1 from public.chat_threads t where t.id = v_thread_id
+  ) then
+    v_thread_id := null;
+  end if;
+
   if v_thread_id is null then
     select t.id
       into v_thread_id
     from public.chat_threads t
     where t.legacy_id = 'STAFF-ROOM'
+       or t.pair_key = 'group:staff-room'
+    order by (t.legacy_id = 'STAFF-ROOM') desc
     limit 1;
   end if;
 
