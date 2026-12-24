@@ -323,10 +323,11 @@ enum UserRole {
 
 /// A registered platform user.
 ///
-/// [alias] is the only identity exposed to other users until both parties
-/// consent to reveal real names — the anonymity rule on p.34 of the paper.
-/// The internal [id] is never shown on community surfaces; it exists for
-/// audit trails, blocks and lifecycle rules.
+/// [publicHandle] is the stable role-based ID. [publicDisplayName] is the
+/// identity selected for supported public surfaces: the role ID by default,
+/// or the real name after explicit opt-in. Private contact details remain
+/// protected by the bilateral identity-reveal workflow. The internal [id]
+/// remains private and is used for audit trails, blocks and lifecycle rules.
 class AppUser {
   const AppUser({
     required this.id,
