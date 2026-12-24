@@ -132,7 +132,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
         });
       }
     } catch (error, stackTrace) {
-      debugPrint('Failed to load Operations data: $error\\n$stackTrace');
+      debugPrint('Failed to load Operations data: $error\n$stackTrace');
       if (mounted) {
         setState(() {
           _loadError =
@@ -189,7 +189,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
         _mapLoading = false;
       });
     } catch (error, stackTrace) {
-      debugPrint('Could not refresh Operations map data: $error\\n$stackTrace');
+      debugPrint('Could not refresh Operations map data: $error\n$stackTrace');
       if (mounted) {
         setState(() {
           _liveMapError =
