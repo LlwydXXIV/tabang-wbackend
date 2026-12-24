@@ -42,7 +42,9 @@ class ChatPage extends StatefulWidget {
     this.isActive = true,
     this.onOpenFaqNeeds,
   }) : assert(
-         [communityOnly, staffRoomOnly, faqNeedsOnly].where((value) => value).length <= 1,
+         !(communityOnly && staffRoomOnly) &&
+             !(communityOnly && faqNeedsOnly) &&
+             !(staffRoomOnly && faqNeedsOnly),
        );
 
   final AppUser user;
