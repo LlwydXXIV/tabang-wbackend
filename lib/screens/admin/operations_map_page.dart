@@ -174,7 +174,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   String? _selected;
   BloodType? _bloodType;
-  String _query = '';
+  final ValueNotifier<String> _query = ValueNotifier<String>('');
   _OperationsMapMode _mapMode = _OperationsMapMode.half;
 
   /// Fraction of the phone's body height given to the map (0–1). Tapping the
@@ -308,6 +308,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   @override
   void dispose() {
     if (!_liveMode) _repo.removeListener(_refresh);
+    _query.dispose();
     _mapController.dispose();
     super.dispose();
   }
@@ -369,7 +370,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   }
 
   List<BloodRequest> get _visibleRequests {
-    final q = _query.trim().toLowerCase();
+    final q = _query.value.trim().toLowerCase();
     final source = _liveMode
         ? _repo.prioritizedRequests(
             _allRequests.where(
@@ -400,7 +401,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     donors: _allDonors,
     bloodType: _bloodType,
     barangay: _selected,
-    query: _query,
   );
 
   // ------------------------------------------------------------------- build
@@ -722,6 +722,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// Donors tab donor density, so the legend switch and the tab cannot
   /// disagree. Both controls route through here.
   void _selectPaneTab(int tab) {
+    if (tab == 1) _query.value = '';
     setState(() {
       _paneTab = tab;
       // 0 = requests, 1 = donors.
@@ -873,7 +874,10 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   }
 
   Widget _buildPanel(BuildContext context, {required bool compact}) {
-    final requests = _visibleRequests;
+    return ValueListenableBuilder<String>(
+      valueListenable: _query,
+      builder: (context, query, _) {
+        final requests = _visibleRequests;
     final donors = _visibleDonors;
     final heading = _paneTab == 0
         ? (_selected == null ? 'Open requests' : 'Requests in $_selected')
@@ -973,18 +977,18 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                       _selectPaneTab(selection.first),
                 ),
               ),
-              const SizedBox(height: TabangSpace.sm),
-              TextField(
-                onChanged: (value) => setState(() => _query = value),
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: _paneTab == 0
-                      ? 'Search request # or barangay'
-                      : 'Search donor or barangay',
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.search, size: 16),
+              if (_paneTab == 0) ...[
+                const SizedBox(height: TabangSpace.sm),
+                TextField(
+                  onChanged: (value) => _query.value = value,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    hintText: 'Search request # or barangay',
+                    isDense: true,
+                    prefixIcon: Icon(Icons.search, size: 16),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -1025,6 +1029,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                       )),
         ),
       ],
+    );
+      },
     );
   }
 
