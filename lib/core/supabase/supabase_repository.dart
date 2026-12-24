@@ -598,6 +598,51 @@ class SupabaseRepository {
     };
   }
 
+  /// Watches the staff moderation inbox. Each table remains protected by its
+  /// own RLS policy; staff receive only rows their account may already read.
+  Future<void> Function() listenToModerationChanges(
+    void Function() onChange,
+  ) {
+    final c = client;
+    if (c == null) {
+      throw StateError(
+        'Moderation Realtime requires a SupabaseClient.',
+      );
+    }
+
+    final channel = c
+        .channel('tabang:admin:moderation')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_messages',
+          callback: (_) => onChange(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'chat_threads',
+          callback: (_) => onChange(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'user_reports',
+          callback: (_) => onChange(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'profiles',
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+
+    return () async {
+      await c.removeChannel(channel);
+    };
+  }
+
   Future<bool> updateProjectFeedback({
     required String feedbackId,
     required ProjectFeedbackStatus status,
