@@ -499,13 +499,8 @@ class AppUser {
 
   bool get isDonor => role == UserRole.donor;
 
-  /// Public label used on maps, donor cards and public identity surfaces.
-  ///
-  /// The stable role-scoped ID is the default. If the account owner explicitly
-  /// opts in to public real-name display, the projected name takes precedence.
-  /// Private contact details remain governed by the separate bilateral reveal.
-  /// Stable role ID used for support and report attribution even when public
-  /// real-name display is enabled.
+  /// Stable role-scoped ID used for support and report attribution even
+  /// when public real-name display is enabled.
   String get stablePublicHandle {
     final handle = publicHandle?.trim();
     if (handle != null && handle.isNotEmpty) return handle;
