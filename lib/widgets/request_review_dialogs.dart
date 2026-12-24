@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
 import '../core/models.dart';
+import '../core/pdf_export.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -69,6 +70,7 @@ Future<void> showVerifyRequestDialog(
     context: context,
     builder: (dialogContext) {
       var busy = false;
+      var printingForm = false;
 
       return StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -148,6 +150,85 @@ Future<void> showVerifyRequestDialog(
             TextButton(
               onPressed: busy ? null : () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
+            ),
+            TextButton.icon(
+              onPressed: busy || printingForm
+                  ? null
+                  : () async {
+                      setDialogState(() => printingForm = true);
+                      try {
+                        final files = request.documents
+                            .map((document) =>
+                                '${document.kind}: ${document.fileName}')
+                            .join('\n');
+                        await printTabangFormPdf(
+                          title: 'Blood request verification',
+                          subtitle: 'Staff copy · Request ${request.id}',
+                          fileName: 'tabang-request-verification.pdf',
+                          fields: [
+                            TabangPdfField('Request ID', request.id),
+                            TabangPdfField('Patient reference', request.patientAlias),
+                            TabangPdfField('Blood type', request.bloodType.label),
+                            TabangPdfField('Component', request.component.label),
+                            TabangPdfField('Units requested', '${request.unitsNeeded}'),
+                            TabangPdfField('Hospital', request.hospital),
+                            TabangPdfField('Barangay', request.barangay),
+                            TabangPdfField('Urgency', request.urgency.name),
+                            TabangPdfField('Source', request.source.name),
+                            TabangPdfField(
+                              'Booked slot',
+                              request.scheduledFor == null
+                                  ? ''
+                                  : formatDateTime(request.scheduledFor!),
+                            ),
+                            TabangPdfField('Submitted', formatDateTime(request.createdAt)),
+                            TabangPdfField(
+                              'Donor network posting',
+                              request.postToDonorNetwork ? 'Yes' : 'No',
+                            ),
+                            TabangPdfField('Clinical note', request.note ?? ''),
+                            TabangPdfField('Attached files', files),
+                            TabangPdfField(
+                              'Compatible units available for assignment',
+                              assignable.map((unit) => unit.barcode).join(', '),
+                            ),
+                            TabangPdfField('Verified by', actor.fullName),
+                            TabangPdfField(
+                              'Staff account ID',
+                              actor.publicHandle ?? actor.mapHandle,
+                            ),
+                            const TabangPdfField(
+                              'Document check',
+                              'To be completed by authorized chapter staff',
+                            ),
+                            const TabangPdfField(
+                              'Verification decision',
+                              'To be completed by authorized chapter staff',
+                            ),
+                            const TabangPdfField('Staff signature', ''),
+                            const TabangPdfField('Date and time', ''),
+                          ],
+                        );
+                      } catch (error) {
+                        if (dialogContext.mounted) {
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            TabangSnackBar(
+                              content: Text(
+                                'Could not prepare the verification PDF: $error',
+                              ),
+                            ),
+                          );
+                        }
+                      } finally {
+                        if (dialogContext.mounted) {
+                          setDialogState(() => printingForm = false);
+                        }
+                      }
+                    },
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+              label: Text(
+                printingForm ? 'Preparing PDF…' : 'Print / Save PDF',
+              ),
             ),
             FilledButton(
               onPressed: busy || !canVerify
