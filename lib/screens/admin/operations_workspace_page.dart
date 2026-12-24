@@ -51,6 +51,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   List<AppUser>? _liveDonors;
   List<BloodDrive>? _liveDrives;
   List<Map<String, dynamic>>? _liveFacilityRows;
+  List<RequestResponse>? _liveResponses;
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
   bool _hasLoadedData = false;
@@ -121,6 +122,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           _liveDonors = donors;
           _liveDrives = drives;
           _liveFacilityRows = facilityRows;
+          _liveResponses = responses;
           _liveResponsesByRequestId = responsesByRequest;
           _hasLoadedData = true;
           _loadError = null;
@@ -344,9 +346,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
                 liveDrives: _liveDrives,
                 liveFacilityRows: _liveFacilityRows,
                 liveUsers: _liveUsers,
-                liveResponses: _liveResponsesByRequestId.values
-                    .expand((items) => items)
-                    .toList(growable: false),
+                liveResponses: _liveResponses,
                 onOpenRequests: _openRequests,
                 onOpenUsers: widget.onOpenUsers,
                 onOpenMessages: widget.onOpenMessages,
