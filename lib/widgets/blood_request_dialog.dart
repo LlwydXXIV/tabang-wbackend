@@ -11,6 +11,7 @@ import 'common.dart';
 import 'offline_status_banner.dart';
 import 'tabang_dropdown.dart';
 import 'request_document_list.dart';
+import 'tabang_pdf_preview_page.dart';
 
 /// Shared recipient request dialog.
 ///
@@ -285,32 +286,66 @@ Future<void> showBloodRequestDialog(
             final attachmentSummary = documents.entries
                 .map((entry) => '${entry.key}: ${entry.value.fileName}')
                 .join('\n');
+            final fields = <TabangPdfField>[
+              TabangPdfField('Requester', user.fullName),
+              TabangPdfField('Contact number', user.phone),
+              TabangPdfField('Patient reference', patientController.text),
+              TabangPdfField('Participating facility', hospital),
+              TabangPdfField('Barangay', barangay),
+              TabangPdfField('Blood type', bloodType.label),
+              TabangPdfField('Component', component.label),
+              TabangPdfField('Units requested', unitsController.text),
+              TabangPdfField('Urgency', urgency.name),
+              TabangPdfField(
+                'Booked slot',
+                scheduledFor == null ? '' : formatDateTime(scheduledFor!),
+              ),
+              TabangPdfField(
+                'Post to donor network',
+                postToDonors ? 'Yes' : 'No',
+              ),
+              TabangPdfField(
+                'Compatible units seen at print time',
+                '$availableUnits',
+              ),
+              TabangPdfField(
+                'Clinical note',
+                noteController.text,
+                requiredForExport: false,
+              ),
+              TabangPdfField('Attached documents', attachmentSummary),
+              for (final requiredDocument in RequestDocuments.required)
+                TabangPdfField(
+                  requiredDocument,
+                  documents[requiredDocument]?.hasPreview == true
+                      ? 'Attached: ${documents[requiredDocument]!.fileName}'
+                      : '',
+                ),
+            ];
+            final missingFields = missingRequiredTabangPdfFields(fields);
+            if (missingFields.isNotEmpty) {
+              Navigator.of(dialogContext).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => TabangPdfPreviewPage(
+                    title: 'Blood request preview',
+                    buildBytes: () => buildTabangFormPdfBytes(
+                      title: 'Blood request form',
+                      subtitle:
+                          'Requester copy · Draft only · Not a confirmation of release',
+                      fields: fields,
+                    ),
+                  ),
+                ),
+              );
+              return;
+            }
+
             await printTabangFormPdf(
               title: 'Blood request form',
-              subtitle: 'Requester copy · Draft only · Not a confirmation of release',
+              subtitle:
+                  'Requester copy · Draft only · Not a confirmation of release',
               fileName: 'tabang-blood-request.pdf',
-              fields: [
-                TabangPdfField('Requester', user.fullName),
-                TabangPdfField('Contact number', user.phone),
-                TabangPdfField('Patient reference', patientController.text),
-                TabangPdfField('Participating facility', hospital),
-                TabangPdfField('Barangay', barangay),
-                TabangPdfField('Blood type', bloodType.label),
-                TabangPdfField('Component', component.label),
-                TabangPdfField('Units requested', unitsController.text),
-                TabangPdfField('Urgency', urgency.name),
-                TabangPdfField(
-                  'Booked slot',
-                  scheduledFor == null ? '' : formatDateTime(scheduledFor!),
-                ),
-                TabangPdfField(
-                  'Post to donor network',
-                  postToDonors ? 'Yes' : 'No',
-                ),
-                TabangPdfField('Compatible units seen at print time', '$availableUnits'),
-                TabangPdfField('Clinical note', noteController.text),
-                TabangPdfField('Attached documents', attachmentSummary),
-              ],
+              fields: fields,
             );
           } catch (error) {
             if (!dialogContext.mounted) return;
@@ -807,8 +842,14 @@ Future<void> showBloodRequestDialog(
             ),
             TextButton.icon(
               onPressed: submitting || printingDraft ? null : printDraft,
-              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-              label: Text(printingDraft ? 'Preparing PDF…' : 'Print / Save PDF'),
+              icon: const Icon(Icons.visibility_outlined, size: 16),
+              label: Text(
+                printingDraft
+                    ? 'Preparing PDF…'
+                    : hasRequiredDocuments
+                    ? 'Print / Save PDF'
+                    : 'Preview only',
+              ),
             ),
             ElevatedButton.icon(
               onPressed: canSubmit ? submit : null,

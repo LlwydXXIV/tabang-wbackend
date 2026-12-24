@@ -100,6 +100,16 @@ Future<void> showVerifyRequestDialog(
       requiredForExport: false,
     ),
     TabangPdfField('Attached files', attachedFiles),
+    for (final requiredDocument in RequestDocuments.required)
+      TabangPdfField(
+        requiredDocument,
+        request.documents.any(
+          (document) =>
+              document.kind == requiredDocument && document.hasPreview,
+        )
+            ? 'Attached'
+            : '',
+      ),
     TabangPdfField(
       'Compatible units available for assignment',
       assignable.map((unit) => unit.barcode).join(', '),

@@ -57,8 +57,8 @@ class RequestDocumentList extends StatelessWidget {
 
   final List<RequestDocument> documents;
 
-  /// Null is preview-only. Staff workspaces pass their signed-in account so
-  /// the print action appears only for staff and administrators.
+  /// Null is preview-only. Staff may mark an attachment complete only after
+  /// visually reviewing it; printing then becomes available inside its preview.
   final AppUser? currentUser;
   final bool dense;
 

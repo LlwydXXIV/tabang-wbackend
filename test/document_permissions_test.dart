@@ -80,8 +80,6 @@ void main() {
   group('donor application document completeness', () {
     AppUser applicant({
       String phone = '09171234567',
-      String? cardNumber,
-      bool hasExistingCard = false,
     }) => AppUser(
       id: 'applicant-1',
       firstName: 'Jordan',
