@@ -43,7 +43,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
     if (threadId == null) return;
 
     try {
-      var isInternal = false;
+      var destinationSection = 0;
       if (AppRepository.isLive) {
         final backend = AppRepository.supabase;
         if (backend == null) return;
@@ -60,8 +60,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
 
         if (target.isGroup) {
           final groupName = (target.groupName ?? '').trim().toLowerCase();
-          isInternal =
-              groupName == 'staff & admin' || groupName == 'faq & needs';
+          destinationSection = groupName == 'faq & needs' ? 2 : 1;
         } else {
           final otherId = target.participantAId == widget.user.id
               ? target.participantBId
@@ -69,7 +68,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
           final contacts = await backend.chatDirectory();
           for (final contact in contacts) {
             if (contact.id == otherId) {
-              isInternal = contact.role.isAdminSide;
+              destinationSection = 1;
               break;
             }
           }
@@ -87,20 +86,17 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
 
         if (target.isGroup) {
           final groupName = (target.groupName ?? '').trim().toLowerCase();
-          isInternal =
-              groupName == 'staff & admin' || groupName == 'faq & needs';
+          destinationSection = groupName == 'faq & needs' ? 2 : 1;
         } else {
           final otherId = target.participantAId == widget.user.id
               ? target.participantBId
               : target.participantAId;
-          isInternal =
-              TabangRepository.instance.userById(otherId)?.role.isAdminSide ==
-              true;
+          destinationSection = 1;
         }
       }
 
-      if (mounted && isInternal && _section != 1) {
-        setState(() => _section = 1);
+      if (mounted && _section != destinationSection) {
+        setState(() => _section = destinationSection);
       }
     } catch (error) {
       debugPrint('Could not determine the initial message workspace: $error');
@@ -112,7 +108,9 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
     final sections = <({String label, IconData icon})>[
       (label: 'Community', icon: Icons.forum_outlined),
       (label: 'Staff & Admin', icon: Icons.groups_outlined),
-      if (_isAdmin) (label: 'Project reports', icon: Icons.inbox_outlined),
+      (label: 'FAQ & Needs', icon: Icons.support_agent_outlined),
+      if (_isAdmin)
+        (label: 'System Reports & Issues', icon: Icons.inbox_outlined),
     ];
     final selected = _section.clamp(0, sections.length - 1).toInt();
 
@@ -140,7 +138,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Community conversations, internal staff coordination, and admin-only project reports.',
+                'Community chats, staff coordination, private FAQ support, and administrator reports.',
                 style: TextStyle(fontSize: 12.5, color: context.textMuted),
               ),
               const SizedBox(height: TabangSpace.md),
@@ -180,12 +178,19 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
               ChatPage(
                 key: const ValueKey('staff-admin-room'),
                 user: widget.user,
-                // Staff and admins can use the shared room and open private
-                // direct conversations with other staff/admin accounts.
+                // Internal staff coordination is separate from reporter
+                // support conversations.
                 allowNewConversation: true,
                 initialThreadId: widget.initialThreadId,
                 staffRoomOnly: true,
                 isActive: selected == 1,
+              ),
+              ChatPage(
+                key: const ValueKey('faq-needs-inbox'),
+                user: widget.user,
+                initialThreadId: widget.initialThreadId,
+                faqNeedsOnly: true,
+                isActive: selected == 2,
               ),
               if (_isAdmin) ProjectReportsPage(currentUser: widget.user),
             ],
