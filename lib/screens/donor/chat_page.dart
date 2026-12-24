@@ -412,6 +412,9 @@ class _ChatPageState extends State<ChatPage> {
           final q = query.trim().toLowerCase();
           final candidates = contacts.where((contact) {
             if (contact.id == widget.user.id) return false;
+            if (!widget.user.role.isAdminSide && contact.role.isAdminSide) {
+              return false;
+            }
             if (widget.communityOnly && contact.role.isAdminSide) return false;
             if (widget.staffRoomOnly && !contact.role.isAdminSide) return false;
             if (q.isEmpty) return true;
