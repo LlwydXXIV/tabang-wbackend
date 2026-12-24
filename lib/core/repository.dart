@@ -1904,8 +1904,12 @@ class TabangRepository {
     final index = _units.indexWhere((u) => u.barcode == barcode);
     if (index == -1) return;
     final u = _units[index];
-    // Never return an expired bag to available stock.
-    if (status == UnitStatus.available && u.isExpiredAt(DateTime.now())) {
+    // Match the live RPC: expired bags cannot return to Available or be
+    // dispatched. Quarantine remains available so staff can isolate stock
+    // while reviewing its condition.
+    final expired = u.isExpiredAt(DateTime.now());
+    if (expired &&
+        (status == UnitStatus.available || status == UnitStatus.dispatched)) {
       return;
     }
     _units[index] = BloodUnit(
