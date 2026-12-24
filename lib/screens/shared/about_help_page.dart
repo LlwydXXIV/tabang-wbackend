@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/chat_workspace_filter.dart';
+import '../../core/chat_workspace_filter.dart';
 import '../../core/eligibility.dart';
 import '../../core/image_credits.dart';
 import '../../core/models.dart';
@@ -150,7 +151,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         'Open Settings from the account menu or the desktop rail. Light is the default; Dark applies immediately.',
         'Dark mode keeps secondary text readable instead of simply inverting the palette.',
         'Notification switches choose which updates appear in your Home summary.',
-        'In Settings, choose whether public identity surfaces show your real name or your unique role ID (for example, donor0001). The default is the role ID. You can also hide from the donor directory or hide your barangay without changing account status.',
+        'In Settings, choose whether public identity surfaces show your real name or your unique account ID (for example, user#A1B2C3D4E5F6). The default is the account ID. You can also hide from the donor directory or hide your barangay without changing account status.',
         'The app reserves system status-bar and gesture insets, so titles and the bottom bar never sit under the clock or home indicator.',
         'The map keeps a light base even in dark mode, with a separate map-style toggle for dimming streets and labels.',
       ],
@@ -168,7 +169,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         _Faq(
           'How do I register as a blood donor on TABANG?',
           'Create a community account with your name, public alias, email, '
-              'contact number and barangay. Other people see your unique role ID '
+              'contact number and barangay. Other people see your unique account ID '
               'by default. In Settings, you can explicitly allow your real name '
               'on supported public identity surfaces. Your own profile always '
               'shows your real name. When you are ready, open Donor Hub and '
@@ -190,7 +191,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               'profile always keeps showing your real name. Enabling the setting '
               'shows your real name on supported public identity surfaces. '
               'Bilateral contact reveal remains a separate control. Staff see '
-              'the role ID on FAQ & Needs reports, and administrators see it on '
+              'the account ID on FAQ & Needs messages, and administrators see it on '
               'System Reports & Issues.',
         ),
         _Faq(
@@ -198,7 +199,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           'Use About & Help → Contact staff for chapter operations, donor-registration '
               'questions and assistance. That private conversation goes to the staff-only '
               'FAQ & Needs inbox. Only active chapter staff can submit system or platform '
-              'reports: open Messages → Staff & Admin → Report system issue. Those reports '
+              'reports: use the staff-only About & Help → Report a system issue button. Those reports '
               'go to the separate administrator-only System Reports & Issues inbox.',
         ),
       ],
@@ -804,6 +805,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           _buildFeedbackCard(context),
           const SizedBox(height: TabangSpace.lg),
         ],
+        if (currentUser?.role == UserRole.staff) ...[
+          _buildSystemIssueReportCard(context),
+          const SizedBox(height: TabangSpace.lg),
+        ],
         for (final category in categories) _buildCategory(context, category),
       ],
     );
@@ -862,6 +867,199 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         ],
       ),
     );
+  }
+
+  Widget _buildSystemIssueReportCard(BuildContext context) {
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.admin_panel_settings_outlined,
+                size: 19,
+                color: TabangColors.crimson,
+              ),
+              const SizedBox(width: TabangSpace.sm),
+              Expanded(
+                child: Text(
+                  'Report a system issue to administrators',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                    color: context.textColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'For active chapter staff only. Use this for platform faults, data corrections, '
+            'or technical problems that need administrator review. Community questions '
+            'and chapter assistance must use Contact chapter staff instead.',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: context.textMuted,
+            ),
+          ),
+          const SizedBox(height: TabangSpace.md),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: () => _showSystemIssueDialog(context),
+              icon: const Icon(Icons.report_problem_outlined, size: 16),
+              label: const Text('Report a system issue'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showSystemIssueDialog(BuildContext context) async {
+    if (_user?.role != UserRole.staff) return;
+    if (!AppRepository.isLive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text('System reports require an active connection to TABANG.'),
+        ),
+      );
+      return;
+    }
+    if (!await showInternetRequiredDialog(
+      context,
+      action: 'send a system report to TABANG administrators',
+    )) {
+      return;
+    }
+
+    const categories = <String>[
+      'System issue',
+      'Data correction',
+      'Feedback or suggestion',
+      'Report a problem',
+    ];
+    final controller = TextEditingController();
+    var category = categories.first;
+    String? error;
+
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Report a system issue'),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 460,
+              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.62,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'This private report is sent to the administrator-only '
+                    'System Reports & Issues inbox. It is separate from FAQ & Needs.',
+                    style: TextStyle(fontSize: 12.5, height: 1.5),
+                  ),
+                  const SizedBox(height: TabangSpace.md),
+                  TabangDropdown<String>(
+                    initialValue: category,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Report category',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final value in categories)
+                        DropdownMenuItem(value: value, child: Text(value)),
+                    ],
+                    onChanged: (value) =>
+                        setDialogState(() => category = value ?? category),
+                  ),
+                  const SizedBox(height: TabangSpace.md),
+                  TextField(
+                    controller: controller,
+                    minLines: 3,
+                    maxLines: 5,
+                    maxLength: 3900,
+                    decoration: const InputDecoration(
+                      labelText: 'Describe the system issue',
+                      hintText: 'Include what happened and which part of TABANG is affected.',
+                      isDense: true,
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: TabangSpace.sm),
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: TabangColors.danger,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                if (controller.text.trim().length < 5) {
+                  setDialogState(
+                    () => error = 'Please provide at least five characters.',
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              icon: const Icon(Icons.send_outlined, size: 16),
+              label: const Text('Send to administrators'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final message = controller.text.trim();
+    controller.dispose();
+    if (sent != true || !context.mounted) return;
+
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The TABANG backend is unavailable.');
+      }
+      await backend.submitProjectFeedback(category: category, message: message);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const TabangSnackBar(
+            content: Text('System report sent to TABANG administrators.'),
+          ),
+        );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          TabangSnackBar(
+            content: Text('System report was not sent: $error'),
+          ),
+        );
+    }
   }
 
   Future<void> _showFeedbackDialog(BuildContext context) async {
@@ -1375,7 +1573,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.lock_outline,
               'User-controlled public identity',
-              'The default public label is a unique role ID, such as donor0001. '
+              'The default public label is a unique account ID, such as user#A1B2C3D4E5F6. '
                   'A user can explicitly opt in to showing their real name on '
                   'supported public surfaces. Their own profile always keeps '
                   'their real name; private contact details remain separately protected.',
@@ -1455,7 +1653,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   'and chat-directory projections, inventory history and '
                   'separate staff FAQ & Needs and administrator System Reports & Issues '
                   'workflows. Users control whether supported public surfaces '
-                  'show their real name or a stable role ID. Request and donor '
+                  'show their real name or a stable account ID. Request and donor '
                   'verification forms can be printed or saved as PDF through '
                   'the device/browser print flow; generated PDFs are not '
                   'automatically uploaded. The encrypted local outbox queues '
