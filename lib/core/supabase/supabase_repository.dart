@@ -996,6 +996,108 @@ class SupabaseRepository {
     return rows.map(RowMappers.bloodUnitFromRow).toList(growable: false);
   }
 
+  Future<BloodUnit> addBloodUnit({
+    required BloodType bloodType,
+    required BloodComponent component,
+    required String storageBay,
+    DateTime? collectedOn,
+    String? barcode,
+  }) async {
+    final result = await rpc.call(
+      'add_blood_unit',
+      params: {
+        'p_blood_type': EnumMaps.bloodTypeToDb[bloodType],
+        'p_component': EnumMaps.bloodComponentToDb[component],
+        'p_storage_bay': storageBay.trim(),
+        'p_collected_on': (collectedOn ?? DateTime.now())
+            .toIso8601String()
+            .split('T')
+            .first,
+        'p_barcode': barcode,
+      },
+    );
+    final row = _singleRow(result, operation: 'blood-unit creation');
+    return RowMappers.bloodUnitFromRow(row);
+  }
+
+  Future<bool> setBloodUnitStatus(
+    String barcode,
+    UnitStatus status,
+  ) async {
+    final result = await rpc.call(
+      'set_blood_unit_status',
+      params: {
+        'p_barcode': barcode,
+        'p_status': EnumMaps.unitStatusToDb[status],
+      },
+    );
+    return result == true;
+  }
+
+  Future<bool> removeBloodUnit(String barcode) async {
+    final result = await rpc.call(
+      'remove_blood_unit',
+      params: {'p_barcode': barcode},
+    );
+    return result == true;
+  }
+
+  Future<bool> restoreRemovedBloodUnit(
+    String barcode, {
+    String? newBarcode,
+  }) async {
+    final result = await rpc.call(
+      'restore_removed_blood_unit',
+      params: {'p_barcode': barcode, 'p_new_barcode': newBarcode},
+    );
+    return result == true;
+  }
+
+  Future<List<RemovedUnitRecord>> removedBloodUnits() async {
+    final result = await rpc.call('list_removed_blood_units');
+    if (result is! List) {
+      throw const FormatException(
+        'Expected rows from list_removed_blood_units.',
+      );
+    }
+    return result
+        .map((row) => RowMappers.removedUnitRecordFromRow(
+              Map<String, dynamic>.from(row as Map),
+            ))
+        .toList(growable: false);
+  }
+
+  Future<ReadinessTargets> fetchReadinessTargets() async {
+    final rows = await _resolvedReader.select(
+      'readiness_targets',
+      eq: {'id': 1},
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      throw StateError('The chapter readiness targets are not configured.');
+    }
+    final row = rows.single;
+    return ReadinessTargets(
+      unitTarget: (row['unit_target'] as num).toInt(),
+      donorTarget: (row['donor_target'] as num).toInt(),
+      requestPressureCap: (row['request_pressure_cap'] as num).toInt(),
+      communityTarget: (row['community_target'] as num).toInt(),
+    );
+  }
+
+  Future<bool> setReadinessTargetsLive(ReadinessTargets targets) async {
+    final result = await rpc.call(
+      'set_readiness_targets',
+      params: {
+        'p_unit': targets.unitTarget,
+        'p_donor': targets.donorTarget,
+        'p_request_cap': targets.requestPressureCap,
+        'p_community': targets.communityTarget,
+      },
+    );
+    return result == true;
+  }
+
   // --------------------------------------------------- seed getters (3c)
 
   Future<List<RequestResponse>> responses() async {
