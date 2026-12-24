@@ -1023,11 +1023,11 @@ void main() {
       expect(alias, isNot(contains('Liza')));
     });
 
-    test('role ID is public by default and real-name display requires opt-in', () {
+    test('role ID is public by default and username display requires opt-in', () {
       final donor = repo.userById('USR-001')!;
       expect(donor.fullName, 'Juan Dela Cruz');
       expect(donor.mapHandle, donor.stablePublicHandle);
-      expect(donor.copyWith(showRealName: true).mapHandle, donor.fullName);
+      expect(donor.copyWith(showRealName: true).mapHandle, donor.alias);
       expect(
         donor.copyWith(showRealName: false).mapHandle,
         donor.stablePublicHandle,
@@ -1105,11 +1105,11 @@ void main() {
 
       repo.updateUser(donor.copyWith(showRealName: true));
       final publicThread = repo.threadBetween('USR-009', 'USR-001')!;
-      expect(publicThread.participantBAlias, donor.fullName);
+      expect(publicThread.participantBAlias, donor.alias);
       expect(
         publicThread.messages
             .where((message) => message.senderId == donor.id)
-            .every((message) => message.senderAlias == donor.fullName),
+            .every((message) => message.senderAlias == donor.alias),
         isTrue,
       );
 

@@ -182,7 +182,7 @@ class SupabaseRepository {
   final GoTrueClient auth;
   final RpcExecutor rpc;
   final SupabaseClient? client;
-  final FlutterSecureStorage _profileStorage = FlutterSecureStorage();
+  final FlutterSecureStorage _profileStorage = const FlutterSecureStorage();
 
   static const _profileSnapshotFields = <String>[
     'id',

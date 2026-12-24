@@ -37,7 +37,10 @@ void main() {
     expect(find.text('Chats'), findsOneWidget);
     expect(find.text('Notifications'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Notifications'));
+    final notificationsTab = find.widgetWithText(ChoiceChip, 'Notifications');
+    await tester.ensureVisible(notificationsTab);
+    await tester.pumpAndSettle();
+    await tester.tap(notificationsTab);
     await tester.pumpAndSettle();
 
     expect(
@@ -59,7 +62,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Notifications'));
+    final notificationsTab = find.widgetWithText(ChoiceChip, 'Notifications');
+    await tester.ensureVisible(notificationsTab);
+    await tester.pumpAndSettle();
+    await tester.tap(notificationsTab);
     await tester.pumpAndSettle();
 
     expect(

@@ -44,7 +44,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
           children: [
             pw.Text(
               'TABANG',
-              style: pw.TextStyle(
+              style: const pw.TextStyle(
                 fontSize: 9,
                 fontWeight: pw.FontWeight.bold,
                 color: PdfColors.red900,
@@ -53,7 +53,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
             ),
             pw.Text(
               'CONFIDENTIAL FORM',
-              style: pw.TextStyle(
+              style: const pw.TextStyle(
                 fontSize: 8,
                 color: PdfColors.grey700,
                 letterSpacing: 0.8,
@@ -73,14 +73,11 @@ Future<Uint8List> buildTabangFormPdfBytes({
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
-              'Generated: ' + DateTime.now().toLocal().toString(),
+              'Generated: ${DateTime.now().toLocal()}',
               style: const pw.TextStyle(fontSize: 8),
             ),
             pw.Text(
-              'Page ' +
-                  context.pageNumber.toString() +
-                  ' of ' +
-                  context.pagesCount.toString(),
+              'Page ${context.pageNumber} of ${context.pagesCount}',
               style: const pw.TextStyle(fontSize: 8),
             ),
           ],
@@ -90,7 +87,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
         pw.SizedBox(height: 16),
         pw.Text(
           title,
-          style: pw.TextStyle(
+          style: const pw.TextStyle(
             fontSize: 19,
             fontWeight: pw.FontWeight.bold,
             color: PdfColors.grey900,
@@ -129,7 +126,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
                     ),
                     child: pw.Text(
                       field.label,
-                      style: pw.TextStyle(
+                      style: const pw.TextStyle(
                         fontSize: 9,
                         fontWeight: pw.FontWeight.bold,
                         color: PdfColors.grey800,
@@ -158,7 +155,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
         pw.SizedBox(height: 20),
         pw.Text(
           'Important',
-          style: pw.TextStyle(
+          style: const pw.TextStyle(
             fontSize: 9,
             fontWeight: pw.FontWeight.bold,
             color: PdfColors.grey800,
