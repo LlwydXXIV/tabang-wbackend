@@ -369,6 +369,21 @@ class RowMappers {
     );
   }
 
+  // ----------------------------------------------------- AppNotification
+
+  static AppNotification notificationFromRow(Map<String, dynamic> row) {
+    return AppNotification(
+      id: row['id'] as String,
+      kind: row['kind'] as String,
+      title: row['title'] as String,
+      body: row['body'] as String,
+      entityTable: row['entity_table'] as String?,
+      entityId: row['entity_id'] as String?,
+      createdAt: _dt(row['created_at']) ?? DateTime.now(),
+      readAt: _dt(row['read_at']),
+    );
+  }
+
   // --------------------------------------------------- ProjectFeedback
 
   static ProjectFeedback projectFeedbackFromRow(Map<String, dynamic> row) {

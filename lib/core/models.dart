@@ -1034,6 +1034,46 @@ class UserReport {
   );
 }
 
+/// One notification delivered to the signed-in account.
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.body,
+    required this.createdAt,
+    this.entityTable,
+    this.entityId,
+    this.readAt,
+  });
+
+  final String id;
+  final String kind;
+  final String title;
+  final String body;
+  final String? entityTable;
+  final String? entityId;
+  final DateTime createdAt;
+  final DateTime? readAt;
+
+  bool get isRead => readAt != null;
+
+  /// Warnings, system decisions and donor-application outcomes need attention.
+  bool get isImportant =>
+      const {'warning', 'system', 'application'}.contains(kind);
+
+  AppNotification copyWith({DateTime? readAt}) => AppNotification(
+    id: id,
+    kind: kind,
+    title: title,
+    body: body,
+    entityTable: entityTable,
+    entityId: entityId,
+    createdAt: createdAt,
+    readAt: readAt ?? this.readAt,
+  );
+}
+
 /// Lifecycle of a project-level report or suggestion sent to TABANG.
 enum ProjectFeedbackStatus {
   open('Open'),

@@ -844,6 +844,71 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  Future<List<AppNotification>> notificationsForUser(
+    String userId, {
+    int limit = 200,
+  }) async {
+    final signedInId = auth.currentUser?.id;
+    if (signedInId == null || signedInId != userId) {
+      throw StateError('Notifications can only be read by their owner.');
+    }
+    final rows = await _resolvedReader.select(
+      'notifications',
+      eq: {'user_id': signedInId},
+      orderBy: 'created_at',
+      ascending: false,
+      limit: limit.clamp(1, 500),
+    );
+    return rows
+        .map(RowMappers.notificationFromRow)
+        .toList(growable: false);
+  }
+
+  Future<bool> markNotificationRead(String notificationId) async {
+    final signedInId = auth.currentUser?.id;
+    if (signedInId == null) {
+      throw StateError('Sign in before updating notifications.');
+    }
+    final result = await rpc.call(
+      'mark_notification_read',
+      params: {'p_notification_id': notificationId},
+    );
+    return result == true;
+  }
+
+  /// Watches only this account's notification rows; RLS independently enforces
+  /// ownership on the database subscription and read query.
+  Future<void> Function() listenToNotifications({
+    required String userId,
+    required String channelKey,
+    required void Function() onChange,
+  }) {
+    final c = client;
+    if (c == null) {
+      throw StateError('Notification Realtime requires a SupabaseClient.');
+    }
+    if (auth.currentUser?.id != userId) {
+      throw StateError('Notification subscriptions are owner-only.');
+    }
+    final channel = c
+        .channel('tabang:notifications:$channelKey')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'notifications',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: userId,
+          ),
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+    return () async {
+      await c.removeChannel(channel);
+    };
+  }
+
   Future<List<ActivityEvent>> activityForUser(String userId) async {
     final rows = await _resolvedReader.select(
       'activity_events',
