@@ -1014,12 +1014,16 @@ class UserReport {
   final String? threadId;
   final ReportStatus status;
 
-  UserReport copyWith({ReportStatus? status}) => UserReport(
+  UserReport copyWith({
+    ReportStatus? status,
+    String? reporterAlias,
+    String? reportedAlias,
+  }) => UserReport(
     id: id,
     reporterId: reporterId,
-    reporterAlias: reporterAlias,
+    reporterAlias: reporterAlias ?? this.reporterAlias,
     reportedUserId: reportedUserId,
-    reportedAlias: reportedAlias,
+    reportedAlias: reportedAlias ?? this.reportedAlias,
     reason: reason,
     details: details,
     createdAt: createdAt,
