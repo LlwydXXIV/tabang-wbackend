@@ -34,6 +34,7 @@ void main() {
         ],
       );
       expect(canSubmitSystemIssueReport(UserRole.staff), isTrue);
+      expect(canSubmitAdminSystemReport(UserRole.staff), isTrue);
       expect(canContactChapterStaff(UserRole.staff), isFalse);
     });
 
@@ -47,6 +48,7 @@ void main() {
         ],
       );
       expect(canSubmitSystemIssueReport(UserRole.admin), isFalse);
+      expect(canSubmitAdminSystemReport(UserRole.admin), isFalse);
       expect(canContactChapterStaff(UserRole.admin), isFalse);
     });
 
@@ -58,6 +60,7 @@ void main() {
       ]) {
         expect(canContactChapterStaff(role), isTrue);
         expect(canSubmitSystemIssueReport(role), isFalse);
+        expect(canSubmitAdminSystemReport(role), isTrue);
       }
     });
 
