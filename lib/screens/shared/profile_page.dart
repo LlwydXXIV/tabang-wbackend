@@ -78,8 +78,13 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget build(BuildContext context) {
     final user = _user;
     final isDonor = user.role == UserRole.donor;
+    final fullName = user.fullName.trim();
     final alias = user.alias.trim();
-    final profileHandle = alias.isEmpty ? 'Account' : '@$alias';
+    final profileHandle = fullName.isNotEmpty
+        ? fullName
+        : alias.isNotEmpty
+        ? '@$alias'
+        : 'Account';
     final warnings = _repo.warningsFor(user.id);
 
     return SingleChildScrollView(
@@ -342,10 +347,11 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(width: TabangSpace.sm),
               Expanded(
                 child: Text(
-                  'Your real name and exact address are never shown to other '
-                  'users. Donors and recipients appear as aliases until both '
-                  'sides agree to reveal their identity. Staff see real names '
-                  'only for verified care coordination.',
+                  'Your profile always shows your real name. Other people see '
+                  '${user.mapHandle} by default. You can allow your real name on '
+                  'supported public identity surfaces in Settings. This setting '
+                  'does not reveal your phone number or other private contact '
+                  'details; those still require a bilateral identity reveal.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.6,
@@ -356,7 +362,9 @@ class _ProfilePageState extends State<ProfilePage> {
             ],
           ),
           const SizedBox(height: TabangSpace.md),
-          _detailRow(context, 'Public identity', user.alias),
+          _detailRow(context, 'Your name', user.fullName),
+          _detailRow(context, 'Public identity', user.mapHandle),
+          _detailRow(context, 'Account nickname', user.alias),
           _detailRow(context, 'Account type', user.role.label),
           _detailRow(
             context,
@@ -367,8 +375,9 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: TabangSpace.sm),
           Text(
-            'TABANG stores simulated records on this device only. No real '
-            'hospital, Red Cross or EHR system is connected.',
+            'Your account, requests, inventory and messages are stored in the '
+            'live TABANG backend. This deployment does not synchronize with '
+            'hospital EHRs, blood-bank instruments or Philippine Red Cross systems.',
             style: TextStyle(
               fontSize: 11.5,
               height: 1.55,
