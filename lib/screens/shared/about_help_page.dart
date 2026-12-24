@@ -866,10 +866,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
 
   Future<void> _showFeedbackDialog(BuildContext context) async {
     final categories = <String>[
-      'System issue',
-      'Data correction',
-      'Feedback or suggestion',
-      'Report a problem',
+      'Donor registration / eligibility',
+      'Blood request / appointment',
+      'Blood drive / chapter operations',
+      'Account or profile assistance',
+      'Other question or need',
     ];
     final controller = TextEditingController();
     var category = categories.first;
@@ -911,7 +912,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   autofocus: true,
                   decoration: const InputDecoration(
                     labelText: 'Message',
-                    hintText: 'Describe it as plainly as you can',
+                    hintText: 'Describe the chapter question or assistance you need',
                     isDense: true,
                   ),
                 ),
