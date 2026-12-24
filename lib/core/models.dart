@@ -559,6 +559,11 @@ class AppUser {
     String? publicDisplayName,
     bool? showRealName,
   }) {
+    final identityPreferenceChanged =
+        showRealName != null && showRealName != this.showRealName;
+    final nextPublicDisplayName = identityPreferenceChanged
+        ? (publicDisplayName ?? null)
+        : (publicDisplayName ?? this.publicDisplayName);
     return AppUser(
       id: id,
       firstName: firstName ?? this.firstName,
@@ -566,7 +571,7 @@ class AppUser {
       lastName: lastName ?? this.lastName,
       alias: alias ?? this.alias,
       publicHandle: publicHandle ?? this.publicHandle,
-      publicDisplayName: publicDisplayName ?? this.publicDisplayName,
+      publicDisplayName: nextPublicDisplayName,
       showRealName: showRealName ?? this.showRealName,
       email: email ?? this.email,
       phone: phone ?? this.phone,
