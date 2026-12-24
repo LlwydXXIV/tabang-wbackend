@@ -78,6 +78,7 @@ class _ChatPageState extends State<ChatPage> {
   List<ChatThread> _liveThreads = const [];
   Map<String, ChatContact> _liveContactsById = const {};
   bool _liveContactsLoaded = false;
+  bool _liveThreadsLoaded = false;
   bool _liveLoading = false;
   String? _liveError;
   bool _liveSending = false;
@@ -283,7 +284,7 @@ class _ChatPageState extends State<ChatPage> {
     _liveThreadLoadInFlight = true;
     if (mounted) {
       setState(() {
-        _liveLoading = true;
+        _liveLoading = !_liveThreadsLoaded;
         _liveError = null;
       });
     }
@@ -323,6 +324,7 @@ class _ChatPageState extends State<ChatPage> {
           _liveContactsLoaded = true;
         }
         _liveThreads = threads;
+        _liveThreadsLoaded = true;
         _liveLoading = false;
         if (selectThreadId != null) _selectedThreadId = selectThreadId;
         if (widget.staffRoomOnly &&
@@ -339,9 +341,10 @@ class _ChatPageState extends State<ChatPage> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _liveThreads = const [];
+        // Preserve the last successfully loaded conversations when a
+        // background refresh or Realtime update fails.
         _liveLoading = false;
-        _liveError = 'Could not load conversations. Check your internet connection.';
+        _liveError = 'Could not refresh conversations. Your last loaded messages are still available. Check your connection and retry.';
       });
       _watchLiveThreads();
       unawaited(OfflineSyncService.instance.checkNow());
@@ -753,10 +756,10 @@ class _ChatPageState extends State<ChatPage> {
     final selected = _liveThread(_selectedThreadId);
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 820;
-    if (_liveLoading && _liveThreads.isEmpty) {
+    if (_liveLoading && !_liveThreadsLoaded) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_liveError != null && _liveThreads.isEmpty) {
+    if (_liveError != null && !_liveThreadsLoaded) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -818,8 +821,47 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     final showDetail = !compact || selected != null;
-    return Row(
+    return Column(
       children: [
+        if (_liveError != null && _liveThreadsLoaded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TabangSpace.md,
+              TabangSpace.xs,
+              TabangSpace.md,
+              TabangSpace.xs,
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.cloud_off_outlined,
+                  size: 15,
+                  color: TabangColors.danger,
+                ),
+                const SizedBox(width: TabangSpace.sm),
+                Expanded(
+                  child: Text(
+                    _liveError!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _liveThreadLoadInFlight
+                      ? null
+                      : _loadLiveThreads,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: Row(
+            children: [
         if (!compact || !showDetail)
           SizedBox(
             width: compact ? double.infinity : 300,
@@ -848,8 +890,16 @@ class _ChatPageState extends State<ChatPage> {
                           tooltip: 'Start a conversation',
                         ),
                       IconButton(
-                        onPressed: _loadLiveThreads,
-                        icon: const Icon(Icons.refresh),
+                        onPressed: _liveThreadLoadInFlight
+                            ? null
+                            : _loadLiveThreads,
+                        icon: _liveThreadLoadInFlight
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.refresh),
                         tooltip: 'Refresh',
                       ),
                     ],
@@ -1037,6 +1087,9 @@ class _ChatPageState extends State<ChatPage> {
                     ],
                   ),
           ),
+      ],
+          ),
+        ),
       ],
     );
   }
