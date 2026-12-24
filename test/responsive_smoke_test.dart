@@ -914,7 +914,7 @@ void main() {
     await tester.tap(faqTab);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Send feedback'));
+    await tester.tap(find.text('Contact chapter staff'));
     await tester.pumpAndSettle();
 
     expect(find.text('Message chapter staff'), findsOneWidget);
