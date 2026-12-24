@@ -244,8 +244,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(height: 6),
                   Text(
                     _step == 0
-                        ? 'First, tell us who you are. Your real name is '
-                              'never shown to other users.'
+                        ? 'Others see your role ID by default. You can allow real-name display '
+                              'later in Settings.'
                         : _step == 1
                         ? 'A few details so we can match you safely.'
                         : 'Review everything, then choose a password.',
@@ -393,10 +393,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextFormField(
                       controller: _aliasController,
                       decoration: const InputDecoration(
-                        labelText: 'Nickname (shown to other users)',
+                        labelText: 'Account nickname',
                         prefixIcon: Icon(Icons.badge_outlined, size: 18),
                         helperText:
-                            'Unique, and never your real name — e.g. "JuanDC"',
+                            'Choose a unique nickname. Public identity uses your role ID by default; '
+                            'real-name display is controlled in Settings.',
                       ),
                       validator: (v) {
                         final alias = v?.trim() ?? '';
@@ -673,7 +674,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           _reviewRow(context, 'Last name', value(_lastNameController.text)),
           _reviewRow(
             context,
-            'Nickname (public)',
+            'Account nickname',
             value(_aliasController.text.trim()),
           ),
           _reviewRow(context, 'Email', value(_emailController.text.trim())),
