@@ -973,46 +973,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                       _selectPaneTab(selection.first),
                 ),
               ),
-              if (_paneTab == 1) ...[
-                const SizedBox(height: TabangSpace.sm),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Blood type',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: context.textMuted,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      ChoiceChip(
-                        label: const Text('All'),
-                        selected: _bloodType == null,
-                        onSelected: (_) => setState(() => _bloodType = null),
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      const SizedBox(width: 5),
-                      for (final type in BloodType.values) ...[
-                        ChoiceChip(
-                          label: Text(type.label),
-                          selected: _bloodType == type,
-                          onSelected: (_) => setState(() => _bloodType = type),
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
               const SizedBox(height: TabangSpace.sm),
               TextField(
                 onChanged: (value) => setState(() => _query = value),
