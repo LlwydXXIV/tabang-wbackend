@@ -23,6 +23,7 @@ class ProjectReportsPage extends StatefulWidget {
 class _ProjectReportsPageState extends State<ProjectReportsPage> {
   List<ProjectFeedback> _items = const [];
   bool _loading = true;
+  bool _hasLoaded = false;
   String? _error;
   ProjectFeedbackStatus? _filter;
   final Set<String> _busyIds = {};
@@ -88,7 +89,7 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
 
     _loadInFlight = true;
     setState(() {
-      _loading = true;
+      _loading = !_hasLoaded;
       _error = null;
     });
     try {
@@ -96,6 +97,7 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
       if (!mounted) return;
       setState(() {
         _items = items;
+        _hasLoaded = true;
         _loading = false;
         for (final item in items) {
           _notes.putIfAbsent(
@@ -234,14 +236,54 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
                   ),
                   IconButton(
                     tooltip: 'Refresh reports',
-                    onPressed: _loading ? null : _load,
-                    icon: const Icon(Icons.refresh),
+                    onPressed: _loadInFlight ? null : _load,
+                    icon: _loadInFlight
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh),
                   ),
                 ],
               ),
             ],
           ),
         ),
+        if (_error != null && _hasLoaded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              TabangSpace.lg,
+              TabangSpace.xs,
+              TabangSpace.lg,
+              TabangSpace.xs,
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.cloud_off_outlined,
+                  color: TabangColors.danger,
+                  size: 15,
+                ),
+                const SizedBox(width: TabangSpace.sm),
+                Expanded(
+                  child: Text(
+                    _error!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _loadInFlight ? null : _load,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: TabangSpace.lg),
@@ -255,9 +297,9 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
         ),
         const SizedBox(height: TabangSpace.sm),
         Expanded(
-          child: _loading
+          child: _loading && !_hasLoaded
               ? const Center(child: CircularProgressIndicator())
-              : _error != null
+              : _error != null && !_hasLoaded
               ? Center(
                   child: EmptyState(
                     icon: Icons.cloud_off_outlined,
