@@ -472,6 +472,8 @@ class SupabaseRepository {
         'middle_name',
         'last_name',
         'alias',
+        'public_handle',
+        'show_real_name',
         'email',
         'phone',
         'barangay',
@@ -479,6 +481,8 @@ class SupabaseRepository {
         'status',
         'created_at',
         'share_barangay',
+        'show_real_name',
+        'public_handle',
         'notify_requests',
         'notify_chat',
         'notify_news',
@@ -504,6 +508,18 @@ class SupabaseRepository {
     );
     return RowMappers.appUserFromRow(
       (result as List).single as Map<String, dynamic>,
+    );
+  }
+
+  /// Changes only the signed-in user's public identity preference. The
+  /// database derives the public display name and refreshes safe projections.
+  Future<AppUser> setPublicIdentityVisibility(bool showRealName) async {
+    final result = await rpc.call(
+      'set_public_identity_visibility',
+      params: {'p_show_real_name': showRealName},
+    );
+    return RowMappers.appUserFromRow(
+      _singleRpcRow(result, 'set_public_identity_visibility'),
     );
   }
 
