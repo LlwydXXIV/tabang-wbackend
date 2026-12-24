@@ -265,10 +265,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      final layerFinder = find.byType(PolygonLayer).first;
+      final layerFinder = find
+          .byWidgetPredicate((widget) => widget is PolygonLayer)
+          .first;
+      final boundaryFinder = find.byWidgetPredicate(
+        (widget) => widget is PolylineLayer,
+      );
       final originalLayer = tester.widget<PolygonLayer>(layerFinder);
       final originalBoundaryLayers = tester
-          .widgetList<PolylineLayer>(find.byType(PolylineLayer))
+          .widgetList<PolylineLayer>(boundaryFinder)
           .toList(growable: false);
       expect(originalBoundaryLayers, hasLength(3));
 
@@ -279,7 +284,7 @@ void main() {
       await tester.pumpAndSettle();
       final stableLayer = tester.widget<PolygonLayer>(layerFinder);
       final stableBoundaryLayers = tester
-          .widgetList<PolylineLayer>(find.byType(PolylineLayer))
+          .widgetList<PolylineLayer>(boundaryFinder)
           .toList(growable: false);
       expect(identical(stableLayer, originalLayer), isTrue);
       expect(stableBoundaryLayers, hasLength(originalBoundaryLayers.length));
@@ -296,6 +301,8 @@ void main() {
       final updatedLayer = tester.widget<PolygonLayer>(layerFinder);
       expect(identical(updatedLayer, stableLayer), isFalse);
       expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 }
