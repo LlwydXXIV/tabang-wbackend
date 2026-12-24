@@ -1623,6 +1623,8 @@ class _ChatPageState extends State<ChatPage> {
     required bool requestedByOther,
   }) {
     final chapter = _isChapter(thread);
+    final mayReport = _otherRole(thread)?.isAdminSide != true ||
+        widget.user.role == UserRole.admin;
     return PopupMenuButton<String>(
       tooltip: 'Conversation options',
       icon: const Icon(Icons.more_vert, size: 18),
@@ -1664,7 +1666,8 @@ class _ChatPageState extends State<ChatPage> {
           child: Text(thread.isMuted ? 'Unmute' : 'Mute'),
         ),
         if (!chapter) ...[
-          const PopupMenuItem(value: 'report', child: Text('Report')),
+          if (mayReport)
+            const PopupMenuItem(value: 'report', child: Text('Report')),
           if (!blockedByOther)
             PopupMenuItem(
               value: blockedByMe ? 'unblock' : 'block',
@@ -1897,11 +1900,13 @@ class _ChatPageState extends State<ChatPage> {
                       icon: const Icon(Icons.visibility_outlined, size: 14),
                       label: const Text('Request reveal'),
                     ),
-                  IconButton(
-                    tooltip: 'Report',
-                    icon: const Icon(Icons.flag_outlined, size: 17),
-                    onPressed: () => _showReportDialog(context, thread),
-                  ),
+                  if (otherRoleLabel == null ||
+                      widget.user.role == UserRole.admin)
+                    IconButton(
+                      tooltip: 'Report',
+                      icon: const Icon(Icons.flag_outlined, size: 17),
+                      onPressed: () => _showReportDialog(context, thread),
+                    ),
                   if (!blockedByOther)
                     PopupMenuButton<String>(
                       tooltip: 'Safety options',
@@ -2507,4 +2512,5 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       );
-  }}
+  }
+}
