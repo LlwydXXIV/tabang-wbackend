@@ -562,7 +562,7 @@ class AppUser {
     final identityPreferenceChanged =
         showRealName != null && showRealName != this.showRealName;
     final nextPublicDisplayName = identityPreferenceChanged
-        ? (publicDisplayName ?? null)
+        ? publicDisplayName
         : (publicDisplayName ?? this.publicDisplayName);
     return AppUser(
       id: id,
