@@ -183,6 +183,22 @@ class RowMappers {
     );
   }
 
+  // ---------------------------------------------------- RemovedUnitRecord
+
+  static RemovedUnitRecord removedUnitRecordFromRow(
+    Map<String, dynamic> row,
+  ) {
+    final snapshot = Map<String, dynamic>.from(
+      row['unit_snapshot'] as Map,
+    );
+    return RemovedUnitRecord(
+      unit: bloodUnitFromRow(snapshot),
+      removedAt: _dt(row['removed_at']) ?? DateTime.now(),
+      removedById: (row['removed_by'] as String?) ?? '',
+      restored: row['restored_at'] != null,
+    );
+  }
+
   // --------------------------------------------------------- BloodRequest
 
   static BloodRequest bloodRequestFromRow(
