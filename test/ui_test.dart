@@ -1014,7 +1014,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('profile identity shows alias with status aligned right', (
+  testWidgets('profile identity shows own legal name with status aligned right', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -1034,14 +1034,14 @@ void main() {
     expect(
       find.descendant(
         of: identityCard,
-        matching: find.text('@${user.alias}'),
+        matching: find.text(user.fullName),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: identityCard,
-        matching: find.text(user.fullName),
+        matching: find.text('@${user.alias}'),
       ),
       findsNothing,
     );
