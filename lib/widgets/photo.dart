@@ -63,6 +63,25 @@ class TabangPhoto extends StatelessWidget {
               .from(storageBucket)
               .getPublicUrl(storagePath!)
         : null;
+
+    // Decode card images near their physical display width rather than keeping
+    // full camera-resolution bitmaps in memory. Use one axis so the source
+    // aspect ratio is retained across mobile, desktop and web.
+    final pixelRatio = MediaQuery.maybeOf(context)?.devicePixelRatio ?? 1.0;
+    final logicalWidth = width;
+    final logicalHeight = height;
+    final cacheWidth = logicalWidth != null &&
+            logicalWidth.isFinite &&
+            logicalWidth > 0
+        ? (logicalWidth * pixelRatio).round().clamp(1, 4096).toInt()
+        : null;
+    final cacheHeight = cacheWidth == null &&
+            logicalHeight != null &&
+            logicalHeight.isFinite &&
+            logicalHeight > 0
+        ? (logicalHeight * pixelRatio).round().clamp(1, 4096).toInt()
+        : null;
+
     final image = asset == null
         ? _fallback(context)
         : isUploadedPhoto
@@ -74,6 +93,8 @@ class TabangPhoto extends StatelessWidget {
                   alignment: alignment,
                   width: width,
                   height: height,
+                  cacheWidth: cacheWidth,
+                  cacheHeight: cacheHeight,
                   semanticLabel: semanticLabel,
                   filterQuality: FilterQuality.medium,
                   errorBuilder: (context, error, stackTrace) =>
@@ -85,6 +106,8 @@ class TabangPhoto extends StatelessWidget {
             alignment: alignment,
             width: width,
             height: height,
+            cacheWidth: cacheWidth,
+            cacheHeight: cacheHeight,
             semanticLabel: semanticLabel,
             filterQuality: FilterQuality.medium,
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
