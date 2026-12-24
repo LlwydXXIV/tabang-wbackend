@@ -73,6 +73,7 @@ class OperationsMapPage extends StatefulWidget {
     this.onOpenUsers,
     this.onOpenMessages,
     this.embedded = false,
+    this.refreshToken = 0,
   });
 
   final AppUser user;
@@ -90,6 +91,9 @@ class OperationsMapPage extends StatefulWidget {
   /// the map always fills its slot the way Find Donor does.
   final bool embedded;
 
+  /// Incremented by the parent Operations workspace to refresh map data.
+  final int refreshToken;
+
   @override
   State<OperationsMapPage> createState() => _OperationsMapPageState();
 }
@@ -106,6 +110,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   List<DigosFacilityPin> _liveFacilities = const [];
   List<AppUser> _liveUsers = const [];
   List<RequestResponse> _liveResponses = const [];
+  bool _liveLoadInFlight = false;
+  bool _liveReloadQueued = false;
 
   bool get _liveMode => AppRepository.isLive;
   List<BloodRequest> get _allRequests =>
@@ -165,15 +171,29 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   }
 
   Future<void> _loadLiveData() async {
-    final repository = AppRepository.supabase;
-    if (repository == null) {
-      if (mounted) setState(() => _liveError = 'Supabase is unavailable.');
+    if (_liveLoadInFlight) {
+      _liveReloadQueued = true;
       return;
     }
-    setState(() {
-      _liveLoading = true;
-      _liveError = null;
-    });
+    final repository = AppRepository.supabase;
+    if (repository == null) {
+      if (mounted) {
+        setState(() => _liveError = 'Supabase is unavailable.');
+      }
+      return;
+    }
+
+    _liveLoadInFlight = true;
+    final hasData = _liveRequests.isNotEmpty ||
+        _liveDonors.isNotEmpty ||
+        _liveDrives.isNotEmpty ||
+        _liveFacilities.isNotEmpty;
+    if (mounted) {
+      setState(() {
+        _liveLoading = !hasData;
+        _liveError = null;
+      });
+    }
     try {
       final values = await Future.wait<Object>([
         repository.getAllRequests(),
@@ -194,6 +214,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         _liveUsers = values[4] as List<AppUser>;
         _liveResponses = values[5] as List<RequestResponse>;
         _liveLoading = false;
+        _liveError = null;
       });
     } catch (error) {
       if (!mounted) return;
@@ -201,6 +222,20 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         _liveLoading = false;
         _liveError = error.toString();
       });
+    } finally {
+      _liveLoadInFlight = false;
+      if (mounted && _liveReloadQueued) {
+        _liveReloadQueued = false;
+        _loadLiveData();
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(OperationsMapPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
+      _loadLiveData();
     }
   }
 
@@ -298,12 +333,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     return list;
   }
 
-  /// Donors shown in the panel's Donors tab: the same audience Find Donor
-  /// lists, narrowed by the selected barangay and the search box.
+  /// Staff oversight shows every registered donor, including unverified or
+  /// temporarily ineligible accounts. Public donor matching remains restricted
+  /// by [_eligibleDonorCounts] and is not changed by this staff-only list.
   List<AppUser> get _visibleDonors {
     final q = _query.trim().toLowerCase();
     return _allDonors.where((donor) {
-      if (donor.directoryIsEligible != true) return false;
       if (_selected != null && donor.barangay != _selected) return false;
       if (_bloodType != null && donor.bloodType != _bloodType) return false;
       if (q.isEmpty) return true;
