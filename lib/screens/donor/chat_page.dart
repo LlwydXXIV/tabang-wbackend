@@ -25,8 +25,9 @@ enum _ThreadSort { recent, alpha }
 /// Live conversations are loaded from Supabase. The in-memory demo profiles
 /// are deliberately not exposed in this tab. The double-blind rule from p.34
 /// of the
-/// paper is enforced bilaterally: one participant requests a reveal, the other
-/// must accept before real names and contact details are shown. Reports appear
+/// paper is enforced bilaterally for private contact details: one participant
+/// requests a reveal, the other must accept. Public-name visibility follows the
+/// separate preference in Settings. Reports appear
 /// in the staff moderation queue, and a 48-hour re-block cooldown matches the
 /// Help FAQ.
 class ChatPage extends StatefulWidget {
@@ -2605,9 +2606,10 @@ class _ChatPageState extends State<ChatPage> {
       builder: (context) => AlertDialog(
         title: const Text('Request identity reveal?'),
         content: const Text(
-          'TABANG keeps both parties anonymous until both explicitly agree. '
-          'This sends a request; your real name and contact number are shown '
-          'only after the other party accepts.',
+          'Your public label is controlled separately in Settings. This asks '
+          'the other participant to share private contact details in this '
+          'conversation. Your real name and contact number appear here only '
+          'after both people agree.',
           style: TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
@@ -2638,8 +2640,9 @@ class _ChatPageState extends State<ChatPage> {
       builder: (context) => AlertDialog(
         title: const Text('Accept identity reveal?'),
         content: const Text(
-          'Both of you have now agreed. Your real name and contact number '
-          'will be visible to the other party for this conversation.',
+          'Accepting shares your real name and contact number with this '
+          'person in this conversation. This does not change your public-name '
+          'setting on directories or other public identity surfaces.',
           style: TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
