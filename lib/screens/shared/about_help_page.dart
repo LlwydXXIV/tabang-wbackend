@@ -197,9 +197,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           'Where should I send a question or report a system problem?',
           'Use About & Help → Contact staff for chapter operations, donor-registration '
               'questions and assistance. That private conversation goes to the staff-only '
-              'FAQ & Needs inbox. Only active chapter staff can submit system or platform '
-              'reports: use the staff-only About & Help → Report a system issue button. Those reports '
-              'go to the separate administrator-only System Reports & Issues inbox.',
+              'FAQ & Needs inbox. Use Messages → Report to admin to report a system issue '
+              'or incorrect data directly to administrators. Staff also have an additional '
+              'Report a system issue action in About & Help. All system reports go to the '
+              'administrator-only System Reports & Issues inbox.',
         ),
       ],
     ),
