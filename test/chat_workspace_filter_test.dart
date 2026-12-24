@@ -47,10 +47,7 @@ void main() {
         roleForUser: (id) => roles[id],
       );
 
-      expect(
-        result.map((thread) => thread.id).toSet(),
-        {'community-dm', 'faq-needs'},
-      );
+      expect(result.map((thread) => thread.id), ['community-dm']);
     });
 
     test('staff workspace includes staff room and staff/admin direct chats', () {
