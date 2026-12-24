@@ -1414,11 +1414,15 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.cloud_done_outlined,
               'Live application backend',
-              'Supabase provides sign-in, profiles, database records, secure RPC '
-                  'workflows, realtime updates and request-document storage. '
-                  'Offline support queues selected existing-chat messages and '
-                  'whitelisted profile preferences; other server actions still '
-                  'require a connection.',
+              'Supabase provides authentication, private profile records, PostgreSQL '
+                  'data, role-checked RPC workflows, realtime subscriptions and '
+                  'Storage. Request documents and profile photos upload to '
+                  'protected account storage. The system includes public donor '
+                  'and chat-directory projections, inventory history and '
+                  'separate staff-support and administrator-report workflows. '
+                  'The encrypted local outbox queues supported existing-chat '
+                  'messages and whitelisted profile preferences; other server '
+                  'actions require a connection.',
             ),
             const _Pillar(
               Icons.local_hospital_outlined,
@@ -1431,9 +1435,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.notifications_outlined,
               'Device integrations',
-              'Push notifications, voice/video calls and profile-photo uploads '
-                  'are not available. In-app summaries and secure messaging are '
-                  'available when the account is signed in.',
+              'Profile-photo and request-document uploads are supported. In-app '
+                  'message and activity updates use authenticated Realtime '
+                  'subscriptions. Native push delivery and voice/video calling '
+                  'are not currently integrated.',
             ),
             const _Pillar(
               Icons.phone_iphone_outlined,
@@ -1452,10 +1457,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.android_outlined,
               'Android phone or tablet',
-              'Android 7.0 or newer (API 24). A 64-bit ARM device is the '
-                  'usual case; 32-bit ARM and x86_64 builds are also produced. '
-                  '2 GB of RAM and about 100 MB of free storage (the split APK '
-                  'is 27-31 MB, the universal one 67 MB).',
+              'Android 7.0 or newer (API 24). At least 2 GB of RAM and 100 MB '
+                  'of free storage are recommended for installation, app data '
+                  'and working space. The actual installation footprint varies '
+                  'by device and build.',
             ),
             const _Pillar(
               Icons.language_outlined,
@@ -1467,22 +1472,25 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.wifi_outlined,
               'Connection',
-              'Internet is required for live account data, requests, drives, inventory, '
-                  'new conversations and uploads. Barangay geometry and the simplified '
-                  'offline map remain local. Existing chat messages and supported '
-                  'profile preferences can be queued securely for later sync; '
-                  'map base tiles require an internet connection.',
+              'An internet connection is required for authentication, live profiles, '
+                  'donor and request data, inventory, blood drives, new conversations, '
+                  'document/photo uploads, and server-side actions. Barangay geometry '
+                  'and vector overlays are bundled locally; base-map tiles require '
+                  'internet access. Supported existing-chat messages and profile '
+                  'preference updates can be queued securely for later sync.',
             ),
             const _Pillar(
               Icons.storage_outlined,
               'Under the hood',
-              'The Flutter client uses Supabase Auth, PostgreSQL, authenticated RPCs, '
-                  'Realtime subscriptions and Storage for protected documents. '
+              'The Flutter client uses Supabase Auth, PostgreSQL with row-level '
+                  'security, role-checked database functions, Realtime and Storage. '
                   'A small encrypted local outbox supports selected offline '
-                  'message and profile updates. OpenStreetMap provides the map '
-                  'base tiles; TABANG’s barangay and donor layers are rendered '
-                  'by the app. External hospital and EHR connections are not '
-                  'part of this deployment.',
+                  'message and profile-preference updates. The Digos barangay '
+                  'geometry, heat layers, facility pins and drive overlays are '
+                  'rendered by the app; OpenStreetMap-based raster tiles supply '
+                  'the street background. Hospital EHRs, blood-bank instruments, '
+                  'external PRC systems and clinical-device integrations are '
+                  'not connected in this deployment.',
             ),
           ],
         ),
