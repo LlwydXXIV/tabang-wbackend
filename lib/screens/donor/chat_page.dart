@@ -318,6 +318,8 @@ class _ChatPageState extends State<ChatPage> {
           ? ChatWorkspaceScope.staffAdmin
           : widget.communityOnly
           ? ChatWorkspaceScope.community
+          : widget.onOpenFaqNeeds != null
+          ? ChatWorkspaceScope.communitySupport
           : ChatWorkspaceScope.all;
       final threads = filterChatThreadsForWorkspace(
         threads: loaded,
