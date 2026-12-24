@@ -82,6 +82,7 @@ class _ChatPageState extends State<ChatPage> {
   String? _liveError;
   bool _liveSending = false;
   Future<void> Function()? _detachLiveThreads;
+  Future<void> Function()? _detachLiveMemberships;
   String _realtimeThreadIdsKey = '';
   bool _liveThreadLoadInFlight = false;
   bool _liveThreadReloadQueued = false;
@@ -106,7 +107,36 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _selectedThreadId = widget.initialThreadId;
     OfflineSyncService.instance.addListener(_onOfflineStateChanged);
-    if (AppRepository.isLive) _loadLiveThreads();
+    if (AppRepository.isLive) {
+      _watchLiveMemberships();
+      unawaited(_loadLiveThreads());
+    }
+  }
+
+  void _watchLiveMemberships() {
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    final previous = _detachLiveMemberships;
+    _detachLiveMemberships = null;
+    if (previous != null) unawaited(previous());
+    try {
+      _detachLiveMemberships = backend.listenToUserChatMemberships(
+        userId: widget.user.id,
+        channelKey: 'chat-page:${widget.user.id}:${identityHashCode(this)}',
+        onChange: _queueMembershipRefresh,
+      );
+    } catch (error) {
+      debugPrint('Could not subscribe to chat membership updates: $error');
+    }
+  }
+
+  void _queueMembershipRefresh() {
+    if (!mounted) return;
+    if (_liveThreadLoadInFlight) {
+      _liveThreadReloadQueued = true;
+      return;
+    }
+    unawaited(_loadLiveThreads());
   }
 
   void _onOfflineStateChanged() {
@@ -203,6 +233,9 @@ class _ChatPageState extends State<ChatPage> {
     final detach = _detachLiveThreads;
     _detachLiveThreads = null;
     if (detach != null) unawaited(detach());
+    final detachMemberships = _detachLiveMemberships;
+    _detachLiveMemberships = null;
+    if (detachMemberships != null) unawaited(detachMemberships());
     super.dispose();
   }
 
