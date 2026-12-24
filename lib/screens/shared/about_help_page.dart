@@ -96,11 +96,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     _Guide(
       title: 'Messaging safely',
       icon: Icons.forum_outlined,
-      summary: 'Alias-only chat, bilateral reveal, reporting and blocking.',
+      summary: 'Public-name controls, bilateral reveal, reporting and blocking.',
       steps: [
-        'Open Messages and choose a conversation. Other users only see your nickname, never your full name or address.',
+        'Open Messages and choose a conversation. Your public label follows the privacy option in Settings: your role ID by default, or your real name only when you explicitly enable it. Your private contact details remain protected.',
         'Ask about availability, hospital logistics and timing. Keep clinical details minimal until both sides agree to reveal identities.',
-        'Tap the identity control to request a reveal. Real names and contact details appear only after the other participant accepts.',
+        'Use the identity control for a bilateral contact reveal. Public-name visibility is a separate preference; never assume that a public label reveals a phone number or other private contact details.',
         'Never solicit or offer payment. Paid blood donation is prohibited and messages demanding payment are flagged for moderation.',
         'Use the flag icon to report harassment, spam or paid-blood solicitation. Staff review reports in the admin console.',
         'If a conversation becomes unsafe, block the user. Blocking stops messaging for both sides and a 48-hour cooldown applies before re-blocking.',
@@ -130,7 +130,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       icon: Icons.badge_outlined,
       summary: 'Your alias identity, donor upgrade and availability controls.',
       steps: [
-        'Open Profile to review your alias, barangay, blood type and account status. Your full name is never public.',
+        'Open Profile to review your real name, public ID, barangay, blood type and account status. Your own profile continues to show your real name even when other people see your role ID.',
         'New accounts start as community users. You can request blood and browse donors immediately.',
         'When you are ready to donate, open Donor Hub and choose Register as a donor. Enter your blood type, birth date and weight.',
         'Chapter staff verify your blood card before you appear in the donor directory. Until then your profile stays unverified.',
@@ -149,7 +149,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         'Open Settings from the account menu or the desktop rail. Light is the default; Dark applies immediately.',
         'Dark mode keeps secondary text readable instead of simply inverting the palette.',
         'Notification switches choose which updates appear in your Home summary.',
-        'Donors can hide from the directory and hide their barangay without changing their account status.',
+        'In Settings, choose whether public identity surfaces show your real name or your unique role ID (for example, donor0001). The default is the role ID. You can also hide from the donor directory or hide your barangay without changing account status.',
         'The app reserves system status-bar and gesture insets, so titles and the bottom bar never sit under the clock or home indicator.',
         'The map keeps a light base even in dark mode, with a separate map-style toggle for dimming streets and labels.',
       ],
@@ -180,12 +180,15 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               'and non-remunerated, in line with RA 7719.',
         ),
         _Faq(
-          'Why is my real name hidden?',
-          'Under RA 10173, health information is sensitive personal data. '
-              'TABANG shows aliases in the directory and in chat. A participant '
-              'can request an identity reveal; real names and contact details '
-              'appear only after the other participant accepts. Declining or '
-              'ignoring the request leaves both parties anonymous.',
+          'How do I choose what name other people see?',
+          'Open Settings and use “Show my real name publicly”. It is off by default, '
+              'so public directory and chat labels use your unique role ID, such '
+              'as donor0001, recipient0001, staff0001 or admin0001. Your own '
+              'profile always keeps showing your real name. Enabling the setting '
+              'shows your real name on supported public identity surfaces. '
+              'Bilateral contact reveal remains a separate control. Staff see '
+              'the role ID on FAQ & Needs reports, and administrators see it on '
+              'System Reports & Issues.',
         ),
       ],
     ),
@@ -1312,13 +1315,15 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               Icons.verified_user_outlined,
               'Verified donor directory',
               'Chapter staff verify blood cards. Community users browse by '
-                  'barangay and blood type, and see only nicknames.',
+                  'barangay and blood type. They see each account’s selected public label: '
+                  'the unique role ID by default, or the real name after explicit opt-in.',
             ),
             const _Pillar(
               Icons.map_outlined,
               'Availability map',
               '26 Digos barangays, donor density, blood-drive pins, streets '
-                  'and landmarks. The map works offline.',
+                  'and landmarks. Barangay geometry and vector overlays are bundled locally; '
+                  'the street-map tile background requires an internet connection.',
             ),
             const _Pillar(
               Icons.forum_outlined,
@@ -1343,9 +1348,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           [
             const _Pillar(
               Icons.lock_outline,
-              'Alias-only public identity',
-              'Real names and exact addresses stay private. Staff see identity '
-                  'only for care coordination; users need a bilateral reveal.',
+              'User-controlled public identity',
+              'The default public label is a unique role ID, such as donor0001. '
+                  'A user can explicitly opt in to showing their real name on '
+                  'supported public surfaces. Their own profile always keeps '
+                  'their real name; private contact details remain separately protected.',
             ),
             const _Pillar(
               Icons.health_and_safety_outlined,
@@ -1362,8 +1369,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.people_outline,
               'Human moderation',
-              'Reports, blocks, warnings and suspensions are stored and handled '
-                  'by chapter staff, not automated takedowns.',
+              'FAQ & Needs messages are routed to active staff. System Reports & Issues '
+                  'are routed to administrators. User reports, blocks, warnings '
+                  'and suspensions are stored for authorized human review.',
             ),
           ],
         ),
@@ -1419,10 +1427,14 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   'Storage. Request documents and profile photos upload to '
                   'protected account storage. The system includes public donor '
                   'and chat-directory projections, inventory history and '
-                  'separate staff-support and administrator-report workflows. '
-                  'The encrypted local outbox queues supported existing-chat '
-                  'messages and whitelisted profile preferences; other server '
-                  'actions require a connection.',
+                  'separate staff FAQ & Needs and administrator System Reports & Issues '
+                  'workflows. Users control whether supported public surfaces '
+                  'show their real name or a stable role ID. Request and donor '
+                  'verification forms can be printed or saved as PDF through '
+                  'the device/browser print flow; generated PDFs are not '
+                  'automatically uploaded. The encrypted local outbox queues '
+                  'supported existing-chat messages and whitelisted profile '
+                  'preferences; other server actions require a connection.',
             ),
             const _Pillar(
               Icons.local_hospital_outlined,
@@ -1435,10 +1447,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.notifications_outlined,
               'Device integrations',
-              'Profile-photo and request-document uploads are supported. In-app '
-                  'message and activity updates use authenticated Realtime '
-                  'subscriptions. Native push delivery and voice/video calling '
-                  'are not currently integrated.',
+              'Profile-photo and request-document uploads are supported. Image/document '
+                  'previews support fit-to-window and zoom; PDFs can be printed '
+                  'or saved through the platform print dialog. In-app message '
+                  'and activity updates use authenticated Realtime subscriptions. '
+                  'Native push delivery and voice/video calling are not currently integrated.',
             ),
             const _Pillar(
               Icons.phone_iphone_outlined,
@@ -1459,8 +1472,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               'Android phone or tablet',
               'Android 7.0 or newer (API 24). At least 2 GB of RAM and 100 MB '
                   'of free storage are recommended for installation, app data '
-                  'and working space. The actual installation footprint varies '
-                  'by device and build.',
+                  'and working space.'
             ),
             const _Pillar(
               Icons.language_outlined,
@@ -1488,9 +1500,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   'message and profile-preference updates. The Digos barangay '
                   'geometry, heat layers, facility pins and drive overlays are '
                   'rendered by the app; OpenStreetMap-based raster tiles supply '
-                  'the street background. Hospital EHRs, blood-bank instruments, '
-                  'external PRC systems and clinical-device integrations are '
-                  'not connected in this deployment.',
+                  'the street background. Printable PDF forms use the platform print/save '
+                  'service and are generated from the form data already loaded '
+                  'in the app. Hospital EHRs, blood-bank instruments, external '
+                  'PRC systems and clinical-device integrations are not connected '
+                  'in this deployment.',
             ),
           ],
         ),
