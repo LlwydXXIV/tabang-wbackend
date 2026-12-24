@@ -80,7 +80,13 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
 
   Future<void> _loadLiveData() async {
     if (!AppRepository.isLive) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          // The in-memory repository is already available synchronously.
+          _hasLoadedData = true;
+          _loading = false;
+        });
+      }
       return;
     }
     if (_loadInFlight) {
