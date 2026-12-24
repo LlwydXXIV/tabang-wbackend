@@ -5,6 +5,7 @@ void main() {
   group('public identity labels', () {
     AppUser user({
       bool showRealName = false,
+      UserRole role = UserRole.donor,
       String? publicDisplayName,
       String? publicHandle = 'donor0001',
     }) {
@@ -17,7 +18,7 @@ void main() {
         email: 'sample@example.invalid',
         phone: '',
         barangay: 'Zone 1',
-        role: UserRole.donor,
+        role: role,
         registeredOn: DateTime.utc(2026),
         publicHandle: publicHandle,
         publicDisplayName: publicDisplayName,
@@ -35,6 +36,30 @@ void main() {
         'Sample Middle Donor',
       );
       expect(user(showRealName: false).mapHandle, 'donor0001');
+    });
+
+    test('uses the correct prefix for each public account role', () {
+      expect(
+        user(
+          role: UserRole.recipient,
+          publicHandle: 'recipient0001',
+        ).mapHandle,
+        'recipient0001',
+      );
+      expect(
+        user(
+          role: UserRole.staff,
+          publicHandle: 'staff0001',
+        ).mapHandle,
+        'staff0001',
+      );
+      expect(
+        user(
+          role: UserRole.admin,
+          publicHandle: 'admin0001',
+        ).mapHandle,
+        'admin0001',
+      );
     });
 
     test('keeps the stable role ID for private support attribution', () {
