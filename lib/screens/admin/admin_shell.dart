@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_repo.dart';
@@ -220,10 +222,22 @@ class _AdminShellState extends State<AdminShell> {
   /// positions and form state survive navigation.
   final Map<int, Widget> _pages = {};
 
+  int _liveUnreadCount = 0;
+  Future<void> Function()? _detachLiveUnreadMessages;
+  Future<void> Function()? _detachLiveUnreadMemberships;
+  String _liveUnreadThreadIdsKey = '';
+  String? _liveUnreadUserId;
+  bool _liveUnreadLoadInFlight = false;
+  bool _liveUnreadReloadQueued = false;
+
   @override
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
+    if (AppRepository.isLive) {
+      _listenToLiveUnreadMemberships();
+      unawaited(_loadLiveUnreadCount());
+    }
     _index = readAppSessionInt(_navigationStorageKey) ?? 0;
     if (_index < 0 || _index >= _destinations.length) _index = 0;
     _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
@@ -249,6 +263,12 @@ class _AdminShellState extends State<AdminShell> {
   @override
   void dispose() {
     _repo.removeListener(_refresh);
+    final detachMessages = _detachLiveUnreadMessages;
+    _detachLiveUnreadMessages = null;
+    if (detachMessages != null) unawaited(detachMessages());
+    final detachMemberships = _detachLiveUnreadMemberships;
+    _detachLiveUnreadMemberships = null;
+    if (detachMemberships != null) unawaited(detachMemberships());
     _navScroll.dispose();
     super.dispose();
   }
@@ -258,12 +278,112 @@ class _AdminShellState extends State<AdminShell> {
     if (mounted) setState(() {});
   }
 
+  void _listenToLiveUnreadMemberships() {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+
+    final userId = widget.user.id;
+    if (_liveUnreadUserId == userId &&
+        _detachLiveUnreadMemberships != null) {
+      return;
+    }
+
+    final previous = _detachLiveUnreadMemberships;
+    _detachLiveUnreadMemberships = null;
+    if (previous != null) unawaited(previous());
+    _liveUnreadUserId = userId;
+
+    try {
+      _detachLiveUnreadMemberships = backend.listenToUserChatMemberships(
+        userId: userId,
+        channelKey: '$userId:${identityHashCode(this)}',
+        onChange: _queueLiveUnreadReload,
+      );
+    } catch (error) {
+      debugPrint('Could not subscribe to unread chat memberships: $error');
+    }
+  }
+
+  void _queueLiveUnreadReload() {
+    if (!mounted) return;
+    if (_liveUnreadLoadInFlight) {
+      _liveUnreadReloadQueued = true;
+      return;
+    }
+    unawaited(_loadLiveUnreadCount());
+  }
+
+  Future<void> _loadLiveUnreadCount() async {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+
+    if (_liveUnreadLoadInFlight) {
+      _liveUnreadReloadQueued = true;
+      return;
+    }
+    _liveUnreadLoadInFlight = true;
+    final userId = widget.user.id;
+    try {
+      final threadIds = await backend.chatThreadIdsFor(userId);
+      final count = await backend.unreadChatMessageCount();
+      if (!mounted || widget.user.id != userId) return;
+
+      if (_liveUnreadCount != count) {
+        setState(() => _liveUnreadCount = count);
+      }
+
+      final sortedIds = threadIds.toList()..sort();
+      final idsKey = sortedIds.join('|');
+      if (_liveUnreadThreadIdsKey != idsKey) {
+        _liveUnreadThreadIdsKey = idsKey;
+        final previous = _detachLiveUnreadMessages;
+        _detachLiveUnreadMessages = null;
+        if (previous != null) unawaited(previous());
+
+        if (threadIds.isNotEmpty) {
+          try {
+            _detachLiveUnreadMessages = backend.listenToChatThreads(
+              threadIds: threadIds,
+              channelKey: 'admin-shell:$userId:${identityHashCode(this)}',
+              onChange: (_) => _queueLiveUnreadReload(),
+            );
+          } catch (error) {
+            debugPrint('Could not subscribe to unread chat messages: $error');
+          }
+        }
+      }
+    } catch (error) {
+      debugPrint('Could not refresh unread chat count: $error');
+    } finally {
+      _liveUnreadLoadInFlight = false;
+      if (mounted && _liveUnreadReloadQueued) {
+        _liveUnreadReloadQueued = false;
+        unawaited(_loadLiveUnreadCount());
+      }
+    }
+  }
+
   @override
   void didUpdateWidget(AdminShell oldWidget) {
     super.didUpdateWidget(oldWidget);
 
     if (!identical(oldWidget.user, widget.user)) {
       if (oldWidget.user.id != widget.user.id) {
+        if (AppRepository.isLive) {
+          final detachMessages = _detachLiveUnreadMessages;
+          _detachLiveUnreadMessages = null;
+          if (detachMessages != null) unawaited(detachMessages());
+          final detachMemberships = _detachLiveUnreadMemberships;
+          _detachLiveUnreadMemberships = null;
+          if (detachMemberships != null) unawaited(detachMemberships());
+          _liveUnreadUserId = null;
+          _liveUnreadThreadIdsKey = '';
+          _liveUnreadCount = 0;
+          _listenToLiveUnreadMemberships();
+          unawaited(_loadLiveUnreadCount());
+        }
         _index = readAppSessionInt(_navigationStorageKey) ?? 0;
         if (_index < 0 || _index >= _destinations.length) _index = 0;
         _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
@@ -628,8 +748,9 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  int get _repoUnreadCount =>
-      TabangRepository.instance.unreadMessageCountFor(widget.user.id);
+  int get _repoUnreadCount => AppRepository.isLive
+      ? _liveUnreadCount
+      : TabangRepository.instance.unreadMessageCountFor(widget.user.id);
 
   Widget _buildPage(int index) {
     switch (index) {
