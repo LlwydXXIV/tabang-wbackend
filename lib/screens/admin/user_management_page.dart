@@ -47,6 +47,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
   final ValueNotifier<int> _profileRevision = ValueNotifier<int>(0);
 
   List<AppUser>? _liveUsers;
+  List<DonorApplication> _liveApplications = const [];
+  final Map<String, List<AccountWarning>> _liveWarningsByUser = {};
+  final Map<String, List<ActivityEvent>> _liveActivityByUser = {};
   bool _loading = true;
   String? _loadError;
   Future<void> Function()? _detachProfiles;
@@ -107,10 +110,24 @@ class _UserManagementPageState extends State<UserManagementPage> {
   Future<void> _loadUsers() async {
     if (AppRepository.isLive) {
       try {
-        final users = await AppRepository.supabase!.getAllUsers();
+        final backend = AppRepository.supabase!;
+        final results = await Future.wait([
+          backend.getAllUsers(),
+          backend.donorApplicationsForStaff(),
+        ]);
+        final users = results[0] as List<AppUser>;
+        final applications = results[1] as List<DonorApplication>;
         if (mounted) {
           setState(() {
             _liveUsers = users;
+            _liveApplications = applications
+                .where(
+                  (application) =>
+                      application.status == DonorApplicationStatus.pending ||
+                      application.status ==
+                          DonorApplicationStatus.documentsRequested,
+                )
+                .toList(growable: false);
             _loadError = null;
             _loading = false;
           });
@@ -118,7 +135,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
           _profileRevision.value++;
         }
       } catch (e) {
-        debugPrint('Failed to load users: $e');
+        debugPrint('Failed to load users and donor registrations: $e');
         if (mounted) {
           setState(() {
             _loadError = e.toString();
@@ -148,6 +165,16 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   void _refresh() {
     if (mounted) setState(() {});
+  }
+
+  AppUser? _userById(String userId) {
+    if (AppRepository.isLive) {
+      for (final user in _liveUsers ?? const <AppUser>[]) {
+        if (user.id == userId) return user;
+      }
+      return null;
+    }
+    return _repo.userById(userId);
   }
 
   bool _matchesUser(AppUser user, {AccountStatus? status, UserRole? role}) {
@@ -731,8 +758,16 @@ class _UserManagementPageState extends State<UserManagementPage> {
           // Donor registrations submitted from Donor Hub. They are a different
           // queue from account status: the applicant is already a user, staff
           // just has to verify the blood card before they can donate.
-          if (_repo.openDonorApplications.isNotEmpty) ...[
-            _buildApplicationsCard(context, _repo.openDonorApplications),
+          if ((AppRepository.isLive
+                  ? _liveApplications
+                  : _repo.openDonorApplications)
+              .isNotEmpty) ...[
+            _buildApplicationsCard(
+              context,
+              AppRepository.isLive
+                  ? _liveApplications
+                  : _repo.openDonorApplications,
+            ),
             const SizedBox(height: TabangSpace.lg),
           ],
 
@@ -891,7 +926,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
   }
 
   Widget _applicationRow(BuildContext context, DonorApplication application) {
-    final user = _repo.userById(application.userId);
+    final user = _userById(application.userId);
 
     return Container(
       margin: const EdgeInsets.only(bottom: TabangSpace.sm),
@@ -1027,35 +1062,58 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
-  void _decideApplication(
+  Future<void> _decideApplication(
     BuildContext context,
     DonorApplication application,
     DonorApplicationStatus status, {
     String? note,
     List<String>? requestedDocuments,
-  }) {
-    _repo.setDonorApplicationStatus(
-      application.userId,
-      status,
-      note: note,
-      requestedDocuments: requestedDocuments,
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      TabangSnackBar(
-        content: Text(
-          status == DonorApplicationStatus.verified
-              ? 'Donor verified. They can donate from their next eligible date.'
-              : 'Applicant notified: ${status.label.toLowerCase()}.',
+  }) async {
+    try {
+      if (AppRepository.isLive) {
+        final changed = await AppRepository.supabase!.decideDonorApplication(
+          applicationId: application.id,
+          status: status,
+          note: note,
+          requestedDocuments: requestedDocuments,
+        );
+        if (!changed) {
+          throw StateError('The donor application was not updated.');
+        }
+        await _loadUsers();
+      } else {
+        _repo.setDonorApplicationStatus(
+          application.userId,
+          status,
+          note: note,
+          requestedDocuments: requestedDocuments,
+        );
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text(
+            status == DonorApplicationStatus.verified
+                ? 'Donor verified. They can donate from their next eligible date.'
+                : 'Applicant notified: ${status.label.toLowerCase()}.',
+          ),
         ),
-      ),
-    );
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not update donor registration: $error'),
+        ),
+      );
+    }
   }
 
   void _showApplicationDetails(
     BuildContext context,
     DonorApplication application,
   ) {
-    final user = _repo.userById(application.userId);
+    final user = _userById(application.userId);
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
