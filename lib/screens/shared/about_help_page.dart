@@ -799,7 +799,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               const SizedBox(width: TabangSpace.sm),
               Expanded(
                 child: Text(
-                  'Still stuck? Message the PRC chapter',
+                  'Found an issue? Report it to TABANG administrators',
                   style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w800,
@@ -812,9 +812,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Send a question about the app, a data correction, or feedback — '
-            'it opens a private thread with the chapter, the same place donor '
-            'coordination happens. Staff replies during office hours.',
+            'Send feedback, report a project issue, or request a data correction. '
+            'Your submission is stored privately in the administrator report '
+            'queue and kept separate from community conversations.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
@@ -859,7 +859,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Message the chapter'),
+          title: const Text('Send feedback to TABANG administrators'),
           content: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 460,
@@ -950,7 +950,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       } else if (AppRepository.isLive) {
         if (!await showInternetRequiredDialog(
           context,
-          action: 'send feedback to chapter staff',
+          action: 'send a project report to TABANG administrators',
         )) {
           return;
         }
@@ -958,7 +958,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         if (backend == null) {
           throw StateError('The TABANG backend is unavailable.');
         }
-        conversationId = await backend.submitChapterFeedback(
+        conversationId = await backend.submitProjectFeedback(
           category: category,
           message: message,
         );
@@ -990,10 +990,12 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         TabangSnackBar(
           content: Text(
             conversationId != null
-                ? 'Feedback sent to chapter staff. Their reply will appear in Messages.'
+                ? (AppRepository.isLive
+                      ? 'Feedback sent to TABANG administrators. It will be reviewed in Project reports.'
+                      : 'Feedback sent to the chapter support thread.')
                 : (failure ?? 'Feedback could not be sent.'),
           ),
-          action: conversationId == null
+          action: conversationId == null || AppRepository.isLive
               ? null
               : SnackBarAction(
                   label: 'Open Messages',
