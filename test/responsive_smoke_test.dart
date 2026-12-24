@@ -916,10 +916,7 @@ void main() {
     await tester.tap(find.text('Send feedback'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Send feedback to TABANG administrators'),
-      findsOneWidget,
-    );
+    expect(find.text('Message chapter staff'), findsOneWidget);
     expect(find.text('What is this about?'), findsOneWidget);
     expect(find.text('Message'), findsOneWidget);
     expect(tester.takeException(), isNull);
