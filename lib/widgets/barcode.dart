@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Deterministic Code-128-style bar pattern. It is decorative but stable, so
 /// staff can visually distinguish a bag number from the printed label without
