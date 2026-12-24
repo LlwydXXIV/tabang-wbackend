@@ -10,6 +10,7 @@ import '../theme.dart';
 import 'common.dart';
 import 'offline_status_banner.dart';
 import 'tabang_dropdown.dart';
+import 'request_document_list.dart';
 
 /// Shared recipient request dialog.
 ///
@@ -845,8 +846,6 @@ class _DocumentUploadTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final document = this.document;
     final attached = document?.hasFile ?? false;
-    final isImage = attached && _isImageName(document!.fileName);
-
     return Container(
       margin: const EdgeInsets.only(bottom: TabangSpace.xs),
       padding: const EdgeInsets.symmetric(
@@ -866,59 +865,47 @@ class _DocumentUploadTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (isImage)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Image.memory(
-                document.bytes!,
-                width: 34,
-                height: 34,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Icon(
-                  Icons.broken_image_outlined,
-                  size: 18,
-                  color: context.textMuted,
-                ),
+          if (attached)
+            Expanded(
+              child: RequestDocumentRow(
+                document: document!,
+                dense: true,
               ),
             )
-          else
+          else ...[
             Icon(
-              attached
-                  ? Icons.description_outlined
-                  : Icons.upload_file_outlined,
+              Icons.upload_file_outlined,
               size: 18,
-              color: attached ? TabangColors.success : context.textMuted,
+              color: context.textMuted,
             ),
-          const SizedBox(width: TabangSpace.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  kind,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+            const SizedBox(width: TabangSpace.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    kind,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  attached
-                      ? '${document!.fileName}'
-                            '${document.sizeLabel.isEmpty ? '' : ' · ${document.sizeLabel}'}'
-                      : required
-                      ? 'Required — attach a PDF or photo'
-                      : 'Optional — only when the hospital asks for it',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: attached ? TabangColors.success : context.textMuted,
+                  const SizedBox(height: 1),
+                  Text(
+                    required
+                        ? 'Required — attach a PDF or photo'
+                        : 'Optional — only when the hospital asks for it',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: context.textMuted,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
           if (attached)
             IconButton(
               tooltip: 'Remove attachment',
@@ -943,7 +930,7 @@ class _DocumentUploadTile extends StatelessWidget {
   }
 }
 
-bool _isImageName(String fileName) {
+(String fileName) {
   final lower = fileName.toLowerCase();
   return lower.endsWith('.jpg') ||
       lower.endsWith('.jpeg') ||
