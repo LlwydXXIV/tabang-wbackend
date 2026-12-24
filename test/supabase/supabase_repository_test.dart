@@ -45,6 +45,7 @@ class FakePostgrestReader implements PostgrestReader {
     ({
       String table,
       Map<String, dynamic>? eq,
+      Map<String, List<Object?>>? inFilter,
       String? orderBy,
       bool ascending,
       int? limit,
@@ -56,6 +57,7 @@ class FakePostgrestReader implements PostgrestReader {
   Future<List<Map<String, dynamic>>> select(
     String table, {
     Map<String, dynamic>? eq,
+    Map<String, List<Object?>>? inFilter,
     String? orderBy,
     bool ascending = false,
     int? limit,
@@ -63,6 +65,7 @@ class FakePostgrestReader implements PostgrestReader {
     calls.add((
       table: table,
       eq: eq,
+      inFilter: inFilter,
       orderBy: orderBy,
       ascending: ascending,
       limit: limit,
@@ -73,6 +76,14 @@ class FakePostgrestReader implements PostgrestReader {
       rows = rows.where((r) {
         for (final e in eq.entries) {
           if (r[e.key] != e.value) return false;
+        }
+        return true;
+      }).toList();
+    }
+    if (inFilter != null) {
+      rows = rows.where((row) {
+        for (final entry in inFilter.entries) {
+          if (!entry.value.contains(row[entry.key])) return false;
         }
         return true;
       }).toList();
@@ -227,6 +238,25 @@ void main() {
       expect(rpc.calls.single.params, {
         'p_category': 'System issue',
         'p_message': 'The form fails to submit.',
+      });
+    });
+
+    test('submitUserReport calls the protected report RPC', () async {
+      rpc.response = 'report-1';
+      final id = await repo.submitUserReport(
+        reportedUserId: '22222222-2222-4222-8222-222222222222',
+        reason: 'Harassment or bullying',
+        details: 'A report detail.',
+        threadId: '11111111-1111-4111-8111-111111111111',
+      );
+
+      expect(id, 'report-1');
+      expect(rpc.calls.single.fn, 'submit_user_report');
+      expect(rpc.calls.single.params, {
+        'p_reported_user_id': '22222222-2222-4222-8222-222222222222',
+        'p_reason': 'Harassment or bullying',
+        'p_details': 'A report detail.',
+        'p_thread_id': '11111111-1111-4111-8111-111111111111',
       });
     });
 
@@ -1416,13 +1446,35 @@ void main() {
       expect(list, hasLength(1));
       expect(list.first.id, 'ROOM-101');
       expect(list.first.messages.single.text, 'Hello');
+      expect(reader.calls, hasLength(4));
+      expect(
+        reader.calls.map((call) => call.table),
+        [
+          'chat_thread_members',
+          'chat_threads',
+          'chat_thread_members',
+          'chat_messages',
+        ],
+      );
+      expect(reader.calls[1].inFilter, {
+        'id': ['ROOM-101'],
+      });
+      expect(reader.calls[2].inFilter, {
+        'thread_id': ['ROOM-101'],
+      });
+      expect(reader.calls[3].inFilter, {
+        'thread_id': ['ROOM-101'],
+      });
     });
 
-    test('staffRoom ensures the room before reading it', () async {
+    test('staffRoom ensures the room and syncs private support access', () async {
       rpc.response = 'staff-room-id';
       final t = await repo.staffRoom();
       expect(t, isNull);
-      expect(rpc.calls.single.fn, 'ensure_staff_room');
+      expect(
+        rpc.calls.map((call) => call.fn),
+        ['ensure_staff_room', 'sync_staff_support_memberships'],
+      );
       expect(reader.calls.any((call) => call.table == 'chat_threads'), isTrue);
     });
 
