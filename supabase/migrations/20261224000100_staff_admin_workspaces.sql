@@ -688,6 +688,11 @@ begin
     raise exception 'unit_not_expired';
   end if;
 
+  if p_status = 'dispatched'::public.unit_status
+     and v_unit.expires_on <= now() then
+    raise exception 'unit_expired';
+  end if;
+
   update public.blood_units
   set status = p_status
   where barcode = p_barcode;
