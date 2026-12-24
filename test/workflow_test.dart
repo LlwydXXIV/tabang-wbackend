@@ -1019,15 +1019,17 @@ void main() {
       );
       expect(response, isNotNull);
       final alias = response!.donorAlias;
-      expect(alias, 'Donor #012');
+      expect(alias, 'donor0012');
       expect(alias, isNot(contains('Liza')));
     });
 
-    test('donor map handles never expose the alias or real name', () {
+    test('role ID is public by default and real-name display requires opt-in', () {
       final donor = repo.userById('USR-001')!;
-      expect(donor.mapHandle, 'Donor #001');
-      expect(donor.mapHandle, isNot(donor.alias));
-      expect(donor.mapHandle, isNot(contains(donor.fullName.split(' ').first)));
+      expect(donor.fullName, 'Juan Dela Cruz');
+      expect(donor.mapHandle, 'donor0001');
+      expect(donor.copyWith(showRealName: true).mapHandle, donor.fullName);
+      expect(donor.copyWith(showRealName: false).mapHandle, 'donor0001');
+      expect(donor.alias, isNot(donor.mapHandle));
     });
   });
 
