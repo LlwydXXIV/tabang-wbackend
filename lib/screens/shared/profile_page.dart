@@ -351,9 +351,10 @@ class _ProfilePageState extends State<ProfilePage> {
               Expanded(
                 child: Text(
                   'Your profile always shows your real name. $publicIdentityNote '
-                  'You can change this in Settings. Public-name visibility does '
-                  'not reveal your phone number or other private contact details; '
-                  'those still require a bilateral identity reveal.',
+                  'You can change this in Settings. When public-name sharing is '
+                  'off, a mutual reveal also shares your real name in that '
+                  'conversation. Phone numbers and other private contact details '
+                  'always require bilateral consent.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.6,
