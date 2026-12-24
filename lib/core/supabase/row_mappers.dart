@@ -423,7 +423,7 @@ class RowMappers {
     final memberIds = members.map((m) => m['user_id'] as String).toList();
     final memberReadAt = <String, DateTime>{};
     for (final m in members) {
-      final at = _dt(m['last_read_at']);
+      final at = _dt(m['last_read_at']) ?? _dt(m['joined_at']);
       if (at != null) memberReadAt[m['user_id'] as String] = at;
     }
 
