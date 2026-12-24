@@ -18,7 +18,7 @@ AppUser _donor({
     role: UserRole.donor,
     registeredOn: DateTime(2026, 1, 1),
     bloodType: bloodType,
-    publicHandle: 'user#ABCDEF000004',
+    publicHandle: 'user#ABCDEF00000$id',
   );
 }
 
