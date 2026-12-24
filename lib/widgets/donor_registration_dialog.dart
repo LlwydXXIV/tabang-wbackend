@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
 import '../core/models.dart';
-import '../core/pdf_export.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -104,50 +103,6 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       helpText: 'When do you plan to visit the chapter?',
     );
     if (picked != null) setState(() => _preferredVisit = picked);
-  }
-
-  Future<void> _printApplication() async {
-    try {
-      await printTabangFormPdf(
-        title: 'Donor registration form',
-        subtitle: 'Applicant copy · Present this form to chapter staff',
-        fileName: 'tabang-donor-registration.pdf',
-        fields: [
-          TabangPdfField('Applicant', widget.user.fullName),
-          TabangPdfField(
-            'Public account ID',
-            widget.user.publicHandle ?? widget.user.mapHandle,
-          ),
-          TabangPdfField(
-            'Existing PRC donor card',
-            _hasCard == null ? '' : (_hasCard! ? 'Yes' : 'No'),
-          ),
-          TabangPdfField(
-            'Donor card number',
-            _hasCard == true ? _cardNumber.text : '',
-          ),
-          TabangPdfField('Blood type', _bloodType?.label ?? ''),
-          TabangPdfField(
-            'Date of birth',
-            _birthDate == null ? '' : formatDate(_birthDate!),
-          ),
-          TabangPdfField('Age at print time', _age?.toString() ?? ''),
-          TabangPdfField('Weight (kg)', _weight.text),
-          TabangPdfField(
-            'Preferred visit',
-            _preferredVisit == null ? '' : formatDate(_preferredVisit!),
-          ),
-          TabangPdfField('Note for chapter staff', _note.text),
-          const TabangPdfField(
-            'Bring to the chapter',
-            'Valid ID, donor card (if held), and the documents requested by staff.',
-          ),
-        ],
-      );
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _error = 'Could not prepare the PDF: $error');
-    }
   }
 
   Future<void> _submit() async {
@@ -470,11 +425,6 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
               ? null
               : () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
-        ),
-        TextButton.icon(
-          onPressed: _submitting ? null : _printApplication,
-          icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-          label: const Text('Print / Save PDF'),
         ),
         FilledButton.icon(
           onPressed: _submitting ? null : _submit,

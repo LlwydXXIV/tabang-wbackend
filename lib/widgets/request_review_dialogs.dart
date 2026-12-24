@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
+import '../core/document_permissions.dart';
 import '../core/models.dart';
 import '../core/pdf_export.dart';
 import '../core/repository.dart';
@@ -25,6 +26,8 @@ Future<void> showVerifyRequestDialog(
   required AppUser actor,
   Future<void> Function()? onSuccess,
 }) async {
+  if (!canPrintMemberDocuments(actor.role)) return;
+
   final demoRepo = TabangRepository.instance;
   final liveRepo = AppRepository.supabase;
   var assignable = <BloodUnit>[];
@@ -103,6 +106,7 @@ Future<void> showVerifyRequestDialog(
                   const SizedBox(height: 4),
                   RequestDocumentList(
                     documents: request.documents,
+                    currentUser: actor,
                     dense: true,
                   ),
                   if (request.scheduledFor != null) ...[
