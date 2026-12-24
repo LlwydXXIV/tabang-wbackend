@@ -1154,15 +1154,19 @@ void main() {
         ),
         isTrue,
       );
-      final reporter = repo.userById('USR-009')!;
-      repo.updateUser(reporter.copyWith(showRealName: true));
-
       final report = repo.submitReport(
         reporterId: 'USR-009',
         reportedUserId: 'USR-001',
         reason: 'Other',
       );
       expect(report.reporterAlias, 'recipient0009');
+
+      final reporter = repo.userById('USR-009')!;
+      repo.updateUser(reporter.copyWith(showRealName: true));
+      expect(
+        repo.reports.singleWhere((item) => item.id == report.id).reporterAlias,
+        'recipient0009',
+      );
     });
   });
 
