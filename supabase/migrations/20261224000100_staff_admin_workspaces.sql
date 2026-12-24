@@ -89,6 +89,7 @@ $$;
 
 revoke all on function public.ensure_staff_room() from public, anon;
 grant execute on function public.ensure_staff_room() to authenticated;
+revoke all on function public.sync_staff_room_membership() from public, anon, authenticated;
 
 create or replace function public.sync_staff_room_membership()
 returns trigger
@@ -147,8 +148,11 @@ create policy staff_room_members_requires_staff
 on public.chat_thread_members as restrictive
 for select to authenticated
 using (
-  thread_id not in (
-    select id from public.chat_threads where legacy_id = 'STAFF-ROOM'
+  thread_id <> coalesce(
+    (select cs.staff_room_thread_id
+     from public.chapter_settings cs
+     where cs.id = 1),
+    '00000000-0000-0000-0000-000000000000'::uuid
   )
   or public.is_staff()
 );
