@@ -103,7 +103,8 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   List<ChatThread> get _threads {
     var all = _repo.threads.where((thread) {
       if (thread.isGroup) {
-        return (thread.groupName ?? '').trim().toLowerCase() != 'staff & admin';
+        final groupName = (thread.groupName ?? '').trim().toLowerCase();
+        return groupName != 'staff & admin' && groupName != 'faq & needs';
       }
       final aRole = _repo.userById(thread.participantAId)?.role;
       final bRole = _repo.userById(thread.participantBId)?.role;
@@ -193,8 +194,8 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       final communityThreads = (results[0] as List<ChatThread>)
           .where((thread) {
             if (thread.isGroup) {
-              return (thread.groupName ?? '').trim().toLowerCase() !=
-                  'staff & admin';
+              final groupName = (thread.groupName ?? '').trim().toLowerCase();
+              return groupName != 'staff & admin' && groupName != 'faq & needs';
             }
             final aRole = usersById[thread.participantAId]?.role;
             final bRole = usersById[thread.participantBId]?.role;
