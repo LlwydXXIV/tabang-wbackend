@@ -328,6 +328,9 @@ class _ProfilePageState extends State<ProfilePage> {
   /// account's own record, so the explanation of what other people can see
   /// belongs beside it.
   Widget _buildPrivacyCard(BuildContext context, AppUser user) {
+    final publicIdentityNote = user.showRealName
+        ? 'Your real name is currently visible on supported public identity surfaces.'
+        : 'Other people currently see your role ID, ${user.mapHandle}. This is the default setting.';
     return SurfaceCard(
       padding: const EdgeInsets.all(TabangSpace.lg),
       child: Column(
@@ -347,11 +350,10 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(width: TabangSpace.sm),
               Expanded(
                 child: Text(
-                  'Your profile always shows your real name. Other people see '
-                  '${user.mapHandle} by default. You can allow your real name on '
-                  'supported public identity surfaces in Settings. This setting '
-                  'does not reveal your phone number or other private contact '
-                  'details; those still require a bilateral identity reveal.',
+                  'Your profile always shows your real name. $publicIdentityNote '
+                  'You can change this in Settings. Public-name visibility does '
+                  'not reveal your phone number or other private contact details; '
+                  'those still require a bilateral identity reveal.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.6,
