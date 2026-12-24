@@ -858,7 +858,7 @@ void main() {
       ..tables['chat_directory_public'] = [
         {
           'user_id': '11111111-1111-4111-8111-111111111111',
-          'alias': 'Donor #910',
+          'alias': 'donor0910',
           'role': 'donor',
           'barangay': null,
         },
@@ -889,7 +889,7 @@ void main() {
     await tester.tap(find.text('Start a conversation'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Donor #910'), findsOneWidget);
+    expect(find.text('donor0910'), findsOneWidget);
     expect(find.text('Juan Dela Cruz'), findsNothing);
     expect(reader.selectedTables, contains('chat_directory_public'));
     expect(reader.selectedTables, isNot(contains('profiles')));
