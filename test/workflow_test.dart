@@ -1033,6 +1033,45 @@ void main() {
     });
   });
 
+  group('Local public identity snapshots', () {
+    test('updates public labels while support and report attribution stays stable', () {
+      final donor = repo.userById('USR-001')!;
+      final seededThread = repo.threadBetween('USR-009', 'USR-001')!;
+      expect(seededThread.participantBAlias, 'donor0001');
+
+      repo.updateUser(donor.copyWith(showRealName: true));
+      final publicThread = repo.threadBetween('USR-009', 'USR-001')!;
+      expect(publicThread.participantBAlias, donor.fullName);
+      expect(
+        publicThread.messages
+            .where((message) => message.senderId == donor.id)
+            .every((message) => message.senderAlias == donor.fullName),
+        isTrue,
+      );
+
+      repo.updateUser(
+        repo.userById(donor.id)!.copyWith(showRealName: false),
+      );
+      final privateThread = repo.threadBetween('USR-009', 'USR-001')!;
+      expect(privateThread.participantBAlias, 'donor0001');
+
+      final support = repo.sendStaffFeedback(
+        userId: 'USR-009',
+        category: 'Other question or need',
+        message: 'Please help with a chapter appointment.',
+      )!;
+      expect(support.participantAAlias, 'recipient0009');
+      expect(support.messages.first.senderAlias, 'recipient0009');
+
+      final report = repo.reportUser(
+        reporterId: 'USR-009',
+        reportedUserId: 'USR-001',
+        reason: 'Other',
+      );
+      expect(report.reporterAlias, 'recipient0009');
+    });
+  });
+
   group('Automatic away availability', () {
     test('a donor inactive for 30+ days is hidden until active again', () {
       final away = repo.userById('USR-039')!;
