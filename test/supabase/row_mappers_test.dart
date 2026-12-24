@@ -321,6 +321,61 @@ void main() {
       expect(t.memberIds.length, 3);
     });
 
+    test('donorApplicationFromRow maps the staff review form', () {
+      final application = RowMappers.donorApplicationFromRow({
+        'id': 'application-1',
+        'user_id': 'donor-1',
+        'submitted_at': '2026-12-23T08:00:00Z',
+        'status': 'documents_requested',
+        'has_existing_card': true,
+        'card_number': 'PRC-100',
+        'preferred_visit': '2026-12-28',
+        'note': 'Available in the morning.',
+        'requested_documents': ['Valid government ID'],
+        'staff_note': 'Please bring the donor card.',
+      });
+
+      expect(application.status, DonorApplicationStatus.documentsRequested);
+      expect(application.cardNumber, 'PRC-100');
+      expect(application.requestedDocuments, ['Valid government ID']);
+      expect(application.staffNote, 'Please bring the donor card.');
+    });
+
+    test('accountWarningFromRow maps the active warning history', () {
+      final warning = RowMappers.accountWarningFromRow({
+        'id': 'warning-1',
+        'user_id': 'donor-1',
+        'level': 2,
+        'message': 'Please follow the community rules.',
+        'issued_by': 'staff-1',
+        'issued_by_alias_snapshot': 'Staff',
+        'issued_at': '2026-12-23T08:00:00Z',
+        'acknowledged_at': null,
+      });
+
+      expect(warning.level, 2);
+      expect(warning.issuedByAlias, 'Staff');
+      expect(warning.isUnacknowledged, isTrue);
+    });
+
+    test('activityEventFromRow maps a subject account action', () {
+      final event = RowMappers.activityEventFromRow({
+        'id': 'event-1',
+        'legacy_id': null,
+        'kind': 'warning',
+        'actor_id': 'staff-1',
+        'actor_alias_snapshot': 'Staff',
+        'subject_id': 'donor-1',
+        'subject_alias_snapshot': 'Donor',
+        'summary': 'Issued warning 1 to Donor',
+        'created_at': '2026-12-23T08:00:00Z',
+      });
+
+      expect(event.kind, ActivityKind.warning);
+      expect(event.subjectId, 'donor-1');
+      expect(event.summary, 'Issued warning 1 to Donor');
+    });
+
     test('userReportFromRow maps a community moderation report', () {
       final report = RowMappers.userReportFromRow({
         'id': 'report-1',
