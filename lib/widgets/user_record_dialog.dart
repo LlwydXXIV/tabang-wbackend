@@ -190,6 +190,8 @@ class UserMention extends StatelessWidget {
     this.fallback,
     this.prefix,
     this.style,
+    this.userOverride,
+    this.labelOverride,
   });
 
   final String? userId;
@@ -197,12 +199,21 @@ class UserMention extends StatelessWidget {
   final String? prefix;
   final TextStyle? style;
 
+  /// Allows live Supabase screens to provide the profile they already loaded,
+  /// instead of looking only in the in-memory demo repository.
+  final AppUser? userOverride;
+
+  /// A staff-facing stable username can be shown while still opening the
+  /// resolved account record when the token is tapped.
+  final String? labelOverride;
+
   @override
   Widget build(BuildContext context) {
-    final user = userId == null
-        ? null
-        : TabangRepository.instance.userById(userId!);
-    final label = user?.alias ?? fallback ?? 'unknown';
+    final user = userOverride ??
+        (userId == null
+            ? null
+            : TabangRepository.instance.userById(userId!));
+    final label = labelOverride ?? user?.alias ?? fallback ?? 'unknown';
     final baseStyle =
         style ??
         TextStyle(fontSize: 12, color: context.textMuted, height: 1.35);
