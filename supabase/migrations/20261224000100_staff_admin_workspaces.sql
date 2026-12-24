@@ -531,3 +531,425 @@ revoke all on function public.set_account_status(uuid, public.account_status, te
   from public, anon;
 grant execute on function public.set_account_status(uuid, public.account_status, text)
   to authenticated;
+
+
+-- ------------------------------------------------------- inventory writes
+-- Removed units remain in a private audit ledger so administrators can review
+-- and restore accidental removals without making the ledger publicly writable.
+create table if not exists public.blood_unit_removals (
+  id uuid primary key default gen_random_uuid(),
+  barcode text not null,
+  unit_snapshot jsonb not null,
+  removed_by uuid references public.profiles(id) on delete set null,
+  removed_at timestamptz not null default now(),
+  restored_by uuid references public.profiles(id) on delete set null,
+  restored_at timestamptz
+);
+
+create index if not exists blood_unit_removals_history_idx
+  on public.blood_unit_removals (removed_at desc);
+
+alter table public.blood_unit_removals enable row level security;
+revoke all on public.blood_unit_removals from public, anon, authenticated;
+
+create or replace function public.add_blood_unit(
+  p_blood_type public.blood_type,
+  p_component public.blood_component,
+  p_storage_bay text default null,
+  p_collected_on date default current_date,
+  p_barcode text default null
+)
+returns public.blood_units
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_shelf_life integer;
+  v_component_code text;
+  v_barcode text;
+  v_collected date := coalesce(p_collected_on, current_date);
+  v_unit public.blood_units;
+begin
+  if v_actor is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  if v_collected > current_date or v_collected < current_date - 2 then
+    raise exception 'invalid_collection_date';
+  end if;
+
+  v_shelf_life := case p_component
+    when 'WHOLE_BLOOD'::public.blood_component then 42
+    when 'PACKED_RBC'::public.blood_component then 42
+    when 'PLATELETS'::public.blood_component then 5
+    when 'PLASMA'::public.blood_component then 365
+    else null
+  end;
+
+  if v_shelf_life is null then
+    raise exception 'unsupported_blood_component';
+  end if;
+
+  v_component_code := case p_component
+    when 'WHOLE_BLOOD'::public.blood_component then 'WB'
+    when 'PACKED_RBC'::public.blood_component then 'RBC'
+    when 'PLATELETS'::public.blood_component then 'PLT'
+    when 'PLASMA'::public.blood_component then 'FFP'
+    else 'UNIT'
+  end;
+
+  v_barcode := nullif(btrim(coalesce(p_barcode, '')), '');
+  if v_barcode is null then
+    v_barcode := v_component_code || '-' ||
+      upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8)) ||
+      '-' || p_blood_type::text;
+  end if;
+
+  insert into public.blood_units (
+    barcode, blood_type, component, storage_bay, status,
+    collected_on, expires_on, created_by
+  ) values (
+    v_barcode,
+    p_blood_type,
+    p_component,
+    coalesce(nullif(btrim(p_storage_bay), ''), 'Unassigned'),
+    'available'::public.unit_status,
+    v_collected,
+    (v_collected + make_interval(days => v_shelf_life))::timestamptz,
+    v_actor
+  )
+  returning * into v_unit;
+
+  insert into public.activity_events (kind, actor_id, summary, metadata)
+  values (
+    'inventory'::public.activity_kind,
+    v_actor,
+    'Added unit ' || v_unit.barcode,
+    jsonb_build_object(
+      'barcode', v_unit.barcode,
+      'blood_type', v_unit.blood_type,
+      'component', v_unit.component
+    )
+  );
+
+  return v_unit;
+end;
+$$;
+
+revoke all on function public.add_blood_unit(
+  public.blood_type, public.blood_component, text, date, text
+) from public, anon;
+grant execute on function public.add_blood_unit(
+  public.blood_type, public.blood_component, text, date, text
+) to authenticated;
+
+create or replace function public.set_blood_unit_status(
+  p_barcode text,
+  p_status public.unit_status
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_unit public.blood_units;
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  if p_status = 'reserved'::public.unit_status then
+    raise exception 'use_reserve_unit';
+  end if;
+
+  select * into v_unit
+  from public.blood_units
+  where barcode = p_barcode
+  for update;
+
+  if v_unit.barcode is null then
+    raise exception 'unit_not_found';
+  end if;
+
+  if v_unit.reserved_by is not null then
+    raise exception 'release_reservation_first';
+  end if;
+
+  if p_status = 'available'::public.unit_status
+     and v_unit.expires_on <= now() then
+    raise exception 'unit_expired';
+  end if;
+
+  if p_status = 'expired'::public.unit_status
+     and v_unit.expires_on > now() then
+    raise exception 'unit_not_expired';
+  end if;
+
+  update public.blood_units
+  set status = p_status
+  where barcode = p_barcode;
+
+  insert into public.activity_events (kind, actor_id, summary, metadata)
+  values (
+    'inventory'::public.activity_kind,
+    auth.uid(),
+    'Changed unit ' || p_barcode || ' to ' || p_status::text,
+    jsonb_build_object('barcode', p_barcode, 'status', p_status::text)
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.set_blood_unit_status(text, public.unit_status)
+  from public, anon;
+grant execute on function public.set_blood_unit_status(text, public.unit_status)
+  to authenticated;
+
+create or replace function public.remove_blood_unit(p_barcode text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_unit public.blood_units;
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  select * into v_unit
+  from public.blood_units
+  where barcode = p_barcode
+  for update;
+
+  if v_unit.barcode is null then
+    raise exception 'unit_not_found';
+  end if;
+
+  if v_unit.reserved_by is not null then
+    raise exception 'release_reservation_first';
+  end if;
+
+  insert into public.blood_unit_removals (
+    barcode, unit_snapshot, removed_by
+  ) values (
+    v_unit.barcode, to_jsonb(v_unit), auth.uid()
+  );
+
+  delete from public.blood_units
+  where barcode = p_barcode;
+
+  insert into public.activity_events (kind, actor_id, summary, metadata)
+  values (
+    'inventory'::public.activity_kind,
+    auth.uid(),
+    'Removed unit ' || p_barcode,
+    jsonb_build_object('barcode', p_barcode)
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.remove_blood_unit(text) from public, anon;
+grant execute on function public.remove_blood_unit(text) to authenticated;
+
+create or replace function public.restore_removed_blood_unit(
+  p_barcode text,
+  p_new_barcode text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_removal public.blood_unit_removals;
+  v_barcode text := coalesce(nullif(btrim(p_new_barcode), ''), p_barcode);
+  v_snapshot jsonb;
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  select * into v_removal
+  from public.blood_unit_removals
+  where barcode = p_barcode and restored_at is null
+  order by removed_at desc
+  limit 1
+  for update;
+
+  if v_removal.id is null then
+    raise exception 'removed_unit_not_found';
+  end if;
+
+  if exists (select 1 from public.blood_units where barcode = v_barcode) then
+    raise exception 'barcode_already_in_use';
+  end if;
+
+  v_snapshot := v_removal.unit_snapshot || jsonb_build_object(
+    'barcode', v_barcode,
+    'status', case
+      when (v_removal.unit_snapshot->>'expires_on')::timestamptz <= now()
+        then 'expired'
+      else 'available'
+    end,
+    'reserved_by', null,
+    'reservation_note', null,
+    'reserved_at', null,
+    'row_version', coalesce((v_removal.unit_snapshot->>'row_version')::bigint, 1) + 1,
+    'updated_at', now()
+  );
+
+  insert into public.blood_units
+  select (jsonb_populate_record(null::public.blood_units, v_snapshot)).*;
+
+  update public.blood_unit_removals
+  set restored_by = auth.uid(),
+      restored_at = now()
+  where id = v_removal.id;
+
+  insert into public.activity_events (kind, actor_id, summary, metadata)
+  values (
+    'inventory'::public.activity_kind,
+    auth.uid(),
+    'Restored unit ' || v_barcode,
+    jsonb_build_object('barcode', v_barcode, 'removal_id', v_removal.id)
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.restore_removed_blood_unit(text, text)
+  from public, anon;
+grant execute on function public.restore_removed_blood_unit(text, text)
+  to authenticated;
+
+create or replace function public.list_removed_blood_units()
+returns table (
+  barcode text,
+  unit_snapshot jsonb,
+  removed_by uuid,
+  removed_at timestamptz,
+  restored_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null or not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  return query
+  select r.barcode, r.unit_snapshot, r.removed_by, r.removed_at, r.restored_at
+  from public.blood_unit_removals r
+  order by r.removed_at desc;
+end;
+$$;
+
+revoke all on function public.list_removed_blood_units() from public, anon;
+grant execute on function public.list_removed_blood_units() to authenticated;
+
+-- The warning RPC is also guarded against self-warning and staff-to-staff
+-- moderation. UI restrictions are not a substitute for these database checks.
+create or replace function public.warn_user(
+  p_user_id uuid,
+  p_reason text
+)
+returns public.account_warnings
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  p public.profiles;
+  w public.account_warnings;
+  next_level smallint;
+begin
+  if not public.is_staff() then
+    raise exception 'staff_only';
+  end if;
+
+  if p_user_id = auth.uid() then
+    raise exception 'cannot_warn_self';
+  end if;
+
+  select * into p
+  from public.profiles
+  where id = p_user_id and deleted_at is null
+  for update;
+
+  if p.id is null then
+    raise exception 'user_not_found';
+  end if;
+
+  if p.role in ('staff'::public.user_role, 'admin'::public.user_role)
+     and not public.is_admin() then
+    raise exception 'admin_required';
+  end if;
+
+  if p.status = 'suspended'::public.account_status then
+    raise exception 'already_suspended';
+  end if;
+
+  next_level := least(3, p.warning_count + 1)::smallint;
+
+  insert into public.account_warnings (
+    user_id, level, message, issued_by, issued_by_alias_snapshot
+  ) values (
+    p_user_id,
+    next_level,
+    coalesce(
+      nullif(btrim(p_reason), ''),
+      'A chapter moderator flagged activity on your account.'
+    ),
+    auth.uid(),
+    (select alias from public.profiles where id = auth.uid())
+  )
+  returning * into w;
+
+  update public.profiles
+  set warning_count = next_level,
+      status = case
+        when next_level >= 3 then 'suspended'::public.account_status
+        else 'warned'::public.account_status
+      end,
+      suspension_reason = case
+        when next_level >= 3 then 'Three moderation warnings on record.'
+        else null
+      end,
+      updated_at = now()
+  where id = p_user_id;
+
+  insert into public.activity_events (kind, actor_id, subject_id, summary, metadata)
+  values (
+    'warning'::public.activity_kind,
+    auth.uid(),
+    p_user_id,
+    'Issued warning ' || next_level || ' to ' || p.alias,
+    jsonb_build_object('warning_id', w.id, 'level', next_level)
+  );
+
+  insert into public.notifications (
+    user_id, kind, title, body, entity_table, entity_id
+  ) values (
+    p_user_id,
+    'warning',
+    'Account warning',
+    coalesce(nullif(btrim(p_reason), ''), 'Please review the community rules.'),
+    'account_warnings',
+    w.id
+  );
+
+  perform public.refresh_donor_directory(p_user_id);
+  return w;
+end;
+$$;
