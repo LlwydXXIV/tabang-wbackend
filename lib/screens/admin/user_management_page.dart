@@ -1965,8 +1965,36 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   /// Staff-only detail sheet. Shows the full account record, including contact
   /// details and the live donation window, without exposing it to the directory.
-  void _showUserDetails(BuildContext context, AppUser initialUser) {
-    showDialog<void>(
+  Future<void> _showUserDetails(
+    BuildContext context,
+    AppUser initialUser,
+  ) async {
+    if (AppRepository.isLive) {
+      try {
+        final backend = AppRepository.supabase!;
+        final results = await Future.wait([
+          backend.accountWarningsFor(initialUser.id),
+          backend.activityForUser(initialUser.id),
+        ]);
+        if (!mounted || !context.mounted) return;
+        setState(() {
+          _liveWarningsByUser[initialUser.id] =
+              results[0] as List<AccountWarning>;
+          _liveActivityByUser[initialUser.id] =
+              results[1] as List<ActivityEvent>;
+        });
+      } catch (error) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          TabangSnackBar(
+            content: Text('Could not load account history: $error'),
+          ),
+        );
+      }
+    }
+
+    if (!context.mounted) return;
+    await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
@@ -2253,16 +2281,70 @@ class _UserManagementPageState extends State<UserManagementPage> {
     required VoidCallback onChanged,
   }) {
     if (AppRepository.isLive) {
-      return user.warningCount == 0
-          ? const []
-          : [
-              const Divider(height: TabangSpace.xl),
-              Text(
-                'Active warning count: ${user.warningCount}. Detailed warning '
-                'history is not connected to this screen yet.',
-                style: TextStyle(fontSize: 12, color: context.textMuted),
+      final warnings = _liveWarningsByUser[user.id] ?? const [];
+      if (warnings.isEmpty && user.warningCount == 0) return const [];
+      if (warnings.isEmpty) {
+        return [
+          const Divider(height: TabangSpace.xl),
+          Text(
+            'Active warning count: ${user.warningCount}. No active warning '
+            'records were returned.',
+            style: TextStyle(fontSize: 12, color: context.textMuted),
+          ),
+        ];
+      }
+      return [
+        const Divider(height: TabangSpace.xl),
+        Text(
+          'Moderation warnings · ${user.warningCount} of 3 active',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: context.textColor,
+          ),
+        ),
+        const SizedBox(height: TabangSpace.sm),
+        for (final warning in warnings)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: TabangSpace.sm),
+            padding: const EdgeInsets.all(TabangSpace.sm),
+            decoration: BoxDecoration(
+              color: context.warningBg,
+              borderRadius: BorderRadius.circular(TabangRadius.xs),
+              border: Border.all(
+                color: TabangColors.warning.withValues(alpha: 0.28),
               ),
-            ];
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Warning ${warning.level} of 3',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: context.textColor,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  warning.message,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: context.textColor,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${warning.issuedByAlias} · ${formatDateTime(warning.issuedAt)}',
+                  style: TextStyle(fontSize: 11, color: context.textMuted),
+                ),
+              ],
+            ),
+          ),
+      ];
     }
     final warnings = _repo.warningsFor(user.id);
     if (warnings.isEmpty) return const [];
@@ -2361,11 +2443,52 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   List<Widget> _activityLines(BuildContext context, AppUser user) {
     if (AppRepository.isLive) {
+      final events = (_liveActivityByUser[user.id] ?? const [])
+          .take(4)
+          .toList(growable: false);
+      if (events.isEmpty) {
+        return [
+          Text(
+            'No recorded activity yet.',
+            style: TextStyle(fontSize: 12, color: context.textMuted),
+          ),
+        ];
+      }
       return [
-        Text(
-          'Per-account activity history is not connected to this view yet.',
-          style: TextStyle(fontSize: 12, color: context.textMuted),
-        ),
+        for (final event in events)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.history, size: 13, color: context.textMuted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: event.summary,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: context.textColor,
+                          ),
+                        ),
+                        TextSpan(
+                          text: ' · ${formatRelative(event.at)}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: context.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ];
     }
     final events = _repo.activityFor(user.id).take(4).toList(growable: false);
