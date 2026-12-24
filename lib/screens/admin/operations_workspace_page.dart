@@ -49,6 +49,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   List<RemovedUnitRecord>? _liveRemovedUnits;
   Map<String, List<RequestResponse>> _liveResponsesByRequestId = {};
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -58,6 +59,12 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
 
   Future<void> _loadLiveData() async {
     if (AppRepository.isLive) {
+      if (mounted) {
+        setState(() {
+          _loading = true;
+          _loadError = null;
+        });
+      }
       try {
         final repository = AppRepository.supabase!;
         final results = await Future.wait([
@@ -85,6 +92,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             _liveUsers = users;
             _liveRemovedUnits = removedUnits;
             _liveResponsesByRequestId = responsesByRequest;
+            _loadError = null;
             _loading = false;
           });
         }
@@ -97,6 +105,8 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             _liveUsers = const [];
             _liveRemovedUnits = const [];
             _liveResponsesByRequestId = {};
+            _loadError =
+                'Could not load the Operations workspace. Verify the Supabase migration and connection, then retry.';
             _loading = false;
           });
         }
@@ -131,6 +141,29 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   Widget build(BuildContext context) {
     if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (_loadError != null) {
+      return Scaffold(
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.all(TabangSpace.xl),
+              child: EmptyState(
+                icon: Icons.cloud_off_outlined,
+                title: 'Operations unavailable',
+                message: _loadError!,
+                action: FilledButton.icon(
+                  onPressed: _loadLiveData,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     final pad = context.pagePadding;
