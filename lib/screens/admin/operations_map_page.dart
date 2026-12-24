@@ -82,6 +82,7 @@ class OperationsMapPage extends StatefulWidget {
     this.liveUsers,
     this.liveResponsesByRequestId,
     this.liveMapError,
+    this.liveMapLoading = false,
     this.onRefresh,
   });
 
@@ -112,6 +113,7 @@ class OperationsMapPage extends StatefulWidget {
   final List<AppUser>? liveUsers;
   final Map<String, List<RequestResponse>>? liveResponsesByRequestId;
   final String? liveMapError;
+  final bool liveMapLoading;
   final VoidCallback? onRefresh;
 
   @override
@@ -148,7 +150,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     _liveFacilities = _facilityPinsFromRows(widget.liveFacilityRows ?? const []);
     _liveUsers = widget.liveUsers ?? const [];
     _liveResponsesByRequestId = widget.liveResponsesByRequestId ?? const {};
-    _liveLoading = false;
+    _liveLoading = widget.liveMapLoading;
     _liveError = widget.liveMapError;
   }
 
@@ -292,7 +294,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
             widget.liveResponsesByRequestId,
             oldWidget.liveResponsesByRequestId,
           ) ||
-          widget.liveMapError != oldWidget.liveMapError;
+          widget.liveMapError != oldWidget.liveMapError ||
+          widget.liveMapLoading != oldWidget.liveMapLoading;
       if (changed) setState(_applySharedLiveSnapshot);
     } else if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
       _loadLiveData();
