@@ -1055,6 +1055,30 @@ void main() {
       final privateThread = repo.threadBetween('USR-009', 'USR-001')!;
       expect(privateThread.participantBAlias, 'donor0001');
 
+      final responseRequest = addRequest(
+        repo,
+        patientAlias: 'Public identity response test',
+      );
+      final donorResponse = repo.respondToRequest(
+        requestId: responseRequest.id,
+        donorId: 'USR-012',
+        message: 'I can help with this request.',
+      )!;
+      expect(donorResponse.donorAlias, 'donor0012');
+      final responseDonor = repo.userById('USR-012')!;
+      repo.updateUser(responseDonor.copyWith(showRealName: true));
+      expect(
+        repo.responsesFor(responseRequest.id).single.donorAlias,
+        responseDonor.fullName,
+      );
+      repo.updateUser(
+        repo.userById(responseDonor.id)!.copyWith(showRealName: false),
+      );
+      expect(
+        repo.responsesFor(responseRequest.id).single.donorAlias,
+        'donor0012',
+      );
+
       final support = repo.sendStaffFeedback(
         userId: 'USR-009',
         category: 'Other question or need',
@@ -1069,6 +1093,8 @@ void main() {
         ),
         isTrue,
       );
+      final reporter = repo.userById('USR-009')!;
+      repo.updateUser(reporter.copyWith(showRealName: true));
 
       final report = repo.submitReport(
         reporterId: 'USR-009',
