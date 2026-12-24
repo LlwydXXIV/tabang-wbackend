@@ -280,8 +280,18 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       }
     } catch (error) {
       if (!mounted) return;
+      final raw = error.toString();
+      final message = raw.contains('unit_expired')
+          ? 'Expired stock cannot be dispatched or returned to Available.'
+          : raw.contains('release_reservation_first')
+          ? 'Release this unit reservation before changing its status.'
+          : raw.contains('staff_only')
+          ? 'Your account does not have permission to change inventory.'
+          : raw.contains('unit_not_found')
+          ? 'This blood unit is no longer in stock. Refresh the inventory.'
+          : 'Could not update unit: $raw';
       ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(content: Text('Could not update unit: $error')),
+        TabangSnackBar(content: Text(message)),
       );
     }
   }
@@ -625,7 +635,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 s != effective &&
                 s != UnitStatus.reserved &&
                 s != UnitStatus.expired &&
-                !(s == UnitStatus.available && unit.isExpiredAt(now)),
+                !(s == UnitStatus.available && unit.isExpiredAt(now)) &&
+                !(s == UnitStatus.dispatched && unit.isExpiredAt(now)),
           )
           .map(
             (s) => PopupMenuItem(
@@ -724,6 +735,18 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   ),
                 ),
               ],
+            ),
+          ],
+          if (unit.isExpiredAt(now)) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Expired stock cannot be dispatched or returned to Available. '
+              'Keep it out of allocation and follow chapter quarantine procedures.',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: context.textMuted,
+              ),
             ),
           ],
           const SizedBox(height: TabangSpace.sm),
@@ -1595,11 +1618,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                             color: context.textMuted,
                           ),
                         ),
-                        UserMention(
-                          userId: record.removedById,
-                          fallback: 'chapter staff',
+                        Text(
+                          _userById(record.removedById)?.publicHandle ??
+                              _userById(record.removedById)?.mapHandle ??
+                              'chapter staff',
                           style: TextStyle(
                             fontSize: 12,
+                            fontWeight: FontWeight.w700,
                             color: context.textMuted,
                           ),
                         ),
