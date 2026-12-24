@@ -188,6 +188,11 @@ class _ChatPageState extends State<ChatPage> {
         _liveThreads = threads;
         _liveLoading = false;
         if (selectThreadId != null) _selectedThreadId = selectThreadId;
+        if (widget.staffRoomOnly &&
+            _selectedThreadId == null &&
+            threads.isNotEmpty) {
+          _selectedThreadId = threads.first.id;
+        }
         if (_selectedThreadId != null &&
             !threads.any((t) => t.id == _selectedThreadId)) {
           _selectedThreadId = null;
