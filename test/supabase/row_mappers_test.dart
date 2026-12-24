@@ -149,7 +149,7 @@ void main() {
 
       expect(donor.photoAsset, 'user-123/avatar.png');
       expect(donor.directoryIsEligible, isTrue);
-      expect(donor.mapHandle, 'Donor #11111111111111111111111111111111');
+      expect(donor.mapHandle, 'donor11111111111111111111111111111111');
       expect(donor.bloodType, BloodType.oPos);
       expect(donor.shareBarangay, isFalse);
       expect(donor.barangay, isEmpty);
