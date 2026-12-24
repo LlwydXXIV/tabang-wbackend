@@ -96,6 +96,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
                 allowNewConversation: true,
                 initialThreadId: widget.initialThreadId,
                 communityOnly: true,
+                isActive: selected == 0,
               ),
               ChatPage(
                 key: const ValueKey('staff-admin-room'),
@@ -104,6 +105,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
                 // direct conversations with other staff/admin accounts.
                 allowNewConversation: true,
                 staffRoomOnly: true,
+                isActive: selected == 1,
               ),
               if (_isAdmin) ProjectReportsPage(currentUser: widget.user),
             ],
