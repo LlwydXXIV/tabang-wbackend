@@ -190,6 +190,14 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               'the role ID on FAQ & Needs reports, and administrators see it on '
               'System Reports & Issues.',
         ),
+        _Faq(
+          'Where should I send a question or report a system problem?',
+          'Use About & Help → Contact staff for chapter operations and help. '
+              'That private conversation appears in staff FAQ & Needs. Use '
+              'Messages → Contact administrators for system problems, data '
+              'corrections and platform reports. Those appear in the separate '
+              'System Reports & Issues inbox for administrators.',
+        ),
       ],
     ),
     _FaqCategory(
@@ -823,9 +831,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Ask a question, report a problem, or request a data correction. '
-            'Your message creates a private support conversation with chapter '
-            'staff and is not posted to the community.',
+            'Use this contact for chapter operations, donor-registration questions, '
+            'data corrections and help. It creates a private FAQ & Needs '
+            'conversation with active staff; it is separate from administrator '
+            'system reports in Messages.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
