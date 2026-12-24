@@ -661,7 +661,10 @@ void main() {
           'approval': 'pending',
         };
 
-        await repo.approveDrive(driveId);
+        await repo.approveDrive(
+          driveId,
+          photoPath: 'blood-drive-thumbnails/$driveId/12345.jpg',
+        );
         await repo.rejectDriveProposal(driveId, reason: 'Venue unavailable');
         await repo.cancelBloodDrive(driveId, reason: 'Weather warning');
         await repo.undoDriveApproval(driveId);
@@ -670,7 +673,7 @@ void main() {
         await repo.withdrawDriveProposal(driveId);
 
         expect(rpc.calls.map((call) => call.fn).toList(), [
-          'decide_drive',
+          'approve_drive_with_thumbnail',
           'decide_drive',
           'decide_drive',
           'undo_drive',
@@ -679,8 +682,12 @@ void main() {
           'undo_drive',
         ]);
         expect(
-          rpc.calls.map((call) => call.params?['p_decision']).take(3).toList(),
-          ['approve', 'reject', 'cancel'],
+          rpc.calls[0].params?['p_photo_path'],
+          'blood-drive-thumbnails/$driveId/12345.jpg',
+        );
+        expect(
+          rpc.calls.map((call) => call.params?['p_decision']).skip(1).take(2).toList(),
+          ['reject', 'cancel'],
         );
         expect(
           rpc.calls.map((call) => call.params?['p_action']).skip(3).toList(),

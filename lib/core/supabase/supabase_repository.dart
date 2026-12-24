@@ -1997,8 +1997,74 @@ class SupabaseRepository {
   Future<BloodDrive> withdrawDriveProposal(String driveId) =>
       _undoDriveRpc(driveId, 'withdraw');
 
-  Future<BloodDrive> approveDrive(String driveId) =>
-      _decideDriveRpc(driveId, 'approve');
+  /// Uploads an administrator-selected event thumbnail to its drive folder.
+  /// The Storage INSERT policy and approval RPC both independently verify the
+  /// caller is an active system administrator.
+  Future<String> uploadBloodDriveThumbnail({
+    required String driveId,
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+    if (auth.currentUser == null) {
+      throw StateError('Sign in before uploading a drive thumbnail.');
+    }
+    if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+      throw ArgumentError('The drive thumbnail must be between 1 byte and 5 MB.');
+    }
+
+    final normalizedExtension = extension.toLowerCase().replaceFirst('.', '');
+    final contentType = switch (normalizedExtension) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      _ => throw ArgumentError('Choose a JPG, PNG, or WebP image.'),
+    };
+    final objectPath =
+        '$driveId/${DateTime.now().microsecondsSinceEpoch}.$normalizedExtension';
+    await supabaseClient.storage
+        .from('blood-drive-thumbnails')
+        .uploadBinary(
+          objectPath,
+          bytes,
+          fileOptions: FileOptions(contentType: contentType, upsert: false),
+        );
+    // Prefix the bucket name in photo_path so TabangPhoto can resolve the
+    // correct public bucket without changing the existing avatar convention.
+    return 'blood-drive-thumbnails/$objectPath';
+  }
+
+  /// Removes an upload when the subsequent approval RPC fails.
+  Future<void> removeBloodDriveThumbnail(String photoPath) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+    const prefix = 'blood-drive-thumbnails/';
+    if (!photoPath.startsWith(prefix)) {
+      throw ArgumentError('Invalid blood-drive thumbnail path.');
+    }
+    await supabaseClient.storage
+        .from('blood-drive-thumbnails')
+        .remove([photoPath.substring(prefix.length)]);
+  }
+
+  Future<BloodDrive> approveDrive(
+    String driveId, {
+    String? photoPath,
+  }) async {
+    final result = await rpc.call(
+      'approve_drive_with_thumbnail',
+      params: {
+        'p_drive_id': driveId,
+        'p_photo_path': photoPath,
+      },
+    );
+    return _bloodDriveFromRpcResult(result, 'approve_drive_with_thumbnail');
+  }
 
   Future<BloodDrive> undoDriveApproval(String driveId) =>
       _undoDriveRpc(driveId, 'approval');

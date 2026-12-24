@@ -1410,8 +1410,8 @@ class BloodDrive {
   final int expectedDonors;
   final bool isOpenForRegistration;
 
-  /// Bundled photograph for the drive card on the Discover page. Null falls
-  /// back to the shared community photos.
+  /// Bundled asset path or public Storage path for the Discover drive card.
+  /// Null falls back to the shared community photos.
   final String? photoAsset;
 
   /// Where this drive is in the chapter's approval flow. Seed drives ship

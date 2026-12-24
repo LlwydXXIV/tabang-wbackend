@@ -838,38 +838,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     );
   }
 
-  /// Tab label with its own count, so the queue size reads on the tab instead
-  /// of floating beside the heading where it looked like a Collapse badge.
-  Widget _tabLabel(String label, int count) {
-    // scaleDown: the equal-width segments can be narrower than the label at
-    // the panel's 330 px cap (and in tests, whose font is much wider), so the
-    // label shrinks instead of overflowing.
+  /// Keeps the Requests/Donors tabs as simple navigation labels. The
+  /// changing queue count is shown once, beside the active panel heading.
+  Widget _tabLabel(String label) {
     return FittedBox(
       fit: BoxFit.scaleDown,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, softWrap: false),
-          const SizedBox(width: 6),
-          // A bare count, not a StatusPill: the pill's padding pushed
-          // "Registrations" past the edge of the 330 px side panel.
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: context.surfaceAlt,
-              borderRadius: BorderRadius.circular(TabangRadius.pill),
-            ),
-            child: Text(
-              '$count',
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: TabangColors.crimson,
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: Text(label, softWrap: false),
     );
   }
 
@@ -957,11 +931,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                   segments: [
                     ButtonSegment(
                       value: 0,
-                      label: _tabLabel('Requests', requests.length),
+                      label: _tabLabel('Requests'),
                     ),
                     ButtonSegment(
                       value: 1,
-                      label: _tabLabel('Donors', donors.length),
+                      label: _tabLabel('Donors'),
                     ),
                   ],
                   selected: {_paneTab},

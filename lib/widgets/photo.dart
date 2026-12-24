@@ -4,11 +4,11 @@ import '../core/image_credits.dart';
 import '../core/app_repo.dart';
 import '../theme.dart';
 
-/// A bundled TABANG photograph or a public, user-uploaded avatar.
+/// A bundled TABANG photograph, public avatar, or public blood-drive thumbnail.
 ///
-/// Bundled assets stay local; paths under the Supabase `avatars` bucket are
-/// resolved to public image URLs. Missing images use a themed fallback so
-/// profile cards and directory rows keep their layout stable.
+/// Bundled assets stay local. Uploaded avatar and drive-thumbnail paths are
+/// resolved from their respective Supabase Storage buckets. Missing images use
+/// a themed fallback so cards and directory rows keep their layout stable.
 class TabangPhoto extends StatelessWidget {
   const TabangPhoto(
     this.asset, {
@@ -45,20 +45,27 @@ class TabangPhoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Uploaded avatars are stored inside the `avatars` bucket under
-    // `{user_id}/{filename}`. Bundled illustrations always use `assets/`.
-    final isUploadedAvatar = asset != null && !asset!.startsWith('assets/');
-    final credit = isUploadedAvatar
+    // Drive thumbnails carry a bucket prefix in photo_path; avatar paths retain
+    // their existing {user_id}/{filename} convention.
+    final isDriveThumbnail =
+        asset != null && asset!.startsWith('blood-drive-thumbnails/');
+    final isUploadedPhoto = asset != null && !asset!.startsWith('assets/');
+    final storageBucket =
+        isDriveThumbnail ? 'blood-drive-thumbnails' : 'avatars';
+    final storagePath = isDriveThumbnail
+        ? asset!.substring('blood-drive-thumbnails/'.length)
+        : asset;
+    final credit = isUploadedPhoto
         ? null
         : creditForAsset(asset, label: creditLabel);
-    final imageUrl = isUploadedAvatar
+    final imageUrl = isUploadedPhoto
         ? AppRepository.supabase?.client?.storage
-              .from('avatars')
-              .getPublicUrl(asset!)
+              .from(storageBucket)
+              .getPublicUrl(storagePath!)
         : null;
     final image = asset == null
         ? _fallback(context)
-        : isUploadedAvatar
+        : isUploadedPhoto
         ? imageUrl == null
               ? _fallback(context)
               : Image.network(
