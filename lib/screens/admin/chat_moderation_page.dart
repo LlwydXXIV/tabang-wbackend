@@ -43,10 +43,22 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   final TextEditingController _peopleSearch = TextEditingController();
   String _peopleQuery = '';
 
+  List<ChatThread> _liveModerationThreads = const [];
+  List<UserReport> _liveUserReports = const [];
+  List<AppUser> _liveModerationUsers = const [];
+  bool _liveModerationLoading = true;
+  String? _liveModerationError;
+  bool _liveOnlyFlagged = true;
+  final Set<String> _liveBusyIds = {};
+
   @override
   void initState() {
     super.initState();
-    if (!AppRepository.isLive) _repo.addListener(_refresh);
+    if (!AppRepository.isLive) {
+      _repo.addListener(_refresh);
+    } else {
+      _loadLiveModeration();
+    }
   }
 
   @override
@@ -115,26 +127,710 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     return threads.first;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (AppRepository.isLive) {
-      return Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Padding(
-            padding: const EdgeInsets.all(TabangSpace.xl),
-            child: EmptyState(
-              art: TabangArt.search,
-              title: 'Live moderation is not connected',
-              message:
-                  'This moderation view only supports isolated test data. '
-                  'It will not display or change real Supabase conversations, '
-                  'reports, flags, or account warnings.',
-            ),
+  Future<void> _loadLiveModeration() async {
+    final backend = AppRepository.supabase;
+    if (backend == null) {
+      if (!mounted) return;
+      setState(() {
+        _liveModerationLoading = false;
+        _liveModerationError = 'The TABANG backend is unavailable.';
+      });
+      return;
+    }
+
+    setState(() {
+      _liveModerationLoading = true;
+      _liveModerationError = null;
+    });
+    try {
+      final results = await Future.wait([
+        backend.moderationThreads(),
+        backend.moderationReports(),
+        backend.getAllUsers(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _liveModerationThreads = (results[0] as List<ChatThread>)
+            .where((thread) => thread.groupName != 'Staff & Admin')
+            .toList(growable: false);
+        _liveUserReports = results[1] as List<UserReport>;
+        _liveModerationUsers = results[2] as List<AppUser>;
+        _liveModerationLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _liveModerationLoading = false;
+        _liveModerationError =
+            'Could not load live moderation data. Check your staff access and connection.';
+      });
+    }
+  }
+
+  AppUser? _liveUserById(String id) {
+    for (final user in _liveModerationUsers) {
+      if (user.id == id) return user;
+    }
+    return null;
+  }
+
+  Future<void> _liveSetMessageFlag(
+    ChatMessage message,
+    ModerationFlag flag,
+  ) async {
+    final backend = AppRepository.supabase;
+    if (backend == null || _liveBusyIds.contains(message.id)) return;
+    setState(() => _liveBusyIds.add(message.id));
+    try {
+      await backend.setChatMessageFlag(messageId: message.id, flag: flag);
+      await _loadLiveModeration();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not update message moderation: ' + error.toString()),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _liveBusyIds.remove(message.id));
+    }
+  }
+
+  Future<void> _liveToggleMute(ChatThread thread) async {
+    final backend = AppRepository.supabase;
+    if (backend == null || _liveBusyIds.contains(thread.id)) return;
+    setState(() => _liveBusyIds.add(thread.id));
+    try {
+      await backend.setChatThreadMuted(
+        threadId: thread.id,
+        muted: !thread.isMuted,
+      );
+      await _loadLiveModeration();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not update conversation: ' + error.toString()),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _liveBusyIds.remove(thread.id));
+    }
+  }
+
+  Future<void> _liveResolveReport(
+    UserReport report,
+    ReportStatus status,
+  ) async {
+    final backend = AppRepository.supabase;
+    if (backend == null || _liveBusyIds.contains(report.id)) return;
+    setState(() => _liveBusyIds.add(report.id));
+    try {
+      await backend.resolveUserReport(reportId: report.id, status: status);
+      await _loadLiveModeration();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not update report: ' + error.toString()),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _liveBusyIds.remove(report.id));
+    }
+  }
+
+  Future<void> _liveWarnUser(AppUser user, {String? initialReason}) async {
+    if (user.role.isAdminSide && widget.currentUser.role != UserRole.admin) {
+      return;
+    }
+    final controller = TextEditingController(text: initialReason ?? '');
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Warn ' + user.alias + '?'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'The user will see this explanation in their account standing. '
+                'Describe the specific conduct and what needs to change.',
+              ),
+              const SizedBox(height: TabangSpace.md),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLines: 4,
+                maxLength: 1000,
+                decoration: const InputDecoration(
+                  labelText: 'Warning message',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
           ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = controller.text.trim();
+              if (value.length < 5) return;
+              Navigator.pop(dialogContext, value);
+            },
+            child: const Text('Issue warning'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason == null || reason.trim().length < 5 || !mounted) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    try {
+      await backend.warnUser(user.id, reason: reason.trim());
+      await _loadLiveModeration();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Warning recorded for ' + user.alias + '.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not issue warning: ' + error.toString()),
         ),
       );
     }
+  }
+
+  Future<void> _liveToggleSuspension(AppUser user) async {
+    if (user.role.isAdminSide && widget.currentUser.role != UserRole.admin) {
+      return;
+    }
+    if (user.id == widget.currentUser.id) return;
+    final suspend = user.status != AccountStatus.suspended;
+    final confirmed = await confirmAction(
+      context,
+      title: suspend ? 'Suspend ' + user.alias + '?' : 'Reinstate ' + user.alias + '?',
+      message: suspend
+          ? 'This account will lose access to TABANG. Its donor listing will also be removed.'
+          : 'This account will regain access. Donor eligibility will still be checked separately.',
+      confirmLabel: suspend ? 'Suspend account' : 'Reinstate account',
+      destructive: suspend,
+    );
+    if (!confirmed || !mounted) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    try {
+      await backend.setAccountStatus(
+        userId: user.id,
+        status: suspend ? AccountStatus.suspended : AccountStatus.verified,
+        reason: suspend ? 'Suspended after community moderation review.' : null,
+      );
+      await _loadLiveModeration();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text(
+            suspend
+                ? user.alias + ' was suspended.'
+                : user.alias + ' was reinstated.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not update account status: ' + error.toString()),
+        ),
+      );
+    }
+  }
+
+  Widget _liveModerationView(BuildContext context) {
+    final threads = _liveModerationThreads.where((thread) {
+      return !_liveOnlyFlagged || thread.hasFlaggedMessages;
+    }).toList(growable: false);
+    final openReports = _liveUserReports
+        .where((report) => report.status == ReportStatus.open)
+        .length;
+    final flaggedCount = _liveModerationThreads.fold<int>(
+      0,
+      (count, thread) => count + thread.flaggedCount,
+    );
+    final query = _peopleQuery.trim().toLowerCase();
+    final matchingUsers = query.isEmpty
+        ? const <AppUser>[]
+        : _liveModerationUsers.where((user) {
+            return user.alias.toLowerCase().contains(query) ||
+                user.fullName.toLowerCase().contains(query) ||
+                user.email.toLowerCase().contains(query);
+          }).take(8).toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            TabangSpace.lg,
+            TabangSpace.md,
+            TabangSpace.lg,
+            TabangSpace.sm,
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            runSpacing: TabangSpace.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Community moderation',
+                    style: TextStyle(
+                      color: context.textColor,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Review reported accounts and flagged conversations.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: TabangSpace.sm,
+                children: [
+                  StatusPill(
+                    flaggedCount.toString() + ' flagged',
+                    tone: flaggedCount > 0 ? Tone.warning : Tone.success,
+                    dense: true,
+                  ),
+                  StatusPill(
+                    openReports.toString() + ' open reports',
+                    tone: openReports > 0 ? Tone.warning : Tone.neutral,
+                    dense: true,
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh moderation',
+                    onPressed: _liveModerationLoading ? null : _loadLiveModeration,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: TabangSpace.lg),
+          child: TextField(
+            controller: _peopleSearch,
+            onChanged: (value) => setState(() => _peopleQuery = value),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Find a community account to review',
+              suffixIcon: _peopleQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      onPressed: () {
+                        _peopleSearch.clear();
+                        setState(() => _peopleQuery = '');
+                      },
+                      icon: const Icon(Icons.close),
+                    ),
+              isDense: true,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            TabangSpace.lg,
+            TabangSpace.sm,
+            TabangSpace.lg,
+            TabangSpace.xs,
+          ),
+          child: Wrap(
+            spacing: TabangSpace.sm,
+            children: [
+              FilterChip(
+                label: const Text('Flagged conversations only'),
+                selected: _liveOnlyFlagged,
+                onSelected: (value) =>
+                    setState(() => _liveOnlyFlagged = value),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _liveModerationLoading
+              ? const Center(child: CircularProgressIndicator())
+              : _liveModerationError != null
+              ? Center(
+                  child: EmptyState(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'Moderation unavailable',
+                    message: _liveModerationError!,
+                    action: OutlinedButton.icon(
+                      onPressed: _loadLiveModeration,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _loadLiveModeration,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(
+                      TabangSpace.lg,
+                      TabangSpace.sm,
+                      TabangSpace.lg,
+                      TabangSpace.lg,
+                    ),
+                    children: [
+                      if (query.isNotEmpty) ...[
+                        _liveSectionTitle('Matching accounts'),
+                        if (matchingUsers.isEmpty)
+                          const Text('No matching accounts.')
+                        else
+                          for (final user in matchingUsers)
+                            _liveAccountRow(user),
+                        const SizedBox(height: TabangSpace.lg),
+                      ],
+                      _liveSectionTitle('Flagged conversations'),
+                      if (threads.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: TabangSpace.lg),
+                          child: Text(
+                            _liveOnlyFlagged
+                                ? 'No flagged conversations need review.'
+                                : 'There are no conversations to display.',
+                            style: TextStyle(color: context.textMuted),
+                          ),
+                        )
+                      else
+                        for (final thread in threads)
+                          _liveThreadCard(thread),
+                      const SizedBox(height: TabangSpace.lg),
+                      _liveSectionTitle('Reports about community accounts'),
+                      if (_liveUserReports.isEmpty)
+                        Text(
+                          'No community user reports have been submitted.',
+                          style: TextStyle(color: context.textMuted),
+                        )
+                      else
+                        for (final report in _liveUserReports)
+                          _liveReportCard(report),
+                    ],
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _liveSectionTitle(String title) => Padding(
+    padding: const EdgeInsets.only(bottom: TabangSpace.sm),
+    child: Text(
+      title,
+      style: TextStyle(
+        color: context.textColor,
+        fontSize: 14,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+  );
+
+  Widget _liveAccountRow(AppUser user) {
+    final canModerate = !user.role.isAdminSide ||
+        widget.currentUser.role == UserRole.admin;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: CircleAvatar(
+        child: Text(
+          user.alias.isEmpty ? '?' : user.alias.characters.first.toUpperCase(),
+        ),
+      ),
+      title: Text(user.fullName.isEmpty ? user.alias : user.fullName),
+      subtitle: Text(
+        user.alias + ' · ' + user.role.name + ' · ' + user.status.label,
+      ),
+      trailing: canModerate
+          ? Wrap(
+              spacing: 2,
+              children: [
+                IconButton(
+                  tooltip: 'Issue warning',
+                  onPressed: () => _liveWarnUser(user),
+                  icon: const Icon(Icons.warning_amber_outlined),
+                ),
+                IconButton(
+                  tooltip: user.status == AccountStatus.suspended
+                      ? 'Reinstate account'
+                      : 'Suspend account',
+                  onPressed: () => _liveToggleSuspension(user),
+                  icon: Icon(
+                    user.status == AccountStatus.suspended
+                        ? Icons.lock_open_outlined
+                        : Icons.block_outlined,
+                  ),
+                ),
+              ],
+            )
+          : const StatusPill('Admin account', dense: true),
+    );
+  }
+
+  Widget _liveThreadCard(ChatThread thread) {
+    final messages = thread.messages.where((message) {
+      return !_liveOnlyFlagged || message.flag != ModerationFlag.clean;
+    }).toList(growable: false);
+    if (_liveOnlyFlagged && messages.isEmpty) return const SizedBox.shrink();
+    final title = thread.isGroup
+        ? (thread.groupName ?? 'Group conversation')
+        : thread.participantAAlias + ' ↔ ' + thread.participantBAlias;
+    final busy = _liveBusyIds.contains(thread.id);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: TabangSpace.sm),
+      child: SurfaceCard(
+        padding: const EdgeInsets.all(TabangSpace.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: context.textColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                StatusPill(
+                  thread.flaggedCount.toString() + ' flagged',
+                  tone: thread.hasFlaggedMessages ? Tone.warning : Tone.neutral,
+                  dense: true,
+                ),
+                IconButton(
+                  tooltip: thread.isMuted ? 'Unmute conversation' : 'Mute conversation',
+                  onPressed: busy ? null : () => _liveToggleMute(thread),
+                  icon: Icon(
+                    thread.isMuted
+                        ? Icons.volume_up_outlined
+                        : Icons.volume_off_outlined,
+                  ),
+                ),
+              ],
+            ),
+            for (final message in messages.take(8))
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(top: TabangSpace.sm),
+                padding: const EdgeInsets.all(TabangSpace.sm),
+                decoration: BoxDecoration(
+                  color: context.surfaceAlt,
+                  borderRadius: BorderRadius.circular(TabangRadius.sm),
+                  border: Border.all(
+                    color: message.flag == ModerationFlag.clean
+                        ? context.border
+                        : TabangColors.danger.withValues(alpha: 0.65),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: TabangSpace.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          message.senderAlias,
+                          style: TextStyle(
+                            color: context.textColor,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                        StatusPill(
+                          message.flag.label,
+                          tone: message.flag == ModerationFlag.clean
+                              ? Tone.neutral
+                              : Tone.danger,
+                          dense: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    SelectableText(
+                      message.text,
+                      style: TextStyle(
+                        color: context.textColor,
+                        fontSize: 12.5,
+                        height: 1.45,
+                      ),
+                    ),
+                    if (message.flagReason != null &&
+                        message.flagReason!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Flag reason: ' + message.flagReason!,
+                          style: TextStyle(
+                            color: context.textMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    if (message.flag != ModerationFlag.clean)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: _liveBusyIds.contains(message.id)
+                              ? null
+                              : () => _liveSetMessageFlag(
+                                  message,
+                                  ModerationFlag.clean,
+                                ),
+                          icon: const Icon(Icons.check_circle_outline, size: 15),
+                          label: const Text('Clear flag'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _liveReportCard(UserReport report) {
+    final reported = _liveUserById(report.reportedUserId);
+    final reporterTarget = _liveUserById(report.reporterId);
+    final canAct = reported != null &&
+        (!reported.role.isAdminSide ||
+            widget.currentUser.role == UserRole.admin);
+    final busy = _liveBusyIds.contains(report.id);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: TabangSpace.sm),
+      child: SurfaceCard(
+        padding: const EdgeInsets.all(TabangSpace.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: TabangSpace.sm,
+              runSpacing: TabangSpace.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  report.reporterAlias + ' reported ' + report.reportedAlias,
+                  style: TextStyle(
+                    color: context.textColor,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                StatusPill(
+                  report.status.label,
+                  tone: report.status == ReportStatus.open
+                      ? Tone.warning
+                      : Tone.neutral,
+                  dense: true,
+                ),
+              ],
+            ),
+            const SizedBox(height: TabangSpace.xs),
+            Text(
+              report.reason,
+              style: TextStyle(color: context.textColor, fontSize: 12.5),
+            ),
+            if (report.details != null && report.details!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: TabangSpace.xs),
+                child: Text(
+                  report.details!,
+                  style: TextStyle(
+                    color: context.textMuted,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            if (report.status == ReportStatus.open) ...[
+              const SizedBox(height: TabangSpace.sm),
+              Wrap(
+                spacing: TabangSpace.sm,
+                runSpacing: TabangSpace.xs,
+                children: [
+                  OutlinedButton(
+                    onPressed: busy
+                        ? null
+                        : () => _liveResolveReport(
+                            report,
+                            ReportStatus.resolved,
+                          ),
+                    child: const Text('Resolve'),
+                  ),
+                  OutlinedButton(
+                    onPressed: busy
+                        ? null
+                        : () => _liveResolveReport(
+                            report,
+                            ReportStatus.dismissed,
+                          ),
+                    child: const Text('Dismiss'),
+                  ),
+                  if (canAct)
+                    TextButton.icon(
+                      onPressed: () => _liveWarnUser(
+                        reported,
+                        initialReason: 'A community member reported your account: ' +
+                            report.reason,
+                      ),
+                      icon: const Icon(Icons.warning_amber_outlined, size: 15),
+                      label: const Text('Issue warning'),
+                    ),
+                  if (canAct && reported.status != AccountStatus.suspended)
+                    TextButton.icon(
+                      onPressed: () => _liveToggleSuspension(reported),
+                      icon: const Icon(Icons.block_outlined, size: 15),
+                      label: const Text('Suspend'),
+                    ),
+                  if (reporterTarget == null)
+                    const StatusPill('Reporter account unavailable', dense: true),
+                ],
+              ),
+            ],
+            if (busy)
+              const Padding(
+                padding: EdgeInsets.only(top: TabangSpace.sm),
+                child: LinearProgressIndicator(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (AppRepository.isLive) return _liveModerationView(context);
 
     final threads = _threads;
     final active = _active;
