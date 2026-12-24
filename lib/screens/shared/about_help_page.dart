@@ -128,7 +128,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     _Guide(
       title: 'Profile & donor registration',
       icon: Icons.badge_outlined,
-      summary: 'Your alias identity, donor upgrade and availability controls.',
+      summary: 'Your real name, public ID, donor status and availability controls.',
       steps: [
         'Open Profile to review your real name, public ID, barangay, blood type and account status. Your own profile continues to show your real name even when other people see your role ID.',
         'New accounts start as community users. You can request blood and browse donors immediately.',
