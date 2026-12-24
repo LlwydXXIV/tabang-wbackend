@@ -368,21 +368,7 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               _dataRow(context, 'Email', user.email),
               _dataRow(context, 'Registered', formatDate(user.registeredOn)),
-              const SizedBox(height: TabangSpace.sm),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () => _confirmSignOut(context),
-                  icon: const Icon(Icons.logout, size: 17),
-                  label: const Text('Sign out'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: TabangColors.danger,
-                    side: BorderSide(
-                      color: TabangColors.danger.withValues(alpha: 0.4),
-                    ),
-                  ),
-                ),
-              ),
+
             ],
           ),
           const SizedBox(height: TabangSpace.xl),
@@ -400,36 +386,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: context.textMuted,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _confirmSignOut(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Sign out?'),
-        content: Text(
-          'You will need to sign in again to continue.',
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.5,
-            color: context.textMuted,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              await AppRepository.supabase?.signOut();
-            },
-            child: const Text('Sign out'),
           ),
         ],
       ),
