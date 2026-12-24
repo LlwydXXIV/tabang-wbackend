@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../core/auth.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
+import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
@@ -1180,6 +1181,78 @@ class _UserManagementPageState extends State<UserManagementPage> {
     }
   }
 
+  Future<void> _printDonorApplicationForm(
+    BuildContext dialogContext,
+    DonorApplication application,
+  ) async {
+    final user = _userById(application.userId);
+    try {
+      final requestedDocuments = application.requestedDocuments.isEmpty
+          ? 'None'
+          : application.requestedDocuments.join('\n');
+      await printTabangFormPdf(
+        title: 'Donor registration verification',
+        subtitle: 'Staff copy · Application ${application.id}',
+        fileName: 'tabang-donor-verification.pdf',
+        fields: [
+          TabangPdfField('Applicant', user?.fullName ?? application.userId),
+          TabangPdfField(
+            'Public account ID',
+            user?.publicHandle ?? user?.mapHandle ?? application.userId,
+          ),
+          TabangPdfField('Account nickname', user?.alias ?? ''),
+          TabangPdfField('Barangay', user?.barangay ?? ''),
+          TabangPdfField('Blood type', user?.bloodType?.label ?? ''),
+          TabangPdfField(
+            'Date of birth',
+            user?.birthDate == null ? '' : formatDate(user!.birthDate!),
+          ),
+          TabangPdfField(
+            'Weight (kg)',
+            user?.weightKg == null ? '' : user!.weightKg!.toStringAsFixed(1),
+          ),
+          TabangPdfField(
+            'Existing PRC donor card',
+            application.hasExistingCard ? 'Yes' : 'No',
+          ),
+          TabangPdfField('Donor card number', application.cardNumber ?? ''),
+          TabangPdfField(
+            'Preferred visit',
+            application.preferredVisit == null
+                ? ''
+                : formatDate(application.preferredVisit!),
+          ),
+          TabangPdfField('Submitted', formatDateTime(application.submittedAt)),
+          TabangPdfField('Current status', application.status.label),
+          TabangPdfField('Applicant note', application.note ?? ''),
+          TabangPdfField('Documents requested', requestedDocuments),
+          TabangPdfField('Staff note', application.staffNote ?? ''),
+          const TabangPdfField(
+            'Card inspected in person',
+            'To be completed by authorized chapter staff',
+          ),
+          const TabangPdfField(
+            'Screening completed',
+            'To be completed by authorized chapter staff',
+          ),
+          const TabangPdfField(
+            'Verification decision',
+            'To be completed by authorized chapter staff',
+          ),
+          const TabangPdfField('Verified by / signature', ''),
+          const TabangPdfField('Date and time', ''),
+        ],
+      );
+    } catch (error) {
+      if (!dialogContext.mounted) return;
+      ScaffoldMessenger.of(dialogContext).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not prepare the verification PDF: $error'),
+        ),
+      );
+    }
+  }
+
   void _showApplicationDetails(
     BuildContext context,
     DonorApplication application,
@@ -1285,6 +1358,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
+          ),
+          TextButton.icon(
+            onPressed: () =>
+                _printDonorApplicationForm(dialogContext, application),
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+            label: const Text('Print / Save PDF'),
           ),
           TextButton(
             onPressed: () {
