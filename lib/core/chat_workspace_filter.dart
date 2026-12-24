@@ -5,9 +5,12 @@ enum ChatWorkspaceScope { all, community, staffAdmin }
 
 /// Filters threads by the role of the other participant.
 ///
-/// Group conversations are internal only when they are the dedicated
-/// Staff & Admin room. Unknown direct-message participants are excluded from
-/// both scoped workspaces so a failed directory lookup cannot mix audiences.
+/// The Staff & Admin room and reporter-specific FAQ & Needs conversations
+/// belong to the staff workspace. The FAQ & Needs reporter membership is
+/// created server-side, so a community account's unscoped Messages page sees
+/// only its own support conversation. Unknown direct-message participants are
+/// excluded from scoped workspaces so a failed directory lookup cannot mix
+/// audiences.
 List<ChatThread> filterChatThreadsForWorkspace({
   required List<ChatThread> threads,
   required String userId,
