@@ -651,11 +651,18 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   // Parent pages rebuild for search, list filters and repository refreshes.
   // Keep the 26 immutable polygon objects stable across those unrelated
   // rebuilds so flutter_map does not have to re-project all barangay rings.
-  List<Polygon>? _baseBarangayPolygonsCache;
+  PolygonLayer? _baseBarangayLayerCache;
   bool? _cachedPolygonDark;
   String? _cachedSelectedBarangay;
   Map<String, int>? _cachedDonorCounts;
   Map<String, int>? _cachedRequestCounts;
+
+  // Polygon/polyline projection is expensive. Preserve these layer widgets
+  // across unrelated parent rebuilds, and only refresh boundary geometry when
+  // its style or integer zoom bucket actually changes.
+  Widget? _boundaryLayersCache;
+  bool? _cachedBoundaryDark;
+  int? _cachedBoundaryZoomBucket;
 
   bool _firstFrameDone = false;
 
@@ -920,10 +927,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // Only the one hovered feature is rebuilt on pointer moves,
                       // rather than regenerating all 26 polygons every frame.
                       RepaintBoundary(
-                        child: PolygonLayer(
-                          simplificationTolerance: 0.8,
-                          polygons: _baseBarangayPolygons(dark),
-                        ),
+                        child: _baseBarangayLayer(dark),
                       ),
                       ValueListenableBuilder<int?>(
                         valueListenable: _hoveredId,
@@ -952,68 +956,8 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // both the raster roads and every barangay heat colour.
                       ValueListenableBuilder<double>(
                         valueListenable: _zoomNotifier,
-                        builder: (context, zoom, _) {
-                          final internalWidth = _lerp(zoom, 9, 1.8, 18, 3.2);
-                          return Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              PolylineLayer(
-                                simplificationTolerance: 0.8,
-                                polylines: [
-                                  for (final arc in _internalBorders)
-                                    Polyline(
-                                      points: arc,
-                                      color: (dark
-                                              ? DigosMapColors.haloDark
-                                              : DigosMapColors.halo)
-                                          .withValues(alpha: 0.96),
-                                      strokeWidth: internalWidth + 2.4,
-                                      strokeCap: StrokeCap.round,
-                                      strokeJoin: StrokeJoin.round,
-                                    ),
-                                ],
-                              ),
-                              PolylineLayer(
-                                simplificationTolerance: 0.8,
-                                polylines: [
-                                  for (final arc in _internalBorders)
-                                    Polyline(
-                                      points: arc,
-                                      color: (dark
-                                              ? DigosMapColors.internalBorderDark
-                                              : DigosMapColors.internalBorder)
-                                          .withValues(alpha: 0.98),
-                                      strokeWidth: internalWidth,
-                                      strokeCap: StrokeCap.round,
-                                      strokeJoin: StrokeJoin.round,
-                                    ),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-
-                      // Heavy outer city border.
-                      ValueListenableBuilder<double>(
-                        valueListenable: _zoomNotifier,
-                        builder: (context, zoom, _) {
-                          final outerWidth = _lerp(zoom, 9, 2.6, 18, 4.6);
-                          return PolylineLayer(
-                            simplificationTolerance: 0.8,
-                            polylines: [
-                              Polyline(
-                                points: _cityRing,
-                                color: dark
-                                    ? DigosMapColors.cityBorderDark
-                                    : DigosMapColors.cityBorder,
-                                strokeWidth: outerWidth,
-                                strokeCap: StrokeCap.round,
-                                strokeJoin: StrokeJoin.round,
-                              ),
-                            ],
-                          );
-                        },
+                        builder: (context, zoom, _) =>
+                            _boundaryLayers(dark, zoom),
                       ),
 
                       // Drive pins at their venues, above the fills and below the labels.
@@ -1202,17 +1146,17 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     }
   }
 
-  List<Polygon> _baseBarangayPolygons(bool dark) {
+  PolygonLayer _baseBarangayLayer(bool dark) {
     final donorCounts = widget.donorCounts;
     final requestCounts = widget.requestCounts;
     final selected = widget.selectedBarangay;
 
-    if (_baseBarangayPolygonsCache != null &&
+    if (_baseBarangayLayerCache != null &&
         _cachedPolygonDark == dark &&
         _cachedSelectedBarangay == selected &&
         mapEquals(_cachedDonorCounts, donorCounts) &&
         mapEquals(_cachedRequestCounts, requestCounts)) {
-      return _baseBarangayPolygonsCache!;
+      return _baseBarangayLayerCache!;
     }
 
     _cachedPolygonDark = dark;
@@ -1221,10 +1165,87 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     _cachedRequestCounts = requestCounts == null
         ? null
         : Map<String, int>.unmodifiable(requestCounts);
-    _baseBarangayPolygonsCache = List<Polygon>.unmodifiable(
-      _features.map((feature) => _barangayPolygon(feature, dark, null)),
+    _baseBarangayLayerCache = PolygonLayer(
+      simplificationTolerance: 0.8,
+      polygons: List<Polygon>.unmodifiable(
+        _features.map((feature) => _barangayPolygon(feature, dark, null)),
+      ),
     );
-    return _baseBarangayPolygonsCache!;
+    return _baseBarangayLayerCache!;
+  }
+
+  Widget _boundaryLayers(bool dark, double zoom) {
+    // PolylineLayer invalidates its projected geometry when the widget changes.
+    // Its simplification cache is also keyed by integer zoom, so changing
+    // stroke widths at that same cadence avoids re-projecting 75 shared arcs
+    // on every small pinch-zoom update.
+    final zoomBucket = zoom.floor();
+    if (_boundaryLayersCache != null &&
+        _cachedBoundaryDark == dark &&
+        _cachedBoundaryZoomBucket == zoomBucket) {
+      return _boundaryLayersCache!;
+    }
+
+    final bucketZoom = zoomBucket.toDouble();
+    final internalWidth = _lerp(bucketZoom, 9, 1.8, 18, 3.2);
+    final outerWidth = _lerp(bucketZoom, 9, 2.6, 18, 4.6);
+    final haloColor = (dark
+            ? DigosMapColors.haloDark
+            : DigosMapColors.halo)
+        .withValues(alpha: 0.96);
+    final borderColor = (dark
+            ? DigosMapColors.internalBorderDark
+            : DigosMapColors.internalBorder)
+        .withValues(alpha: 0.98);
+
+    _cachedBoundaryDark = dark;
+    _cachedBoundaryZoomBucket = zoomBucket;
+    _boundaryLayersCache = Stack(
+      fit: StackFit.expand,
+      children: [
+        PolylineLayer(
+          simplificationTolerance: 0.8,
+          polylines: [
+            for (final arc in _internalBorders)
+              Polyline(
+                points: arc,
+                color: haloColor,
+                strokeWidth: internalWidth + 2.4,
+                strokeCap: StrokeCap.round,
+                strokeJoin: StrokeJoin.round,
+              ),
+          ],
+        ),
+        PolylineLayer(
+          simplificationTolerance: 0.8,
+          polylines: [
+            for (final arc in _internalBorders)
+              Polyline(
+                points: arc,
+                color: borderColor,
+                strokeWidth: internalWidth,
+                strokeCap: StrokeCap.round,
+                strokeJoin: StrokeJoin.round,
+              ),
+          ],
+        ),
+        PolylineLayer(
+          simplificationTolerance: 0.8,
+          polylines: [
+            Polyline(
+              points: _cityRing,
+              color: dark
+                  ? DigosMapColors.cityBorderDark
+                  : DigosMapColors.cityBorder,
+              strokeWidth: outerWidth,
+              strokeCap: StrokeCap.round,
+              strokeJoin: StrokeJoin.round,
+            ),
+          ],
+        ),
+      ],
+    );
+    return _boundaryLayersCache!;
   }
 
   Polygon _barangayPolygon(
