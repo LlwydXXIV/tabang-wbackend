@@ -195,15 +195,17 @@ class SupabaseRepository {
     return hub.listen(tables, onChange);
   }
 
-  Future<void> Function() listenToProfiles(void Function() onChange) {
+  Future<void> Function() listenToStaffUserData(
+    void Function() onChange,
+  ) {
     final c = client;
     if (c == null) {
       throw StateError(
-        'Profile Realtime subscription requires a SupabaseClient.',
+        'Staff user-data Realtime subscriptions require a SupabaseClient.',
       );
     }
 
-    final channel = c
+    final profiles = c
         .channel('tabang:admin:profiles')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -212,9 +214,19 @@ class SupabaseRepository {
           callback: (_) => onChange(),
         )
         .subscribe();
+    final applications = c
+        .channel('tabang:admin:donor-applications')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'donor_applications',
+          callback: (_) => onChange(),
+        )
+        .subscribe();
 
     return () async {
-      await c.removeChannel(channel);
+      await c.removeChannel(profiles);
+      await c.removeChannel(applications);
     };
   }
 
