@@ -151,10 +151,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// 0 = requests, 1 = donors.
   int _paneTab = 0;
 
-  /// Follows the app's effective theme (system-aware) unless the style button
-  /// on the map has set a per-visit override.
+  /// The operations map always follows the application theme from Settings.
   bool _mapDark = false;
-  bool? _mapDarkOverride;
 
   @override
   void initState() {
@@ -209,8 +207,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _mapDark =
-        _mapDarkOverride ?? (Theme.of(context).brightness == Brightness.dark);
+    _mapDark = Theme.of(context).brightness == Brightness.dark;
   }
 
   @override
@@ -250,6 +247,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     final counts = <String, int>{};
     for (final donor in _allDonors) {
       if (donor.directoryIsEligible != true) continue;
+      if (_bloodType != null && donor.bloodType != _bloodType) continue;
       counts.update(donor.barangay, (value) => value + 1, ifAbsent: () => 1);
     }
     return counts;
@@ -307,6 +305,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     return _allDonors.where((donor) {
       if (donor.directoryIsEligible != true) return false;
       if (_selected != null && donor.barangay != _selected) return false;
+      if (_bloodType != null && donor.bloodType != _bloodType) return false;
       if (q.isEmpty) return true;
       return donor.mapHandle.toLowerCase().contains(q) ||
           (donor.shareBarangay && donor.barangay.toLowerCase().contains(q)) ||
@@ -559,6 +558,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       selectedBarangay: selected,
       selectedSummary: summary,
       mapDark: _mapDark,
+      showMapThemeToggle: false,
       onSelectBarangay: (name) => setState(() => _selected = name),
       onDriveTap: (barangay) => setState(() => _selected = barangay),
       onFacilityTap: (pin) => showDialog<void>(
@@ -574,10 +574,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           ],
         ),
       ),
-      onToggleMapDark: () => setState(() {
-        _mapDarkOverride = !_mapDark;
-        _mapDark = _mapDarkOverride!;
-      }),
       compact: compact,
       chips: [
         _typeChip(context, null, 'ALL'),
