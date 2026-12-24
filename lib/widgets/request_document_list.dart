@@ -237,12 +237,14 @@ class RequestDocumentRow extends StatelessWidget {
       context: context,
       builder: (dialogContext) {
         final size = MediaQuery.sizeOf(dialogContext);
+        final viewerWidth = math.min(size.width - 24, 1100.0).toDouble();
+        final viewerHeight = math.min(size.height - 24, 900.0).toDouble();
         return Dialog(
           insetPadding: const EdgeInsets.all(12),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            width: math.min(size.width - 24, 1100.0).toDouble(),
-            height: math.min(size.height - 24, 900.0).toDouble(),
+            width: viewerWidth,
+            height: viewerHeight,
             child: Column(
               children: [
                 _viewerHeader(dialogContext, document.fileName),
@@ -252,9 +254,12 @@ class RequestDocumentRow extends StatelessWidget {
                       : InteractiveViewer(
                           minScale: 0.5,
                           maxScale: 5,
+                          boundaryMargin: const EdgeInsets.all(48),
                           child: Center(
                             child: Image.network(
                               url,
+                              width: viewerWidth - 32,
+                              height: viewerHeight - 72,
                               fit: BoxFit.contain,
                               errorBuilder: (_, _, _) => const Padding(
                                 padding: EdgeInsets.all(TabangSpace.lg),
