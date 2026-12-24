@@ -1,7 +1,7 @@
 import 'models.dart';
 
 /// Separates staff/admin conversations from community support conversations.
-enum ChatWorkspaceScope { all, community, staffAdmin }
+enum ChatWorkspaceScope { all, community, communitySupport, staffAdmin }
 
 /// Filters threads by the role of the other participant.
 ///
@@ -26,7 +26,8 @@ List<ChatThread> filterChatThreadsForWorkspace({
         // Community accounts use the unscoped Messages page and see only
         // their own support room. Staff/admin see support rooms in their
         // internal workspace, not in the Community conversation list.
-        return scope == ChatWorkspaceScope.staffAdmin;
+        return scope == ChatWorkspaceScope.staffAdmin ||
+            scope == ChatWorkspaceScope.communitySupport;
       }
       return scope == ChatWorkspaceScope.staffAdmin && name == 'staff & admin';
     }
