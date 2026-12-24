@@ -37,6 +37,10 @@ void main() {
       expect(user(showRealName: false).mapHandle, 'donor0001');
     });
 
+    test('keeps the stable role ID for private support attribution', () {
+      expect(user(showRealName: true).stablePublicHandle, 'donor0001');
+    });
+
     test('uses the server-projected public label when available', () {
       expect(
         user(publicDisplayName: 'donor0001').mapHandle,
