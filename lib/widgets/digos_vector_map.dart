@@ -629,6 +629,12 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   late final List<List<LatLng>> _internalBorders;
   late final List<LatLng> _cityRing;
   late final Map<int, _FeatureBounds> _featureBounds;
+  late final Map<int, BarangayFeature> _featuresById;
+
+  // Pointer devices can emit many hover events between frames. Keep only the
+  // latest point and run polygon hit-testing once per rendered frame.
+  LatLng? _pendingHoverPoint;
+  bool _hoverUpdateScheduled = false;
 
   /// Geodata names ("Zone 1 (Pob.)") → repository names ("Zone 1").
   late final Map<String, String> _canonicalNames;
@@ -691,6 +697,9 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     _featureBounds = {
       for (final feature in _features)
         feature.id: _FeatureBounds.fromRing(feature.ring),
+    };
+    _featuresById = {
+      for (final feature in _features) feature.id: feature,
     };
     _canonicalNames = {
       for (final feature in _features)
@@ -844,9 +853,18 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       },
                       onPointerHover: (event, point) {
                         if (event.kind != PointerDeviceKind.mouse) return;
-                        final feature = _featureAt(point);
-                        final id = feature?.id;
-                        if (id != _hoveredId.value) _hoveredId.value = id;
+                        _pendingHoverPoint = point;
+                        if (_hoverUpdateScheduled) return;
+                        _hoverUpdateScheduled = true;
+                        WidgetsBinding.instance.scheduleFrameCallback((_) {
+                          _hoverUpdateScheduled = false;
+                          if (!mounted) return;
+                          final latestPoint = _pendingHoverPoint;
+                          if (latestPoint == null) return;
+                          final feature = _featureAt(latestPoint);
+                          final id = feature?.id;
+                          if (id != _hoveredId.value) _hoveredId.value = id;
+                        });
                       },
                     ),
                     children: [
@@ -1056,7 +1074,20 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   }
 
   BarangayFeature? _featureAt(LatLng point) {
+    // Most pointer movement stays within the same barangay. Test that polygon
+    // first, avoiding a scan through all 26 feature bounds on every hover.
+    final hoveredId = _hoveredId.value;
+    if (hoveredId != null) {
+      final hovered = _featuresById[hoveredId];
+      if (hovered != null &&
+          _featureBounds[hoveredId]!.contains(point) &&
+          DigosGeoData.isPointInPolygon(point, hovered.ring)) {
+        return hovered;
+      }
+    }
+
     for (final feature in _features) {
+      if (feature.id == hoveredId) continue;
       if (!_featureBounds[feature.id]!.contains(point)) continue;
       if (DigosGeoData.isPointInPolygon(point, feature.ring)) return feature;
     }
