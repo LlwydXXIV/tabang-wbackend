@@ -60,7 +60,11 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
 
         if (target.isGroup) {
           final groupName = (target.groupName ?? '').trim().toLowerCase();
-          destinationSection = groupName == 'faq & needs' ? 2 : 1;
+          if (groupName == 'faq & needs') {
+            destinationSection = 2;
+          } else if (groupName == 'staff & admin') {
+            destinationSection = 1;
+          }
         } else {
           final otherId = target.participantAId == widget.user.id
               ? target.participantBId
@@ -68,7 +72,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
           final contacts = await backend.chatDirectory();
           for (final contact in contacts) {
             if (contact.id == otherId) {
-              destinationSection = 1;
+              if (contact.role.isAdminSide) destinationSection = 1;
               break;
             }
           }
@@ -86,12 +90,17 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
 
         if (target.isGroup) {
           final groupName = (target.groupName ?? '').trim().toLowerCase();
-          destinationSection = groupName == 'faq & needs' ? 2 : 1;
+          if (groupName == 'faq & needs') {
+            destinationSection = 2;
+          } else if (groupName == 'staff & admin') {
+            destinationSection = 1;
+          }
         } else {
           final otherId = target.participantAId == widget.user.id
               ? target.participantBId
               : target.participantAId;
-          destinationSection = 1;
+          final otherUser = TabangRepository.instance.userById(otherId);
+          if (otherUser?.role.isAdminSide == true) destinationSection = 1;
         }
       }
 
