@@ -34,6 +34,8 @@ dependencies:
   # --- Files ---
   file_picker: ^13.3.2
   pdfrx: ^2.13.1
+  pdf: ^3.14.0
+  printing: ^6.0.0
 
 dev_dependencies:
   flutter_test:
