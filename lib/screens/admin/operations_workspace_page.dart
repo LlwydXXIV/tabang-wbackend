@@ -58,6 +58,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   bool _mapLoading = true;
   bool _hasLoadedMapData = false;
   bool _mapLoadInFlight = false;
+  bool _mapReloadQueued = false;
   bool _refreshing = false;
   bool _loadInFlight = false;
   bool _reloadQueued = false;
@@ -149,13 +150,16 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     }
   }
 
-  Future<void> _loadMapData() async {
+  Future<void> _loadMapData({bool force = false}) async {
     if (!AppRepository.isLive) {
       if (mounted) setState(() => _mapLoading = false);
       return;
     }
-    if (_hasLoadedMapData && _liveMapError == null) return;
-    if (_mapLoadInFlight) return;
+    if (!force && _hasLoadedMapData && _liveMapError == null) return;
+    if (_mapLoadInFlight) {
+      _mapReloadQueued = _mapReloadQueued || force;
+      return;
+    }
 
     _mapLoadInFlight = true;
     if (mounted) {
@@ -195,13 +199,19 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       }
     } finally {
       _mapLoadInFlight = false;
+      if (mounted && _mapReloadQueued) {
+        _mapReloadQueued = false;
+        _loadMapData(force: true);
+      }
     }
   }
 
   Future<void> _refreshOperations() async {
     if (!AppRepository.isLive) return;
     final refreshes = <Future<void>>[_loadLiveData()];
-    if (_visitedSections.contains(0)) refreshes.add(_loadMapData());
+    if (_visitedSections.contains(0)) {
+      refreshes.add(_loadMapData(force: true));
+    }
     await Future.wait(refreshes);
   }
 
