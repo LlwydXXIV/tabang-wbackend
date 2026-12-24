@@ -101,9 +101,16 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   }
 
   List<ChatThread> get _threads {
-    var all = _repo.threads;
+    var all = _repo.threads.where((thread) {
+      if (thread.isGroup) {
+        return (thread.groupName ?? '').trim().toLowerCase() != 'staff & admin';
+      }
+      final aRole = _repo.userById(thread.participantAId)?.role;
+      final bRole = _repo.userById(thread.participantBId)?.role;
+      return !(aRole?.isAdminSide == true && bRole?.isAdminSide == true);
+    }).toList();
     if (_onlyFlagged) {
-      all = all.where((t) => t.hasFlaggedMessages).toList();
+      all = all.where((thread) => thread.hasFlaggedMessages).toList();
     }
     return [...all]..sort((a, b) {
       final aTime =
@@ -181,12 +188,25 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         backend.getAllUsers(),
       ]);
       if (!mounted) return;
+      final users = results[2] as List<AppUser>;
+      final usersById = {for (final user in users) user.id: user};
+      final communityThreads = (results[0] as List<ChatThread>)
+          .where((thread) {
+            if (thread.isGroup) {
+              return (thread.groupName ?? '').trim().toLowerCase() !=
+                  'staff & admin';
+            }
+            final aRole = usersById[thread.participantAId]?.role;
+            final bRole = usersById[thread.participantBId]?.role;
+            // Staff/admin direct messages belong in the internal workspace,
+            // not the community moderation queue.
+            return !(aRole?.isAdminSide == true && bRole?.isAdminSide == true);
+          })
+          .toList(growable: false);
       setState(() {
-        _liveModerationThreads = (results[0] as List<ChatThread>)
-            .where((thread) => thread.groupName != 'Staff & Admin')
-            .toList(growable: false);
+        _liveModerationThreads = communityThreads;
         _liveUserReports = results[1] as List<UserReport>;
-        _liveModerationUsers = results[2] as List<AppUser>;
+        _liveModerationUsers = users;
         _liveModerationLoading = false;
       });
     } catch (error) {
