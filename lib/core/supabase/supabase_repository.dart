@@ -1065,28 +1065,37 @@ class SupabaseRepository {
       'chat_threads',
       orderBy: 'updated_at',
     );
-    final result = <ChatThread>[];
-    for (final header in headers) {
-      final id = header['id'] as String;
-      final members = await _resolvedReader.select(
-        'chat_thread_members',
-        eq: {'thread_id': id},
-      );
-      final messages = await _resolvedReader.select(
-        'chat_messages',
-        eq: {'thread_id': id},
-        orderBy: 'sent_at',
-        ascending: true,
-      );
-      result.add(
-        RowMappers.chatThreadFromRows(
-          threadRow: header,
-          members: members,
-          messages: messages,
-        ),
-      );
+    if (headers.isEmpty) return const [];
+
+    final memberRows = await _resolvedReader.select('chat_thread_members');
+    final messageRows = await _resolvedReader.select(
+      'chat_messages',
+      orderBy: 'sent_at',
+      ascending: true,
+    );
+    final membersByThread = <String, List<Map<String, dynamic>>>{};
+    final messagesByThread = <String, List<Map<String, dynamic>>>{};
+
+    for (final member in memberRows) {
+      final threadId = member['thread_id'] as String;
+      (membersByThread[threadId] ??= <Map<String, dynamic>>[]).add(member);
     }
-    return result;
+    for (final message in messageRows) {
+      if (message['deleted_at'] != null) continue;
+      final threadId = message['thread_id'] as String;
+      (messagesByThread[threadId] ??= <Map<String, dynamic>>[]).add(message);
+    }
+
+    return headers
+        .map((header) {
+          final id = header['id'] as String;
+          return RowMappers.chatThreadFromRows(
+            threadRow: header,
+            members: membersByThread[id] ?? const [],
+            messages: messagesByThread[id] ?? const [],
+          );
+        })
+        .toList(growable: false);
   }
 
   Future<List<UserReport>> moderationReports() async {
