@@ -55,10 +55,10 @@ void main() {
       expect(result.map((donor) => donor.id), ['1']);
     });
 
-    test('search filters by stable donor handle and does not expose aliases', () {
+    test('search filters by the role-based public donor ID', () {
       final result = filterOperationsDonors(
         donors: donors,
-        query: 'Donor #4',
+        query: 'donor0004',
       );
 
       expect(result.map((donor) => donor.id), ['4']);
