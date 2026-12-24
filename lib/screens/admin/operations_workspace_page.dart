@@ -181,54 +181,63 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             child: _sectionsVisible
-                ? Row(
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: _SectionBar(
-                          section: _section,
-                          onSelect: _select,
-                        ),
-                      ),
-                      if (AppRepository.isLive) ...[
-                        const SizedBox(width: TabangSpace.sm),
-                        IconButton(
-                          tooltip: 'Refresh operations',
-                          onPressed: _loading ? null : _loadLiveData,
-                          icon: const Icon(Icons.refresh, size: 18),
-                          style: IconButton.styleFrom(
-                            foregroundColor: context.textMuted,
-                            side: BorderSide(color: context.border),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                TabangRadius.sm,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _SectionBar(
+                              section: _section,
+                              onSelect: _select,
+                            ),
+                          ),
+                          const SizedBox(width: TabangSpace.sm),
+                          IconButton(
+                            key: const ValueKey('hideOperationSections'),
+                            onPressed: () =>
+                                setState(() => _sectionsVisible = false),
+                            tooltip: 'Hide section tabs',
+                            icon: const Icon(
+                              Icons.keyboard_arrow_up,
+                              size: 18,
+                            ),
+                            style: IconButton.styleFrom(
+                              foregroundColor: context.textMuted,
+                              side: BorderSide(color: context.border),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  TabangRadius.sm,
+                                ),
                               ),
-                            ),
-                            padding: const EdgeInsets.all(8),
-                            minimumSize: const Size(38, 38),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(width: TabangSpace.sm),
-                      IconButton(
-                        key: const ValueKey('hideOperationSections'),
-                        onPressed: () =>
-                            setState(() => _sectionsVisible = false),
-                        tooltip: 'Hide section tabs',
-                        icon: const Icon(Icons.keyboard_arrow_up, size: 18),
-                        style: IconButton.styleFrom(
-                          foregroundColor: context.textMuted,
-                          side: BorderSide(color: context.border),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              TabangRadius.sm,
+                              padding: const EdgeInsets.all(8),
+                              minimumSize: const Size(38, 38),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
                           ),
-                          padding: const EdgeInsets.all(8),
-                          minimumSize: const Size(38, 38),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
+                        ],
                       ),
+                      if (AppRepository.isLive)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: IconButton(
+                            tooltip: 'Refresh operations',
+                            onPressed: _loading ? null : _loadLiveData,
+                            icon: const Icon(Icons.refresh, size: 18),
+                            style: IconButton.styleFrom(
+                              foregroundColor: context.textMuted,
+                              side: BorderSide(color: context.border),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  TabangRadius.sm,
+                                ),
+                              ),
+                              padding: const EdgeInsets.all(8),
+                              minimumSize: const Size(38, 38),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ),
                     ],
                   )
                 : Align(
