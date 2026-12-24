@@ -164,8 +164,12 @@ grant execute on function private.is_staff_room_thread(uuid)
 drop policy if exists staff_room_requires_staff on public.chat_threads;
 create policy staff_room_requires_staff
 on public.chat_threads as restrictive
-for select to authenticated
+for all to authenticated
 using (
+  not private.is_staff_room_thread(id)
+  or public.is_staff()
+)
+with check (
   not private.is_staff_room_thread(id)
   or public.is_staff()
 );
@@ -173,8 +177,12 @@ using (
 drop policy if exists staff_room_members_requires_staff on public.chat_thread_members;
 create policy staff_room_members_requires_staff
 on public.chat_thread_members as restrictive
-for select to authenticated
+for all to authenticated
 using (
+  not private.is_staff_room_thread(thread_id)
+  or public.is_staff()
+)
+with check (
   not private.is_staff_room_thread(thread_id)
   or public.is_staff()
 );
@@ -182,8 +190,12 @@ using (
 drop policy if exists staff_room_messages_requires_staff on public.chat_messages;
 create policy staff_room_messages_requires_staff
 on public.chat_messages as restrictive
-for select to authenticated
+for all to authenticated
 using (
+  not private.is_staff_room_thread(thread_id)
+  or public.is_staff()
+)
+with check (
   not private.is_staff_room_thread(thread_id)
   or public.is_staff()
 );
