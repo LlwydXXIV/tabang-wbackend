@@ -524,8 +524,9 @@ class SupabaseRepository {
   }
 
   /// Uploads a cropped profile image to the signed-in user's own avatar folder.
-  /// Public read is intentional: avatars appear beside aliases in directories;
-  /// writes remain owner-only through Storage RLS.
+  /// Public read is intentional: avatars appear beside the selected public
+  /// identity label in permitted directory/chat projections; writes remain
+  /// owner-only through Storage RLS.
   Future<String> uploadProfilePhoto({
     required Uint8List bytes,
     required String extension,
@@ -1178,7 +1179,7 @@ class SupabaseRepository {
   }
 
   /// Safe public directory of real Supabase profiles available for chat.
-  /// The database view omits legal names, email, phone and health information.
+  /// The RLS-protected projection table omits private profile and health data.
   Future<List<ChatContact>> chatDirectory() async {
     final rows = await _resolvedReader.select(
       'chat_directory_public',
