@@ -38,6 +38,7 @@ class ChatPage extends StatefulWidget {
     this.communityOnly = false,
     this.staffRoomOnly = false,
     this.isActive = true,
+    this.onOpenFaqNeeds,
   }) : assert(!(communityOnly && staffRoomOnly));
 
   final AppUser user;
@@ -59,6 +60,9 @@ class ChatPage extends StatefulWidget {
 
   /// Hidden IndexedStack panes stay mounted but must not consume read receipts.
   final bool isActive;
+
+  /// Opens the private staff support channel from Community Messages.
+  final VoidCallback? onOpenFaqNeeds;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -733,13 +737,26 @@ class _ChatPageState extends State<ChatPage> {
                     ? 'Start a conversation with a registered community account. Staff and admin conversations are kept in the internal section.'
                     : 'Start a conversation with a registered TABANG account. Only Supabase accounts appear here.'
                 : 'Your conversations will appear here when you receive one.',
-            action: widget.allowNewConversation
-                ? OutlinedButton.icon(
+            action: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.allowNewConversation)
+                  OutlinedButton.icon(
                     onPressed: _showLiveNewConversationDialog,
                     icon: const Icon(Icons.add_comment_outlined),
                     label: const Text('Start a conversation'),
-                  )
-                : null,
+                  ),
+                if (widget.onOpenFaqNeeds != null) ...[
+                  if (widget.allowNewConversation)
+                    const SizedBox(height: TabangSpace.sm),
+                  FilledButton.tonalIcon(
+                    onPressed: widget.onOpenFaqNeeds,
+                    icon: const Icon(Icons.support_agent_outlined),
+                    label: const Text('FAQ & Needs · Contact staff'),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       );
@@ -763,6 +780,12 @@ class _ChatPageState extends State<ChatPage> {
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
+                      if (widget.onOpenFaqNeeds != null)
+                        IconButton(
+                          onPressed: widget.onOpenFaqNeeds,
+                          icon: const Icon(Icons.support_agent_outlined),
+                          tooltip: 'FAQ & Needs · Contact staff',
+                        ),
                       if (widget.allowNewConversation)
                         IconButton(
                           onPressed: _showLiveNewConversationDialog,
