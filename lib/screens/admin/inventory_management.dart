@@ -44,6 +44,7 @@ class InventoryManagementPage extends StatefulWidget {
     this.liveRequests,
     this.liveUnits,
     this.liveUsers,
+    this.liveRemovedUnits,
     this.liveResponsesByRequestId = const {},
     this.onRequestChanged,
   });
@@ -64,6 +65,7 @@ class InventoryManagementPage extends StatefulWidget {
   final List<BloodRequest>? liveRequests;
   final List<BloodUnit>? liveUnits;
   final List<AppUser>? liveUsers;
+  final List<RemovedUnitRecord>? liveRemovedUnits;
   final Map<String, List<RequestResponse>> liveResponsesByRequestId;
   final Future<void> Function()? onRequestChanged;
 
@@ -91,13 +93,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   @override
   void initState() {
     super.initState();
-    _repo.addListener(_refresh);
+    if (!AppRepository.isLive) _repo.addListener(_refresh);
   }
 
   @override
   void dispose() {
     _focusClearTimer?.cancel();
-    _repo.removeListener(_refresh);
+    if (!AppRepository.isLive) _repo.removeListener(_refresh);
     super.dispose();
   }
 
@@ -246,10 +248,75 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     }).length;
   }
 
+  List<RemovedUnitRecord> get _removedRecords => AppRepository.isLive
+      ? (widget.liveRemovedUnits ?? const <RemovedUnitRecord>[])
+      : _repo.removedUnits;
+
   int _removedCount(bool? restored) {
-    return _repo.removedUnits
+    return _removedRecords
         .where((record) => restored == null || record.restored == restored)
         .length;
+  }
+
+  Future<void> _reloadLiveInventory() async {
+    await widget.onRequestChanged?.call();
+  }
+
+  Future<void> _changeUnitStatus(BloodUnit unit, UnitStatus status) async {
+    try {
+      if (AppRepository.isLive) {
+        final ok = await AppRepository.supabase!.setBloodUnitStatus(
+          unit.barcode,
+          status,
+        );
+        if (!ok) throw StateError('The unit status was not changed.');
+        await _reloadLiveInventory();
+      } else {
+        _repo.setUnitStatus(
+          unit.barcode,
+          status,
+          actorId: widget.currentUser.id,
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not update unit: $error')),
+      );
+    }
+  }
+
+  Future<bool> _releaseUnit(String barcode) async {
+    if (AppRepository.isLive) {
+      final ok = await AppRepository.supabase!.releaseUnit(
+        barcode,
+        actorId: widget.currentUser.id,
+      );
+      if (ok) await _reloadLiveInventory();
+      return ok;
+    }
+    return _repo.releaseUnit(barcode, actorId: widget.currentUser.id);
+  }
+
+  Future<bool> _removeUnit(String barcode) async {
+    if (AppRepository.isLive) {
+      final ok = await AppRepository.supabase!.removeBloodUnit(barcode);
+      if (ok) await _reloadLiveInventory();
+      return ok;
+    }
+    return _repo.removeBloodUnit(barcode, actorId: widget.currentUser.id);
+  }
+
+  Future<bool> _restoreUnit(String barcode) async {
+    if (AppRepository.isLive) {
+      final ok = await AppRepository.supabase!.restoreRemovedBloodUnit(barcode);
+      if (ok) await _reloadLiveInventory();
+      return ok;
+    }
+    return _repo.restoreRemovedUnit(
+      barcode,
+      actorId: widget.currentUser.id,
+    );
   }
 
   @override
@@ -344,9 +411,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
             context,
             3,
             'Removed units',
-            AppRepository.isLive
-                ? 0
-                : _repo.removedUnits.where((record) => !record.restored).length,
+            _removedRecords.where((record) => !record.restored).length,
           ),
         ],
       ),
@@ -549,15 +614,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final menu = PopupMenuButton<UnitStatus>(
       tooltip: 'Change status',
       icon: Icon(Icons.more_horiz, size: 18, color: context.textMuted),
-      onSelected: (status) => _repo.setUnitStatus(
-        unit.barcode,
-        status,
-        actorId: widget.currentUser.id,
-      ),
+      onSelected: (status) => _changeUnitStatus(unit, status),
       itemBuilder: (context) => UnitStatus.values
           .where(
             (s) =>
                 s != effective &&
+                s != UnitStatus.reserved &&
+                s != UnitStatus.expired &&
                 !(s == UnitStatus.available && unit.isExpiredAt(now)),
           )
           .map(
@@ -756,61 +819,78 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           if (widget.currentUser.role.canManageInventory &&
               unit.reservedBy != null)
             TextButton(
-              onPressed: () {
-                final ok = _repo.releaseUnit(
-                  unit.barcode,
-                  actorId: widget.currentUser.id,
-                );
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  TabangSnackBar(
-                    content: Text(
-                      ok
-                          ? '${unit.barcode} released back to available stock.'
-                          : 'Could not release ${unit.barcode}.',
+              onPressed: () async {
+                try {
+                  final ok = await _releaseUnit(unit.barcode);
+                  if (!context.mounted || !dialogContext.mounted) return;
+                  Navigator.pop(dialogContext);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    TabangSnackBar(
+                      content: Text(
+                        ok
+                            ? '${unit.barcode} released back to available stock.'
+                            : 'Could not release ${unit.barcode}.',
+                      ),
                     ),
-                  ),
-                );
+                  );
+                } catch (error) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    TabangSnackBar(content: Text('Could not release unit: $error')),
+                  );
+                }
               },
               child: const Text('Release to stock'),
             ),
           if (widget.currentUser.role.canManageInventory)
             TextButton(
-              onPressed: () {
-                final ok = _repo.removeBloodUnit(
-                  unit.barcode,
-                  actorId: widget.currentUser.id,
-                );
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  TabangSnackBar(
-                    content: Text(
-                      ok
-                          ? '${unit.barcode} removed from the ledger.'
-                          : 'Could not remove ${unit.barcode}.',
+              onPressed: () async {
+                try {
+                  final ok = await _removeUnit(unit.barcode);
+                  if (!context.mounted || !dialogContext.mounted) return;
+                  Navigator.pop(dialogContext);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    TabangSnackBar(
+                      content: Text(
+                        ok
+                            ? '${unit.barcode} removed from the ledger.'
+                            : 'Could not remove ${unit.barcode}.',
+                      ),
+                      action: ok
+                          ? SnackBarAction(
+                              label: 'Undo',
+                              onPressed: () async {
+                                try {
+                                  final restored = await _restoreUnit(unit.barcode);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    TabangSnackBar(
+                                      content: Text(
+                                        restored
+                                            ? '${unit.barcode} restored to stock.'
+                                            : 'Could not restore ${unit.barcode}.',
+                                      ),
+                                    ),
+                                  );
+                                } catch (error) {
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    TabangSnackBar(
+                                      content: Text('Could not restore unit: $error'),
+                                    ),
+                                  );
+                                }
+                              },
+                            )
+                          : null,
                     ),
-                    action: ok
-                        ? SnackBarAction(
-                            label: 'Undo',
-                            onPressed: () {
-                              final restored = _repo.restoreRemovedUnit(
-                                unit.barcode,
-                                actorId: widget.currentUser.id,
-                              );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                TabangSnackBar(
-                                  content: Text(
-                                    restored
-                                        ? '${unit.barcode} restored to stock.'
-                                        : 'Could not restore ${unit.barcode}.',
-                                  ),
-                                ),
-                              );
-                            },
-                          )
-                        : null,
-                  ),
-                );
+                  );
+                } catch (error) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    TabangSnackBar(content: Text('Could not remove unit: $error')),
+                  );
+                }
               },
               style: TextButton.styleFrom(foregroundColor: TabangColors.danger),
               child: const Text('Remove unit'),
@@ -1405,14 +1485,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   /// The removed-units ledger: every deletion stays visible and reversible.
   Widget _buildRemovedUnitsTab(BuildContext context) {
-    if (AppRepository.isLive) {
-      return const EmptyState(
-        art: TabangArt.inventory,
-        title: 'Removed-unit history is not connected yet',
-        message: 'This ledger will appear after its Supabase workflow is implemented.',
-      );
-    }
-    final all = _repo.removedUnits;
+    final all = _removedRecords;
     final records = all
         .where((record) {
           if (_removedRestoredFilter != null &&
@@ -1533,21 +1606,28 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: OutlinedButton.icon(
-                          onPressed: () {
-                            final ok = _repo.restoreRemovedUnit(
-                              record.unit.barcode,
-                              actorId: widget.currentUser.id,
-                            );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              TabangSnackBar(
-                                content: Text(
-                                  ok
-                                      ? '${record.unit.barcode} restored to stock.'
-                                      : 'Could not restore ${record.unit.barcode}; '
-                                            'its barcode may already be in use.',
+                          onPressed: () async {
+                            try {
+                              final ok = await _restoreUnit(record.unit.barcode);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                TabangSnackBar(
+                                  content: Text(
+                                    ok
+                                        ? '${record.unit.barcode} restored to stock.'
+                                        : 'Could not restore ${record.unit.barcode}; '
+                                              'its barcode may already be in use.',
+                                  ),
                                 ),
-                              ),
-                            );
+                              );
+                            } catch (error) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                TabangSnackBar(
+                                  content: Text('Could not restore unit: $error'),
+                                ),
+                              );
+                            }
                           },
                           icon: const Icon(Icons.undo, size: 15),
                           label: const Text('Restore to stock'),
@@ -1816,8 +1896,28 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       context: context,
       builder: (dialogContext) => _AddUnitDialog(
         actorId: widget.currentUser.id,
+        onAdd: (bloodType, component, storageBay, collectedOn, barcode) async {
+          if (AppRepository.isLive) {
+            return AppRepository.supabase!.addBloodUnit(
+              bloodType: bloodType,
+              component: component,
+              storageBay: storageBay,
+              collectedOn: collectedOn,
+              barcode: barcode,
+            );
+          }
+          return _repo.addBloodUnit(
+            actorId: widget.currentUser.id,
+            bloodType: bloodType,
+            component: component,
+            storageBay: storageBay,
+            collectedOn: collectedOn,
+            barcode: barcode,
+          );
+        },
         onAdded: (unit) {
           if (unit == null || !context.mounted) return;
+          unawaited(_reloadLiveInventory());
           ScaffoldMessenger.of(context).showSnackBar(
             TabangSnackBar(
               content: Text(
@@ -1826,20 +1926,25 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               ),
               action: SnackBarAction(
                 label: 'Undo',
-                onPressed: () {
-                  final removed = _repo.removeBloodUnit(
-                    unit.barcode,
-                    actorId: widget.currentUser.id,
-                  );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    TabangSnackBar(
-                      content: Text(
-                        removed
-                            ? '${unit.barcode} removed again.'
-                            : 'Could not undo the addition.',
+                onPressed: () async {
+                  try {
+                    final removed = await _removeUnit(unit.barcode);
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      TabangSnackBar(
+                        content: Text(
+                          removed
+                              ? '${unit.barcode} removed again.'
+                              : 'Could not undo the addition.',
+                        ),
                       ),
-                    ),
-                  );
+                    );
+                  } catch (error) {
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      TabangSnackBar(content: Text('Could not undo addition: $error')),
+                    );
+                  }
                 },
               ),
             ),
@@ -1855,6 +1960,13 @@ class _AddUnitDialog extends StatefulWidget {
   const _AddUnitDialog({required this.actorId, required this.onAdded});
 
   final String actorId;
+  final Future<BloodUnit?> Function(
+    BloodType bloodType,
+    BloodComponent component,
+    String storageBay,
+    DateTime collectedOn,
+    String? barcode,
+  ) onAdd;
   final ValueChanged<BloodUnit?> onAdded;
 
   @override
@@ -1869,6 +1981,8 @@ class _AddUnitDialogState extends State<_AddUnitDialog> {
   BloodType _type = BloodType.oPos;
   BloodComponent _component = BloodComponent.packedRbc;
   DateTime _collected = DateTime.now();
+  bool _saving = false;
+  String? _error;
 
   DateTime get _expires => _collected.add(
     Duration(days: TabangRepository.shelfLifeDays[_component] ?? 42),
@@ -1959,6 +2073,13 @@ class _AddUnitDialogState extends State<_AddUnitDialog> {
                   child: const Text('Change'),
                 ),
               ),
+              if (_error != null) ...[
+                const SizedBox(height: TabangSpace.sm),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: TabangColors.danger, fontSize: 12),
+                ),
+              ],
               Text(
                 'Expires ${formatDate(_expires)} '
                 '(${TabangRepository.shelfLifeDays[_component]} days shelf life)',
@@ -1977,30 +2098,46 @@ class _AddUnitDialogState extends State<_AddUnitDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () {
-            final unit = _repo.addBloodUnit(
-              actorId: widget.actorId,
-              bloodType: _type,
-              component: _component,
-              storageBay: _bay.text,
-              collectedOn: _collected,
-              barcode: _barcode.text,
-            );
-            if (unit == null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const TabangSnackBar(
-                  content: Text(
-                    'Could not add the unit — check the barcode and that your '
-                    'role can manage inventory.',
-                  ),
-                ),
-              );
-              return;
-            }
-            widget.onAdded(unit);
-            Navigator.pop(context);
-          },
-          child: const Text('Add to stock'),
+          onPressed: _saving
+              ? null
+              : () async {
+                  setState(() {
+                    _saving = true;
+                    _error = null;
+                  });
+                  try {
+                    final unit = await widget.onAdd(
+                      _type,
+                      _component,
+                      _bay.text,
+                      _collected,
+                      _barcode.text,
+                    );
+                    if (!mounted) return;
+                    if (unit == null) {
+                      setState(() {
+                        _saving = false;
+                        _error = 'The unit could not be added. Check its barcode.';
+                      });
+                      return;
+                    }
+                    widget.onAdded(unit);
+                    Navigator.pop(context);
+                  } catch (error) {
+                    if (!mounted) return;
+                    setState(() {
+                      _saving = false;
+                      _error = 'Could not add unit: $error';
+                    });
+                  }
+                },
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Add to stock'),
         ),
       ],
     );
