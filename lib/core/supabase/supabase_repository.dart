@@ -56,6 +56,7 @@ abstract class PostgrestReader {
   Future<List<Map<String, dynamic>>> select(
     String table, {
     Map<String, dynamic>? eq,
+    Map<String, List<Object?>>? inFilter,
     String? orderBy,
     bool ascending = false,
     int? limit,
@@ -115,6 +116,7 @@ class _LivePostgrestReader implements PostgrestReader {
   Future<List<Map<String, dynamic>>> select(
     String table, {
     Map<String, dynamic>? eq,
+    Map<String, List<Object?>>? inFilter,
     String? orderBy,
     bool ascending = false,
     int? limit,
@@ -123,6 +125,13 @@ class _LivePostgrestReader implements PostgrestReader {
     if (eq != null) {
       for (final entry in eq.entries) {
         q = q.eq(entry.key, entry.value);
+      }
+    }
+    if (inFilter != null) {
+      for (final entry in inFilter.entries) {
+        if (entry.value.isNotEmpty) {
+          q = q.inFilter(entry.key, entry.value);
+        }
       }
     }
     if (orderBy != null) {
@@ -990,6 +999,27 @@ class SupabaseRepository {
     return result == true;
   }
 
+  Future<String> submitUserReport({
+    required String reportedUserId,
+    required String reason,
+    String? details,
+    String? threadId,
+  }) async {
+    final result = await rpc.call(
+      'submit_user_report',
+      params: {
+        'p_reported_user_id': reportedUserId,
+        'p_reason': reason,
+        'p_details': details,
+        'p_thread_id': threadId,
+      },
+    );
+    if (result is String && result.isNotEmpty) return result;
+    throw const FormatException(
+      'Expected a report UUID from submit_user_report.',
+    );
+  }
+
   Future<bool> resolveUserReport({
     required String reportId,
     required ReportStatus status,
@@ -1414,34 +1444,54 @@ class SupabaseRepository {
       'chat_thread_members',
       eq: {'user_id': userId},
     );
-    final threadIds = memberships.map((m) => m['thread_id'] as String).toList();
+    final threadIds = memberships
+        .map((membership) => membership['thread_id'] as String)
+        .toSet()
+        .toList(growable: false);
     if (threadIds.isEmpty) return const [];
-    final result = <ChatThread>[];
-    for (final id in threadIds) {
-      final headerRows = await _resolvedReader.select(
+
+    // Fetch all thread data in three batched reads instead of issuing three
+    // sequential requests per conversation. IDs come only from this user's
+    // memberships, preserving the existing RLS boundary.
+    final snapshots = await Future.wait([
+      _resolvedReader.select(
         'chat_threads',
-        eq: {'id': id},
-      );
-      if (headerRows.isEmpty) continue;
-      final memberRows = await _resolvedReader.select(
+        inFilter: {'id': threadIds},
+      ),
+      _resolvedReader.select(
         'chat_thread_members',
-        eq: {'thread_id': id},
-      );
-      final messageRows = await _resolvedReader.select(
+        inFilter: {'thread_id': threadIds},
+      ),
+      _resolvedReader.select(
         'chat_messages',
-        eq: {'thread_id': id},
+        inFilter: {'thread_id': threadIds},
         orderBy: 'sent_at',
         ascending: true,
-      );
-      result.add(
-        RowMappers.chatThreadFromRows(
-          threadRow: headerRows.single,
-          members: memberRows,
-          messages: messageRows,
-        ),
-      );
+      ),
+    ]);
+
+    final membersByThread = <String, List<Map<String, dynamic>>>{};
+    final messagesByThread = <String, List<Map<String, dynamic>>>{};
+    for (final member in snapshots[1]) {
+      final threadId = member['thread_id'] as String;
+      (membersByThread[threadId] ??= <Map<String, dynamic>>[]).add(member);
     }
-    return result;
+    for (final message in snapshots[2]) {
+      if (message['deleted_at'] != null) continue;
+      final threadId = message['thread_id'] as String;
+      (messagesByThread[threadId] ??= <Map<String, dynamic>>[]).add(message);
+    }
+
+    return snapshots[0]
+        .map((header) {
+          final threadId = header['id'] as String;
+          return RowMappers.chatThreadFromRows(
+            threadRow: header,
+            members: membersByThread[threadId] ?? const [],
+            messages: messagesByThread[threadId] ?? const [],
+          );
+        })
+        .toList(growable: false);
   }
 
   Future<String> ensureStaffRoom() async {
@@ -1502,6 +1552,7 @@ class SupabaseRepository {
 
   Future<ChatThread?> staffRoom() async {
     await ensureStaffRoom();
+    await rpc.call('sync_staff_support_memberships');
     final headerRows = await _resolvedReader.select(
       'chat_threads',
       eq: {'legacy_id': 'STAFF-ROOM'},
