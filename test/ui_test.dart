@@ -877,7 +877,11 @@ void main() {
       MaterialApp(
         theme: TabangTheme.light,
         home: Scaffold(
-          body: ChatPage(user: donor, allowNewConversation: true),
+          body: ChatPage(
+            user: donor,
+            allowNewConversation: true,
+            communitySupport: true,
+          ),
         ),
       ),
     );
@@ -885,6 +889,8 @@ void main() {
 
     expect(find.text('No conversations yet'), findsOneWidget);
     expect(find.text('Start a conversation'), findsOneWidget);
+    expect(find.text('Report to admin'), findsOneWidget);
+    expect(find.text('Help & FAQ'), findsNothing);
 
     await tester.tap(find.text('Start a conversation'));
     await tester.pumpAndSettle();
