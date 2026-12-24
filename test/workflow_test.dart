@@ -1033,6 +1033,67 @@ void main() {
     });
   });
 
+  group('Inventory unit statuses', () {
+    test('staff can quarantine and dispatch non-expired units', () {
+      final unit = repo.addBloodUnit(
+        actorId: 'USR-010',
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: 'Status test bay',
+        barcode: 'STATUS-AVAILABLE-01',
+      )!;
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.quarantined,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.quarantined,
+      );
+
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.dispatched,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.dispatched,
+      );
+    });
+
+    test('expired units can be quarantined but cannot be dispatched', () {
+      final unit = repo.addBloodUnit(
+        actorId: 'USR-010',
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: 'Expired status test bay',
+        collectedOn: DateTime.now().subtract(const Duration(days: 90)),
+        barcode: 'STATUS-EXPIRED-01',
+      )!;
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.dispatched,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.available,
+      );
+
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.quarantined,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.quarantined,
+      );
+    });
+  });
+
   group('Local public identity snapshots', () {
     test('updates public labels while support and report attribution stays stable', () {
       final donor = repo.userById('USR-001')!;
