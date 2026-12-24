@@ -48,12 +48,18 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   final TabangRepository _repo = TabangRepository.instance;
 
   Future<_AdminLiveData>? _liveData;
+  _AdminLiveData? _lastLiveData;
+  bool _refreshingLiveData = false;
+  String? _liveRefreshError;
 
   @override
   void initState() {
     super.initState();
     if (AppRepository.isLive) {
-      _liveData = _fetchLiveData();
+      _liveData = _fetchLiveData().then((data) {
+        _lastLiveData = data;
+        return data;
+      });
     } else {
       _repo.addListener(_refresh);
     }
@@ -73,9 +79,30 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   void _reloadOverview() {
     if (!mounted) return;
     if (AppRepository.isLive) {
-      setState(() => _liveData = _fetchLiveData());
+      unawaited(_refreshLiveOverview());
     } else {
       setState(() {});
+    }
+  }
+
+  Future<void> _refreshLiveOverview() async {
+    if (_refreshingLiveData) return;
+    setState(() {
+      _refreshingLiveData = true;
+      _liveRefreshError = null;
+    });
+    try {
+      final data = await _fetchLiveData();
+      if (!mounted) return;
+      setState(() => _lastLiveData = data);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _liveRefreshError =
+            'Refresh failed. Your last successfully loaded overview is still shown. $error';
+      });
+    } finally {
+      if (mounted) setState(() => _refreshingLiveData = false);
     }
   }
 
@@ -204,13 +231,15 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
       return FutureBuilder<_AdminLiveData>(
         future: _liveData,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          final data = _lastLiveData ?? snapshot.data;
+          if (data == null &&
+              (snapshot.connectionState == ConnectionState.waiting ||
+                  _refreshingLiveData)) {
             return const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             );
           }
 
-          final data = snapshot.data;
           if (data == null) {
             return Scaffold(
               body: Center(
@@ -258,6 +287,8 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             activity: data.activity,
             users: data.users,
             targets: data.targets,
+            liveRefreshError: _liveRefreshError,
+            refreshing: _refreshingLiveData,
           );
         },
       );
@@ -287,6 +318,8 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     required List<ActivityEvent> activity,
     required Map<String, AppUser> users,
     required ReadinessTargets targets,
+    String? liveRefreshError,
+    bool refreshing = false,
   }) {
     final score = _ReadinessScore.compute(
       summary: summary,
@@ -305,11 +338,45 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             actions: [
               IconButton(
                 tooltip: 'Refresh overview',
-                onPressed: _reloadOverview,
-                icon: const Icon(Icons.refresh),
+                onPressed: refreshing ? null : _reloadOverview,
+                icon: refreshing
+                    ? const SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh),
               ),
             ],
           ),
+          if (liveRefreshError != null) ...[
+            const SizedBox(height: TabangSpace.sm),
+            SurfaceCard(
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.cloud_off_outlined,
+                    color: TabangColors.danger,
+                    size: 17,
+                  ),
+                  const SizedBox(width: TabangSpace.sm),
+                  Expanded(
+                    child: Text(
+                      liveRefreshError,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: context.textMuted,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: refreshing ? null : _reloadOverview,
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: TabangSpace.lg),
 
           _buildPermissionsCard(context),
