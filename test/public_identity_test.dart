@@ -1,0 +1,58 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tabang/core/models.dart';
+
+void main() {
+  group('public identity labels', () {
+    AppUser user({
+      bool showRealName = false,
+      String? publicDisplayName,
+      String? publicHandle = 'donor0001',
+    }) {
+      return AppUser(
+        id: '00000000-0000-0000-0000-000000000001',
+        firstName: 'Sample',
+        middleName: 'Middle',
+        lastName: 'Donor',
+        alias: 'Friendly nickname',
+        email: 'sample@example.invalid',
+        phone: '',
+        barangay: 'Zone 1',
+        role: UserRole.donor,
+        registeredOn: DateTime.utc(2026),
+        publicHandle: publicHandle,
+        publicDisplayName: publicDisplayName,
+        showRealName: showRealName,
+      );
+    }
+
+    test('uses the role-scoped ID by default, not the friendly alias', () {
+      expect(user().mapHandle, 'donor0001');
+    });
+
+    test('uses the real name only after explicit opt-in', () {
+      expect(
+        user(showRealName: true).mapHandle,
+        'Sample Middle Donor',
+      );
+      expect(user(showRealName: false).mapHandle, 'donor0001');
+    });
+
+    test('uses the server-projected public label when available', () {
+      expect(
+        user(publicDisplayName: 'donor0001').mapHandle,
+        'donor0001',
+      );
+      expect(
+        user(
+          showRealName: true,
+          publicDisplayName: 'Sample Middle Donor',
+        ).mapHandle,
+        'Sample Middle Donor',
+      );
+    });
+
+    test('falls back to a role-based ID when older data has no handle', () {
+      expect(user(publicHandle: null).mapHandle, 'donor0001');
+    });
+  });
+}
