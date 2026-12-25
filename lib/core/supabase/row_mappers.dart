@@ -148,6 +148,23 @@ class RowMappers {
     );
   }
 
+  static DonorRegistrationDocument donorRegistrationDocumentFromRow(
+    Map<String, dynamic> row,
+  ) {
+    return DonorRegistrationDocument(
+      id: row['id'] as String,
+      userId: row['user_id'] as String,
+      kind: row['document_kind'] as String,
+      fileName: row['file_name'] as String,
+      storagePath: row['storage_path'] as String,
+      mimeType: row['mime_type'] as String,
+      sizeBytes: (row['size_bytes'] as num).toInt(),
+      uploadedBy: row['uploaded_by'] as String,
+      createdAt: _dt(row['created_at']) ?? DateTime.now(),
+      updatedAt: _dt(row['updated_at']) ?? DateTime.now(),
+    );
+  }
+
   // ------------------------------------------------------------ BloodUnit
 
   static BloodUnit bloodUnitFromRow(Map<String, dynamic> row) {
