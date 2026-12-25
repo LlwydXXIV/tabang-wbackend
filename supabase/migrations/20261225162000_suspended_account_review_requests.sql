@@ -76,7 +76,15 @@ BEGIN
       'admin'::public.user_role
     )
     AND staff.status <> 'suspended'::public.account_status
-    AND staff.deleted_at IS NULL;
+    AND staff.deleted_at IS NULL
+    AND (
+      v_user.role IN (
+        'user'::public.user_role,
+        'donor'::public.user_role,
+        'recipient'::public.user_role
+      )
+      OR staff.role = 'admin'::public.user_role
+    );
 
   GET DIAGNOSTICS v_recipients = ROW_COUNT;
   RETURN v_recipients > 0;
