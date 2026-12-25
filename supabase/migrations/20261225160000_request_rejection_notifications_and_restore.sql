@@ -119,11 +119,19 @@ BEGIN
   ) VALUES (
     v_request.requester_id,
     'request'::public.notification_kind,
-    'Booked slot rejected',
-    v_actor_name || ' rejected your booked slot for request '
-      || coalesce(v_request.legacy_id, v_request.id::text)
+    CASE
+      WHEN v_request.scheduled_for IS NOT NULL THEN 'Booked slot rejected'
+      ELSE 'Blood request rejected'
+    END,
+    v_actor_name ||
+      CASE
+        WHEN v_request.scheduled_for IS NOT NULL
+          THEN ' rejected your booked slot for request '
+        ELSE ' rejected your blood request '
+      END ||
+      coalesce(v_request.legacy_id, v_request.id::text)
       || '. Reason: ' || btrim(p_reason)
-      || '. The slot is now closed and read-only. Contact the chapter if you need it reviewed again.',
+      || '. This request is now closed and read-only. Contact the chapter if you need it reviewed again.',
     'requests',
     p_request_id
   );
@@ -217,8 +225,16 @@ BEGIN
   ) VALUES (
     v_request.requester_id,
     'request'::public.notification_kind,
-    'Booked slot restored',
-    v_actor_name || ' restored your previously rejected booked slot. '
+    CASE
+      WHEN v_request.scheduled_for IS NOT NULL THEN 'Booked slot restored'
+      ELSE 'Blood request restored'
+    END,
+    v_actor_name ||
+      CASE
+        WHEN v_request.scheduled_for IS NOT NULL
+          THEN ' restored your previously rejected booked slot. '
+        ELSE ' restored your previously rejected blood request. '
+      END
       || 'Your request is back in the chapter review queue.',
     'requests',
     p_request_id
