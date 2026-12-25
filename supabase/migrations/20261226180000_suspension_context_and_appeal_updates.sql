@@ -73,6 +73,7 @@ DECLARE
   v_message text := nullif(btrim(coalesce(p_message, '')), '');
   v_body text;
   v_recipients integer := 0;
+  v_inserted integer := 0;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'not_authenticated';
@@ -174,7 +175,8 @@ BEGIN
         AND notification.title = 'Suspension review requested'
         AND notification.created_at > now() - interval '24 hours'
     );
-  GET DIAGNOSTICS v_recipients = ROW_COUNT + v_recipients;
+  GET DIAGNOSTICS v_inserted = ROW_COUNT;
+  v_recipients := v_recipients + v_inserted;
 
   RETURN v_recipients > 0;
 END;
