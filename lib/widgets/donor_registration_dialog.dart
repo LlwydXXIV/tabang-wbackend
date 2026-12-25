@@ -78,6 +78,16 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   final Map<String, _DonorRegistrationAttachment> _selectedDocuments = {};
   List<DonorRegistrationDocument> _savedDocuments = const [];
 
+  DateTime _manilaToday() {
+    final now = DateTime.now().toUtc().add(const Duration(hours: 8));
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  bool _isBeforeManilaToday(DateTime value) {
+    final calendarDate = DateTime(value.year, value.month, value.day);
+    return calendarDate.isBefore(_manilaToday());
+  }
+
   @override
   void initState() {
     super.initState();
@@ -88,7 +98,15 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     if (application != null && !application.isCancelled) {
       _hasCard = application.hasExistingCard;
       _cardNumber.text = application.cardNumber ?? '';
-      _preferredVisit = application.preferredVisit;
+      final savedVisit = application.preferredVisit;
+      _preferredVisit = savedVisit != null && _isBeforeManilaToday(savedVisit)
+          ? null
+          : savedVisit;
+      if (savedVisit != null && _preferredVisit == null) {
+        _error =
+            'The saved planned visit date has passed and was cleared. Choose a new date if needed.';
+        _statusIsError = false;
+      }
       _note.text = application.note ?? '';
     }
     unawaited(_restoreSavedDraft());
@@ -116,9 +134,17 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           }
         }
         final birthDate = DateTime.tryParse(draft['birthDate'] as String? ?? '');
-        final preferredVisit = DateTime.tryParse(draft['preferredVisit'] as String? ?? '');
+        final savedVisit = DateTime.tryParse(draft['preferredVisit'] as String? ?? '');
+        final preferredVisit = savedVisit != null && _isBeforeManilaToday(savedVisit)
+            ? null
+            : savedVisit;
         _birthDate = birthDate ?? _birthDate;
         _preferredVisit = preferredVisit;
+        if (savedVisit != null && preferredVisit == null) {
+          _statusIsError = false;
+          _error =
+              'The planned visit date saved in this draft has passed and was cleared. Choose a new date if needed.';
+        }
       });
     } catch (error) {
       debugPrint('Could not restore donor registration draft: $error');
@@ -341,7 +367,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   /// verify remotely; collecting them here means a donor verified from the
   /// queue can actually be matched instead of failing on missing weight.
   Future<void> _pickBirthDate() async {
-    final now = DateTime.now();
+    final now = _manilaToday();
     final picked = await showDatePicker(
       context: context,
       initialDate: _birthDate ?? DateTime(now.year - 25, now.month, now.day),
@@ -355,7 +381,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   int? get _age {
     final dob = _birthDate;
     if (dob == null) return null;
-    final now = DateTime.now();
+    final now = _manilaToday();
     var years = now.year - dob.year;
     if (now.month < dob.month ||
         (now.month == dob.month && now.day < dob.day)) {
@@ -365,7 +391,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   }
 
   Future<void> _pickVisit() async {
-    final now = DateTime.now();
+    final now = _manilaToday();
     final picked = await showDatePicker(
       context: context,
       initialDate: _preferredVisit ?? now.add(const Duration(days: 1)),
@@ -377,6 +403,17 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   }
 
   Future<void> _submit() async {
+    final preferredVisit = _preferredVisit;
+    if (preferredVisit != null && _isBeforeManilaToday(preferredVisit)) {
+      setState(() {
+        _preferredVisit = null;
+        _submitting = false;
+        _statusIsError = false;
+        _error =
+            'The planned visit date has passed and was cleared. Choose today or a later date if you want to include a visit date.';
+      });
+      return;
+    }
     final missing = _missingRegistrationRequirements();
     if (missing.isNotEmpty) {
       final saved = await _saveDraft();
@@ -504,7 +541,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const TabangSnackBar(
-        content: Text('Donor registration sent to the chapter for review.'),
+        content: Text('Donor registration submitted. The chapter review queue has been notified.'),
       ),
     );
     Navigator.of(context).pop(true);
