@@ -218,9 +218,9 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
           if (!widget.embedded)
             PageHeader(
               title: 'Blood drives',
-              subtitle:
-                  'Propose a drive for approval, and manage the schedule once '
-                  'it is approved.',
+              subtitle: _isAdmin
+                  ? 'Publish new drives directly, and review staff proposals.'
+                  : 'Propose a drive for admin approval, then manage it once approved.',
               actions: [
                 if (_canPropose)
                   FilledButton.icon(
