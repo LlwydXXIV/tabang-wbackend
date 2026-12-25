@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_repo.dart';
 
 import '../core/models.dart';
+import '../core/digos_geodata.dart';
 import '../core/pdf_export.dart';
 import '../core/repository.dart';
 import '../theme.dart';
@@ -947,7 +948,9 @@ Future<bool> showEditBloodRequestDialog(
   var hospital = facilities.contains(request.hospital)
       ? request.hospital
       : facilities.first;
-  final barangays = DigosBarangays.all;
+  final barangays = DigosGeoData.buildBarangays()
+      .map((feature) => feature.name)
+      .toList(growable: false);
   var barangay = barangays.contains(request.barangay)
       ? request.barangay
       : barangays.first;
