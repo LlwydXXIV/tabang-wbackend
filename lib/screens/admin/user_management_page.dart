@@ -1190,8 +1190,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
       ),
       TabangPdfField(
         'PRC donor card attachment',
-        donorCard.isEmpty ? 'Not supplied' : donorCard.first.fileName,
-        requiredForExport: false,
+        donorCard.isEmpty
+            ? (application.hasExistingCard ? '' : 'Not applicable')
+            : donorCard.first.fileName,
+        requiredForExport: application.hasExistingCard,
       ),
       TabangPdfField(
         'Preferred visit',
@@ -1669,7 +1671,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
                             break;
                           }
                         }
-                        final requiredDocument = kind == 'government_id';
+                        final requiredDocument =
+                            kind == 'government_id' ||
+                            (kind == 'prc_donor_card' && application.hasExistingCard);
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Row(
@@ -1833,6 +1837,15 @@ class _UserManagementPageState extends State<UserManagementPage> {
                   },
                   icon: const Icon(Icons.edit_outlined, size: 16),
                   label: const Text('Edit information'),
+                ),
+              if (user != null && _canManage(user))
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    _editUserProfile(context, user);
+                  },
+                  icon: const Icon(Icons.manage_accounts_outlined, size: 16),
+                  label: const Text('Edit applicant profile'),
                 ),
               TextButton(
                 onPressed: () {
