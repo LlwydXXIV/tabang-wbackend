@@ -2140,9 +2140,9 @@ class SupabaseRepository {
   Future<BloodDrive> withdrawDriveProposal(String driveId) =>
       _undoDriveRpc(driveId, 'withdraw');
 
-  /// Uploads an administrator-selected event thumbnail to its drive folder.
-  /// The Storage INSERT policy and approval RPC both independently verify the
-  /// caller is an active system administrator.
+  /// Uploads a staff/admin-selected event thumbnail to its drive folder.
+  /// Storage policies and the attachment RPC independently verify that the
+  /// caller is active chapter staff or a system administrator.
   Future<String> uploadBloodDriveThumbnail({
     required String driveId,
     required Uint8List bytes,
