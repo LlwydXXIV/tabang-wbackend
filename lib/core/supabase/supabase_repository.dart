@@ -1047,6 +1047,22 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  Future<List<Map<String, dynamic>>> suspensionContextForCurrentUser() async {
+    if (auth.currentUser?.id == null) {
+      throw StateError('Sign in to view your suspension details.');
+    }
+    final result = await rpc.call('my_suspension_context');
+    if (result is! List) {
+      throw const FormatException('Expected a list from my_suspension_context.');
+    }
+    return result.map((row) {
+      if (row is! Map) {
+        throw const FormatException('Invalid suspension context row.');
+      }
+      return Map<String, dynamic>.from(row);
+    }).toList(growable: false);
+  }
+
   Future<bool> requestSuspensionReview({String? message}) async {
     final result = await rpc.call(
       'request_suspension_review',
