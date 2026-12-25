@@ -83,6 +83,18 @@ void main() {
       );
     });
 
+    test('missing document metadata keeps the print action disabled', () {
+      final missingName = RequestDocument(
+        kind: 'Hospital request',
+        fileName: '',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      );
+      expect(
+        canPrintRequestDocument(member(UserRole.staff), missingName),
+        isFalse,
+      );
+    });
+
     test('community users cannot print private request documents', () {
       expect(canPrintRequestDocument(member(UserRole.user), document), isFalse);
       expect(canPrintRequestDocument(member(UserRole.donor), document), isFalse);
