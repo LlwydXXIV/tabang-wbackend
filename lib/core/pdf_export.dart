@@ -226,7 +226,10 @@ List<TabangPdfField> bloodUnitPdfFields(BloodUnit unit) => [
   TabangPdfField('Blood type', unit.bloodType.label),
   TabangPdfField('Component', unit.component.label),
   TabangPdfField('Storage location', unit.storageBay),
-  TabangPdfField('Inventory status', unit.status.label),
+  TabangPdfField(
+    'Inventory status',
+    unit.effectiveStatus(DateTime.now()).label,
+  ),
   TabangPdfField('Collected on', unit.collectedOn.toLocal().toString()),
   TabangPdfField('Expires on', unit.expiresOn.toLocal().toString()),
   TabangPdfField(
