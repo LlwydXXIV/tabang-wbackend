@@ -1500,12 +1500,137 @@ class _UserManagementPageState extends State<UserManagementPage> {
     }
   }
 
+  Future<Uint8List> _buildMemberProfilePdfPacket(AppUser user) async {
+    final application = _applicationForUser(user.id);
+    final backend = AppRepository.supabase;
+    var documents = <DonorRegistrationDocument>[];
+    String? documentLoadError;
+    if (AppRepository.isLive && backend != null) {
+      try {
+        documents = await backend.donorRegistrationDocuments(user.id);
+      } catch (error) {
+        documentLoadError = error.toString();
+      }
+    }
+
+    DonorRegistrationDocument? documentOfKind(String kind) {
+      for (final document in documents) {
+        if (document.kind == kind && document.hasPreview) return document;
+      }
+      return null;
+    }
+
+    final governmentId = documentOfKind('government_id');
+    final prcCard = documentOfKind('prc_donor_card');
+    final requiresPrcCard = application?.hasExistingCard == true;
+    final documentsComplete = governmentId != null &&
+        (!requiresPrcCard || prcCard != null) &&
+        documentLoadError == null;
+
+    final attachmentPdfs = <Uint8List>[];
+    final attachmentErrors = <String>[];
+    if (backend != null) {
+      for (final document in documents.where((item) => item.hasPreview)) {
+        try {
+          final bytes = await backend.downloadDonorRegistrationDocument(
+            document.storagePath,
+          );
+          if (document.mimeType == 'application/pdf' ||
+              document.fileName.toLowerCase().endsWith('.pdf')) {
+            attachmentPdfs.add(bytes);
+          } else {
+            attachmentPdfs.add(
+              await buildImageAttachmentPdfBytes(
+                bytes: bytes,
+                fileName: document.fileName,
+              ),
+            );
+          }
+        } catch (error) {
+          attachmentErrors.add(document.fileName);
+        }
+      }
+    }
+
+    final fields = [
+      ...memberProfilePdfFields(user),
+      TabangPdfField(
+        'Donor registration status',
+        application?.status.label ?? 'No donor registration on file',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Document completeness',
+        documentsComplete ? 'COMPLETE' : 'INCOMPLETE',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Government ID document',
+        governmentId?.fileName ?? '',
+      ),
+      TabangPdfField(
+        'Government ID status',
+        governmentId == null ? 'MISSING — upload required' : 'Uploaded',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'PRC donor card document',
+        prcCard?.fileName ?? '',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'PRC donor card status',
+        !requiresPrcCard
+            ? 'Not applicable'
+            : prcCard == null
+            ? 'MISSING — applicant indicated an existing donor card'
+            : 'Uploaded',
+        requiredForExport: false,
+      ),
+      if (documentLoadError != null)
+        TabangPdfField(
+          'Document retrieval',
+          'Could not load uploaded documents: $documentLoadError',
+          requiredForExport: false,
+        ),
+      if (attachmentErrors.isNotEmpty)
+        TabangPdfField(
+          'Documents not attached',
+          attachmentErrors.join(', '),
+          requiredForExport: false,
+        ),
+    ];
+
+    final coverPdf = await buildTabangFormPdfBytes(
+      title: 'TABANG Member Profile and Documents',
+      subtitle:
+          'Confidential member profile and donor registration document packet. Missing documents are shown as blank sections with their required status.',
+      fields: fields,
+    );
+    if (attachmentPdfs.isEmpty) return coverPdf;
+
+    try {
+      return await mergeTabangPdfPacket(
+        coverPdf: coverPdf,
+        attachmentPdfs: attachmentPdfs,
+      );
+    } catch (error) {
+      final fallbackPdf = await buildTabangFormPdfBytes(
+        title: 'TABANG Member Profile and Documents',
+        subtitle:
+            'Uploaded document pages could not be merged into this preview. See the document names and completeness status below. Error: $error',
+        fields: fields,
+      );
+      return fallbackPdf;
+    }
+  }
+
   void _previewMemberProfile(BuildContext context, AppUser user) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TabangPdfPreviewPage(
           title: 'Member document preview',
-          buildBytes: () => buildMemberProfilePdfBytes(user),
+          buildBytes: () => _buildMemberProfilePdfPacket(user),
         ),
       ),
     );
@@ -2063,7 +2188,11 @@ class _UserManagementPageState extends State<UserManagementPage> {
       return;
     }
     try {
-      await printMemberProfilePdf(user);
+      final bytes = await _buildMemberProfilePdfPacket(user);
+      await printTabangPdfBytes(
+        bytes: bytes,
+        fileName: 'tabang-member-${user.id}.pdf',
+      );
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
