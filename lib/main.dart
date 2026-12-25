@@ -33,6 +33,17 @@ Future<void> main() async {
   );
 
   final client = Supabase.instance.client;
+  if (kIsWeb) {
+    final refreshToken = readTabAuthRefreshToken();
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      try {
+        await client.auth.setSession(refreshToken);
+      } catch (error) {
+        writeTabAuthRefreshToken(null);
+        debugPrint('Could not restore this tab session; showing sign-in: $error');
+      }
+    }
+  }
   await AppRepository.initializeSupabase(client);
 
   runApp(const TabangApp());
@@ -82,6 +93,9 @@ class _TabangAppState extends State<TabangApp> {
     // to the same role shell and the last selected tab.
     _authSubscription = repository.onAuthStateChange.listen(
       (event) async {
+        if (kIsWeb) {
+          writeTabAuthRefreshToken(event.session?.refreshToken);
+        }
         final revision = ++_authStateRevision;
 
         try {
