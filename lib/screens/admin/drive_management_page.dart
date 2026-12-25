@@ -354,16 +354,6 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               spacing: TabangSpace.sm,
               runSpacing: TabangSpace.sm,
               children: [
-                if (_canManageThumbnails)
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : () => _uploadThumbnail(drive),
-                    icon: const Icon(Icons.image_outlined, size: 16),
-                    label: Text(
-                      drive.photoAsset == null
-                          ? 'Upload thumbnail'
-                          : 'Replace thumbnail',
-                    ),
-                  ),
                 if (_isAdmin) ...[
                   FilledButton(
                     onPressed: busy ? null : () => _approve(drive),
@@ -418,14 +408,6 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                 spacing: TabangSpace.sm,
                 runSpacing: TabangSpace.sm,
                 children: [
-                  if (_canManageThumbnails)
-                    OutlinedButton.icon(
-                      onPressed: busy ? null : () => _uploadThumbnail(drive),
-                      icon: const Icon(Icons.image_outlined, size: 16),
-                      label: Text(
-                        drive.photoAsset == null ? 'Upload thumbnail' : 'Replace thumbnail',
-                      ),
-                    ),
                   if (_isAdmin)
                     TextButton.icon(
                       onPressed: busy ? null : () => _cancel(drive),
@@ -1821,7 +1803,9 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                     ),
                   ),
                 Text(
-                  'The selected image is previewed here and uploads with the proposal.',
+                  widget.adminPublishing
+                      ? 'The selected image is previewed here and uploads with the published drive.'
+                      : 'The selected image is previewed here and uploads with the proposal.',
                   style: TextStyle(fontSize: 11, color: context.textMuted),
                 ),
                 const SizedBox(height: TabangSpace.md),
