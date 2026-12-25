@@ -19,8 +19,9 @@ bool canExportMemberProfileDocument(UserRole actorRole, AppUser member) =>
 /// remain intentionally blank for in-person review.
 List<String> missingDonorApplicationInformation(
   AppUser? applicant,
-  DonorApplication application,
-) {
+  DonorApplication application, {
+  List<DonorRegistrationDocument> documents = const [],
+}) {
   if (applicant == null) return const ['Applicant profile'];
 
   return [
@@ -37,13 +38,21 @@ List<String> missingDonorApplicationInformation(
     if (application.hasExistingCard &&
         (application.cardNumber?.trim().isEmpty ?? true))
       'Donor card number',
+    if (!documents.any((document) =>
+        document.kind == 'government_id' && document.hasPreview))
+      'Government or school ID document',
   ];
 }
 
 bool canExportDonorApplicationPdf(
   UserRole actorRole,
   AppUser? applicant,
-  DonorApplication application,
-) =>
+  DonorApplication application, {
+  List<DonorRegistrationDocument> documents = const [],
+}) =>
     canPrintMemberDocuments(actorRole) &&
-    missingDonorApplicationInformation(applicant, application).isEmpty;
+    missingDonorApplicationInformation(
+      applicant,
+      application,
+      documents: documents,
+    ).isEmpty;
