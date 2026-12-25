@@ -547,22 +547,49 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       _error = null;
     });
 
+    // Device clocks can differ slightly from the database clock at Manila
+    // midnight. A visit date is optional, so if PostgreSQL rejects it as
+    // already past, retry the same registration once without that date.
+    var expiredVisitDateOmitted = false;
     final liveRepository = AppRepository.supabase;
     if (liveRepository != null) {
       try {
         await _uploadSelectedDocuments();
         if (mounted) setState(() => _busyLabel = 'Sending to chapter…');
-        await liveRepository.submitDonorApplicationLive(
-          hasExistingCard: _hasCard!,
-          cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
-              ? _cardNumber.text.trim()
-              : null,
-          bloodType: _bloodType,
-          birthDate: _birthDate!,
-          weightKg: weight,
-          preferredVisit: _preferredVisit,
-          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-        );
+        Future<void> submitLiveRegistration(DateTime? visitDate) async {
+          await liveRepository.submitDonorApplicationLive(
+            hasExistingCard: _hasCard!,
+            cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
+                ? _cardNumber.text.trim()
+                : null,
+            bloodType: _bloodType,
+            birthDate: _birthDate!,
+            weightKg: weight,
+            preferredVisit: visitDate,
+            note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+          );
+        }
+
+        try {
+          await submitLiveRegistration(_preferredVisit);
+        } catch (error) {
+          final isExpiredVisitDate =
+              error.toString().toLowerCase().contains('preferred_visit_in_past');
+          if (!isExpiredVisitDate || _preferredVisit == null) rethrow;
+
+          expiredVisitDateOmitted = true;
+          if (mounted) {
+            setState(() {
+              _preferredVisit = null;
+              _busyLabel = 'Retrying without the expired visit date…';
+              _statusIsError = false;
+              _error =
+                  'The selected visit date passed while the form was open. '
+                  'That optional date was cleared; your registration is being submitted.';
+            });
+          }
+          await submitLiveRegistration(null);
+        }
       } catch (error) {
         if (!mounted) return;
         final rawError = error.toString().toLowerCase();
@@ -628,8 +655,12 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const TabangSnackBar(
-        content: Text('Donor registration submitted. The chapter review queue has been notified.'),
+      TabangSnackBar(
+        content: Text(
+          expiredVisitDateOmitted
+              ? 'Donor registration submitted. The expired optional visit date was omitted, and the chapter review queue has been notified.'
+              : 'Donor registration submitted. The chapter review queue has been notified.',
+        ),
       ),
     );
     Navigator.of(context).pop(true);
