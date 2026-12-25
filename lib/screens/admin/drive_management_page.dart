@@ -1347,6 +1347,9 @@ class _DriveDraft {
     this.lat,
     this.lng,
     this.note,
+    this.thumbnailBytes,
+    this.thumbnailExtension,
+    this.thumbnailName,
   });
 
   final String title;
@@ -1361,9 +1364,12 @@ class _DriveDraft {
   final double? lat;
   final double? lng;
   final String? note;
+  final Uint8List? thumbnailBytes;
+  final String? thumbnailExtension;
+  final String? thumbnailName;
 }
 
-/// Venue, barangay, window and headcount for a proposed drive.
+/// Venue, barangay, window, thumbnail and headcount for a proposed drive.
 class _AddDriveDialog extends StatefulWidget {
   const _AddDriveDialog({required this.onSubmit});
 
@@ -1388,6 +1394,12 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
   /// Venue pin in the map frame. The barangay is detected from it when the
   /// proposer places it on the map.
   LatLng? _pin;
+  static const int _maxThumbnailBytes = 5 * 1024 * 1024;
+  Uint8List? _thumbnailBytes;
+  String? _thumbnailExtension;
+  String? _thumbnailName;
+  String? _thumbnailError;
+
   DateTime _startDate = DateTime.now().add(const Duration(days: 7));
   TimeOfDay _startTime = const TimeOfDay(hour: 9, minute: 0);
   TimeOfDay _endTime = const TimeOfDay(hour: 15, minute: 0);
@@ -1406,6 +1418,43 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
     _endTime.hour,
     _endTime.minute,
   );
+
+  Future<void> _pickThumbnail() async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+    );
+    if (file == null || !mounted) return;
+
+    final extension = (file.extension ??
+            (file.name.contains('.') ? file.name.split('.').last : ''))
+        .toLowerCase();
+    if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+      setState(() => _thumbnailError = 'Choose a JPG, PNG, or WebP image.');
+      return;
+    }
+
+    late final Uint8List bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _thumbnailError = 'The selected image could not be read.');
+      }
+      return;
+    }
+    if (!mounted) return;
+    if (bytes.isEmpty || bytes.length > _maxThumbnailBytes) {
+      setState(() => _thumbnailError = 'Choose a non-empty image no larger than 5 MB.');
+      return;
+    }
+    setState(() {
+      _thumbnailBytes = bytes;
+      _thumbnailExtension = extension;
+      _thumbnailName = file.name;
+      _thumbnailError = null;
+    });
+  }
 
   @override
   void dispose() {
@@ -1447,6 +1496,82 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                   'The drive is sent to the chapter admin for approval before '
                   'donors see it.',
                   style: TextStyle(fontSize: 12.5, color: context.textMuted),
+                ),
+                const SizedBox(height: TabangSpace.md),
+                Text(
+                  'Drive thumbnail (optional)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: context.textColor,
+                  ),
+                ),
+                const SizedBox(height: TabangSpace.xs),
+                if (_thumbnailBytes != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(TabangRadius.md),
+                    child: Image.memory(
+                      _thumbnailBytes!,
+                      width: double.infinity,
+                      height: 150,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox(
+                        height: 150,
+                        child: Center(child: Text('Image preview unavailable')),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    width: double.infinity,
+                    height: 104,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: context.surfaceAlt,
+                      borderRadius: BorderRadius.circular(TabangRadius.md),
+                      border: Border.all(color: context.border),
+                    ),
+                    child: Icon(Icons.image_outlined, size: 30, color: context.textMuted),
+                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _thumbnailName ?? 'No thumbnail selected',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11.5, color: context.textMuted),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _submitting ? null : _pickThumbnail,
+                      icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                      label: Text(_thumbnailBytes == null ? 'Import image' : 'Replace'),
+                    ),
+                    if (_thumbnailBytes != null)
+                      IconButton(
+                        tooltip: 'Remove selected image',
+                        onPressed: _submitting ? null : () => setState(() {
+                          _thumbnailBytes = null;
+                          _thumbnailExtension = null;
+                          _thumbnailName = null;
+                          _thumbnailError = null;
+                        }),
+                        icon: const Icon(Icons.close, size: 17),
+                      ),
+                  ],
+                ),
+                if (_thumbnailError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: TabangSpace.xs),
+                    child: Text(
+                      _thumbnailError!,
+                      style: const TextStyle(color: TabangColors.danger, fontSize: 11.5),
+                    ),
+                  ),
+                Text(
+                  'The selected image is previewed here and uploads with the proposal.',
+                  style: TextStyle(fontSize: 11, color: context.textMuted),
                 ),
                 const SizedBox(height: TabangSpace.md),
                 TextFormField(
@@ -1637,6 +1762,9 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                             ? null
                             : DigosVectorMap.fromMapFrame(_pin!).longitude,
                         note: _note.text,
+                        thumbnailBytes: _thumbnailBytes,
+                        thumbnailExtension: _thumbnailExtension,
+                        thumbnailName: _thumbnailName,
                       ),
                     );
                     if (!mounted || !context.mounted) return;
