@@ -1984,6 +1984,59 @@ class SupabaseRepository {
     return int.tryParse(result.toString()) ?? 0;
   }
 
+  /// Small hover-preview payload for the Messages navigation badge. This
+  /// reads only messages in the signed-in user's memberships and excludes
+  /// messages already read by that user.
+  Future<List<String>> recentUnreadChatMessagePreviews(
+    String userId, {
+    int limit = 3,
+  }) async {
+    if (userId.isEmpty || limit <= 0) return const [];
+    final memberships = await _resolvedReader.select(
+      'chat_thread_members',
+      eq: {'user_id': userId},
+    );
+    if (memberships.isEmpty) return const [];
+
+    final readAtByThread = <String, DateTime?>{
+      for (final membership in memberships)
+        membership['thread_id'] as String:
+            membership['last_read_at'] == null
+                ? null
+                : DateTime.tryParse(
+                    membership['last_read_at'].toString(),
+                  ),
+    };
+    final threadIds = readAtByThread.keys.toList(growable: false);
+    final rows = await _resolvedReader.select(
+      'chat_messages',
+      inFilter: {'thread_id': threadIds},
+      orderBy: 'sent_at',
+      ascending: false,
+      limit: 40,
+    );
+
+    final previews = <String>[];
+    for (final row in rows) {
+      if (row['deleted_at'] != null || row['sender_id'] == userId) continue;
+      final threadId = row['thread_id'] as String;
+      final readAt = readAtByThread[threadId];
+      final sentAt = DateTime.tryParse(row['sent_at'].toString());
+      if (sentAt == null || (readAt != null && !sentAt.isAfter(readAt))) {
+        continue;
+      }
+      final sender = (row['sender_alias_snapshot'] as String? ?? '').trim();
+      final message = (row['text'] as String? ?? '').trim();
+      if (message.isEmpty) continue;
+      final snippet = message.length > 90
+          ? '${message.substring(0, 87)}…'
+          : message;
+      previews.add('${sender.isEmpty ? 'New message' : sender}: $snippet');
+      if (previews.length >= limit) break;
+    }
+    return List.unmodifiable(previews);
+  }
+
   Future<List<ChatThread>> threadsFor(String userId) async {
     final memberships = await _resolvedReader.select(
       'chat_thread_members',
