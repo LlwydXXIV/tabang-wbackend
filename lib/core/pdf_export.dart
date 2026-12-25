@@ -46,7 +46,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.fromLTRB(38, 42, 38, 42),
-      maxPages: 12,
+      maxPages: 100,
       header: (context) => pw.Container(
         padding: const pw.EdgeInsets.only(bottom: 8),
         decoration: const pw.BoxDecoration(
