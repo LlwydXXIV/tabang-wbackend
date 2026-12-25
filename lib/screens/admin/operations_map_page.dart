@@ -9,6 +9,7 @@ import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/operations_map_filter.dart';
 import '../../core/document_permissions.dart';
+import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -20,6 +21,7 @@ import '../../widgets/map_split_handle.dart';
 import '../../widgets/request_document_list.dart';
 import '../../widgets/request_list_card.dart';
 import '../../widgets/request_review_dialogs.dart';
+import '../../widgets/tabang_pdf_preview_page.dart';
 import '../../widgets/user_record_dialog.dart';
 
 List<DigosFacilityPin> _facilityPinsFromRows(
@@ -1145,161 +1147,360 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     final selectedCount = responders
         .where((r) => r.status == ResponseStatus.selected)
         .length;
+    final requester = _userById(request.requesterId);
+
+    String documentReviewKey(RequestDocument document) => [
+      document.kind,
+      document.fileName,
+      document.storagePath ?? '',
+    ].join('|');
+
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Request ${request.id}'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Patient: ${request.patientAlias}'),
-              Text(
-                'Need: ${request.bloodType.label} · '
-                '${request.component.label} · ${request.unitsNeeded} unit(s)',
-              ),
-              Text(
-                'Urgency: ${request.urgency.label} · ${request.urgency.detail}',
-              ),
-              Text('Status: ${request.status.label}'),
-              Text(
-                'Responses: $selectedCount selected · '
-                '${responders.length} response(s)',
-              ),
-              Text('Hospital: ${request.hospital}'),
-              Text('Barangay: ${request.barangay}'),
-              Text('Source: ${request.source.label}'),
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 4,
-                  runSpacing: 2,
-                  children: [
-                    const Text('Requested by'),
-                    UserMention(userId: request.requesterId),
-                    if (responders.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      const Text('· Responders:'),
-                      for (final response in responders)
-                        UserMention(
-                          userId: response.donorId,
-                          fallback: response.donorAlias,
+      builder: (dialogContext) {
+        final reviewedDocumentKeys = <String>{};
+
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final reviewedKinds = RequestDocuments.required
+                .where(
+                  (kind) => request.documents.any(
+                    (document) =>
+                        document.kind == kind &&
+                        document.hasPreview &&
+                        reviewedDocumentKeys.contains(
+                          documentReviewKey(document),
                         ),
-                    ],
-                  ],
-                ),
-              ),
-              if (request.scheduledFor != null)
-                Text('Booked slot: ${formatDateTime(request.scheduledFor!)}'),
-              if (request.documents.isNotEmpty) ...[
-                const SizedBox(height: TabangSpace.sm),
-                Text(
-                  'Documents',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: dialogContext.textColor,
                   ),
+                )
+                .toSet();
+            final packetFields = bloodRequestReviewPacketFields(
+              request,
+              requester: requester,
+              reviewedDocumentKinds: reviewedKinds,
+            );
+            final missingPacketFields =
+                missingRequiredTabangPdfFields(packetFields);
+            final packetReady = missingPacketFields.isEmpty;
+            final missingItems = missingPacketFields.map((field) {
+              const documentPrefix = 'Required document: ';
+              if (field.startsWith(documentPrefix)) {
+                final kind = field.substring(documentPrefix.length);
+                final attachmentExists = request.documents.any(
+                  (document) => document.kind == kind && document.hasPreview,
+                );
+                return attachmentExists
+                    ? 'Review and confirm $kind'
+                    : 'Attach $kind';
+              }
+              return field;
+            }).toList(growable: false);
+
+            Future<void> openRequestPdf() async {
+              final fields = [
+                ...packetFields,
+                TabangPdfField(
+                  'Further action required',
+                  missingItems.isEmpty ? 'None' : missingItems.join('; '),
+                  requiredForExport: false,
                 ),
-                const SizedBox(height: 4),
-                RequestDocumentList(
-                  documents: request.documents,
-                  currentUser: widget.user,
-                  dense: true,
+                TabangPdfField(
+                  'Chapter document review',
+                  packetReady
+                      ? 'All required documents reviewed and confirmed'
+                      : '${reviewedKinds.length} of '
+                            '${RequestDocuments.required.length} required '
+                            'documents reviewed and confirmed',
+                  requiredForExport: false,
                 ),
-              ],
-              if (request.assignedUnitIds.isNotEmpty)
-                Text('Held units: ${request.assignedUnitIds.join(', ')}'),
-              if (request.staffFulfilmentNote != null) ...[
-                const SizedBox(height: TabangSpace.sm),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(TabangSpace.sm),
-                  decoration: BoxDecoration(
-                    color: dialogContext.infoBg,
-                    borderRadius: BorderRadius.circular(TabangRadius.xs),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        size: 15,
-                        color: dialogContext.isDark
-                            ? TabangColors.infoOnDark
-                            : TabangColors.info,
+              ];
+
+              if (!packetReady) {
+                Navigator.of(dialogContext).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TabangPdfPreviewPage(
+                      title: 'Blood request preview',
+                      buildBytes: () => buildTabangFormPdfBytes(
+                        title: 'Blood request record',
+                        subtitle:
+                            'Request ${request.id} · Staff copy · Preview only',
+                        fields: fields,
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          request.staffFulfilmentNote!,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.45,
-                            color: dialogContext.textColor,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
-              if (request.reviewNote != null &&
-                  request.reviewNote!.trim().isNotEmpty)
-                Text('Review note: ${request.reviewNote}'),
-              if (request.note != null && request.note!.trim().isNotEmpty)
-                Text('Note: ${request.note}'),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              final requester = _userById(request.requesterId);
-              if (requester != null) {
-                showUserRecordDialog(
-                  dialogContext,
-                  requester,
-                  allowPdfExport: canPrintMemberDocuments(widget.user.role),
+                );
+                return;
+              }
+
+              try {
+                await printTabangFormPdf(
+                  title: 'Blood request record',
+                  subtitle: 'Request ${request.id} · Staff copy',
+                  fileName: 'tabang-blood-request.pdf',
+                  fields: fields,
+                );
+              } catch (error) {
+                if (!dialogContext.mounted) return;
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  TabangSnackBar(
+                    content: Text('Could not prepare the request PDF: $error'),
+                  ),
                 );
               }
-            },
-            child: const Text('Requester details'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-          if (widget.user.role.canFulfillRequests && request.canBeRejected) ...[
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                _reject(context, request);
-              },
-              child: const Text('Reject'),
-            ),
-            if (request.isAwaitingReview)
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  _verify(context, request);
-                },
-                child: const Text('Verify'),
-              )
-            else if (request.canBeFulfilled)
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  _fulfil(context, request);
-                },
-                child: const Text('Mark fulfilled'),
+            }
+
+            return AlertDialog(
+              title: Text('Request ${request.id}'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Patient: ${request.patientAlias}'),
+                      Text(
+                        'Need: ${request.bloodType.label} · '
+                        '${request.component.label} · ${request.unitsNeeded} unit(s)',
+                      ),
+                      Text(
+                        'Urgency: ${request.urgency.label} · ${request.urgency.detail}',
+                      ),
+                      Text('Status: ${request.status.label}'),
+                      Text(
+                        'Responses: $selectedCount selected · '
+                        '${responders.length} response(s)',
+                      ),
+                      Text('Hospital: ${request.hospital}'),
+                      Text('Barangay: ${request.barangay}'),
+                      Text('Source: ${request.source.label}'),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 4,
+                          runSpacing: 2,
+                          children: [
+                            const Text('Requested by'),
+                            UserMention(userId: request.requesterId),
+                            if (responders.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              const Text('· Responders:'),
+                              for (final response in responders)
+                                UserMention(
+                                  userId: response.donorId,
+                                  fallback: response.donorAlias,
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (request.scheduledFor != null)
+                        Text(
+                          'Booked slot: ${formatDateTime(request.scheduledFor!)}',
+                        ),
+                      if (request.documents.isNotEmpty) ...[
+                        const SizedBox(height: TabangSpace.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Documents',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: dialogContext.textColor,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${reviewedKinds.length}/${RequestDocuments.required.length} reviewed',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: packetReady
+                                    ? TabangColors.success
+                                    : dialogContext.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        RequestDocumentList(
+                          documents: request.documents,
+                          currentUser: widget.user,
+                          dense: true,
+                          isDocumentReviewed: (document) =>
+                              reviewedDocumentKeys.contains(
+                                documentReviewKey(document),
+                              ),
+                          onReviewChanged: (document, reviewed) {
+                            setDialogState(() {
+                              final key = documentReviewKey(document);
+                              if (reviewed) {
+                                reviewedDocumentKeys.add(key);
+                              } else {
+                                reviewedDocumentKeys.remove(key);
+                              }
+                            });
+                          },
+                        ),
+                      ],
+                      if (!packetReady) ...[
+                        const SizedBox(height: TabangSpace.sm),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(TabangSpace.sm),
+                          decoration: BoxDecoration(
+                            color: dialogContext.surfaceAlt,
+                            borderRadius: BorderRadius.circular(TabangRadius.xs),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'PDF preview only — still needed',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: dialogContext.textColor,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              for (final item in missingItems)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: Text(
+                                    '• $item',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: dialogContext.textMuted,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (request.assignedUnitIds.isNotEmpty)
+                        Text('Held units: ${request.assignedUnitIds.join(', ')}'),
+                      if (request.staffFulfilmentNote != null) ...[
+                        const SizedBox(height: TabangSpace.sm),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(TabangSpace.sm),
+                          decoration: BoxDecoration(
+                            color: dialogContext.infoBg,
+                            borderRadius: BorderRadius.circular(TabangRadius.xs),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline,
+                                size: 15,
+                                color: dialogContext.isDark
+                                    ? TabangColors.infoOnDark
+                                    : TabangColors.info,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  request.staffFulfilmentNote!,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    height: 1.45,
+                                    color: dialogContext.textColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (request.reviewNote != null &&
+                          request.reviewNote!.trim().isNotEmpty)
+                        Text('Review note: ${request.reviewNote}'),
+                      if (request.note != null && request.note!.trim().isNotEmpty)
+                        Text('Note: ${request.note}'),
+                    ],
+                  ),
+                ),
               ),
-          ],
-        ],
-      ),
+              actions: [
+                Tooltip(
+                  message: packetReady
+                      ? 'All required request details and documents are confirmed.'
+                      : 'Preview only. Still needed: ${missingItems.join(', ')}.',
+                  child: TextButton.icon(
+                    onPressed: openRequestPdf,
+                    icon: Icon(
+                      packetReady
+                          ? Icons.picture_as_pdf_outlined
+                          : Icons.visibility_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      packetReady ? 'Print / Save PDF' : 'Preview PDF',
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: requester == null
+                      ? null
+                      : () {
+                          showUserRecordDialog(
+                            dialogContext,
+                            requester,
+                            allowPdfExport:
+                                canPrintMemberDocuments(widget.user.role),
+                          );
+                        },
+                  icon: Icon(
+                    packetReady
+                        ? Icons.verified_outlined
+                        : Icons.pending_actions_outlined,
+                    size: 16,
+                    color: packetReady
+                        ? TabangColors.success
+                        : dialogContext.textMuted,
+                  ),
+                  label: const Text('Requester details'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close'),
+                ),
+                if (widget.user.role.canFulfillRequests &&
+                    request.canBeRejected) ...[
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialogContext);
+                      _reject(context, request);
+                    },
+                    child: const Text('Reject'),
+                  ),
+                  if (request.isAwaitingReview)
+                    FilledButton(
+                      onPressed: () {
+                        Navigator.pop(dialogContext);
+                        _verify(context, request);
+                      },
+                      child: const Text('Verify'),
+                    )
+                  else if (request.canBeFulfilled)
+                    FilledButton(
+                      onPressed: () {
+                        Navigator.pop(dialogContext);
+                        _fulfil(context, request);
+                      },
+                      child: const Text('Mark fulfilled'),
+                    ),
+                ],
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
