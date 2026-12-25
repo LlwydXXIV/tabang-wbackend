@@ -298,6 +298,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         _submitting = false;
         _error = 'Could not save your draft: $error';
       });
+      return false;
     }
   }
 
