@@ -382,17 +382,15 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                     icon: const Icon(Icons.edit_outlined, size: 15),
                     label: const Text('Edit description'),
                   ),
-
+                if (!_isAdmin &&
+                    (_canPropose ||
+                        drive.proposedById == widget.currentUser.id))
+                  TextButton(
+                    onPressed: busy ? null : () => _withdraw(drive),
+                    child: const Text('Withdraw'),
+                  ),
               ],
             ),
-            if (!_isAdmin && (_canPropose || drive.proposedById == widget.currentUser.id))
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: busy ? null : () => _withdraw(drive),
-                  child: const Text('Withdraw'),
-                ),
-              ),
           ],
         ),
       ),
