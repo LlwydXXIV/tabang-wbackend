@@ -358,7 +358,9 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                     onPressed: busy ? null : () => _uploadThumbnail(drive),
                     icon: const Icon(Icons.image_outlined, size: 16),
                     label: Text(
-                      drive.photoAsset == null ? 'Upload thumbnail' : 'Replace thumbnail',
+                      drive.photoAsset == null
+                          ? 'Upload thumbnail'
+                          : 'Replace thumbnail',
                     ),
                   ),
                 if (_isAdmin) ...[
@@ -598,26 +600,34 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         try {
           await supabase.removeBloodDriveThumbnail(oldPath);
         } catch (cleanupError) {
-          debugPrint('Could not remove the previous drive thumbnail: $cleanupError');
+          debugPrint(
+            'Could not remove the previous drive thumbnail: $cleanupError',
+          );
         }
       }
 
       await _loadLiveDrives(showLoading: false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(content: Text('Thumbnail updated for "${drive.title}".')),
+        TabangSnackBar(
+          content: Text('Thumbnail updated for "${drive.title}".'),
+        ),
       );
     } catch (error) {
       if (uploadedPath != null && !attached) {
         try {
           await AppRepository.supabase?.removeBloodDriveThumbnail(uploadedPath);
         } catch (cleanupError) {
-          debugPrint('Could not clean up the unused drive thumbnail: $cleanupError');
+          debugPrint(
+            'Could not clean up the unused drive thumbnail: $cleanupError',
+          );
         }
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(content: Text('Could not update drive thumbnail: $error')),
+        TabangSnackBar(
+          content: Text('Could not update drive thumbnail: $error'),
+        ),
       );
     } finally {
       if (mounted) setState(() => _busyDriveIds.remove(drive.id));
