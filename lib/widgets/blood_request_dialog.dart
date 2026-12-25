@@ -151,7 +151,7 @@ Future<void> showBloodRequestDialog(
 
   if (!context.mounted) return;
 
-  await showDialog<void>(
+  await showDialogAndWaitForTransition<void>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
