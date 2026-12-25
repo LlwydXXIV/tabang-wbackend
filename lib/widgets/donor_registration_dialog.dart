@@ -286,14 +286,14 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         'note': _note.text.trim(),
       });
       if (!saved) throw StateError('The draft was not saved.');
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _submitting = false;
         _error = 'Draft saved securely. You can continue later without submitting.';
       });
       return true;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _submitting = false;
         _error = 'Could not save your draft: $error';
