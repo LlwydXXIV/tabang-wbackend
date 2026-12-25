@@ -41,6 +41,10 @@ List<String> missingDonorApplicationInformation(
     if (!documents.any((document) =>
         document.kind == 'government_id' && document.hasPreview))
       'Government or school ID document',
+    if (application.hasExistingCard &&
+        !documents.any((document) =>
+            document.kind == 'prc_donor_card' && document.hasPreview))
+      'PRC donor card document',
   ];
 }
 
