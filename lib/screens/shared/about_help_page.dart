@@ -949,7 +949,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     var category = categories.first;
     String? error;
 
-    final sent = await showDialog<bool>(
+    final sent = await showDialogAndWaitForTransition<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
@@ -1086,7 +1086,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     var category = categories.first;
     String? error;
 
-    final sent = await showDialog<bool>(
+    final sent = await showDialogAndWaitForTransition<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
