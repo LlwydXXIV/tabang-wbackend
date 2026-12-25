@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 /// the browser tab/session is closed.
 const _supabaseSessionKey = 'sb-wjmjicuoeazjpjjkrnmt-auth-token';
 const _navigationPrefix = 'tabang.navigation.';
+const _accountPreferencePrefix = 'tabang.account-preferences.';
 
 class _BrowserSessionLocalStorage extends LocalStorage {
   @override
@@ -49,6 +50,32 @@ int? readAppSessionInt(String key) {
 
 void writeAppSessionInt(String key, int value) {
   web.window.sessionStorage.setItem(_navigationKey(key), value.toString());
+}
+
+/// Display preferences are scoped to the signed-in TABANG account. The same
+/// browser tab can therefore be used by multiple accounts without sharing a
+/// theme or sidebar layout.
+String _accountPreferenceKey(String userId, String preference) =>
+    '$_accountPreferencePrefix$userId.$preference';
+
+int? readUserPreferenceInt(String userId, String preference) {
+  if (userId.isEmpty || preference.isEmpty) return null;
+  final raw = web.window.sessionStorage.getItem(
+    _accountPreferenceKey(userId, preference),
+  );
+  return raw == null ? null : int.tryParse(raw);
+}
+
+void writeUserPreferenceInt(
+  String userId,
+  String preference,
+  int value,
+) {
+  if (userId.isEmpty || preference.isEmpty) return;
+  web.window.sessionStorage.setItem(
+    _accountPreferenceKey(userId, preference),
+    value.toString(),
+  );
 }
 
 /// A new browser navigation starts at Login and Home. A true reload is
