@@ -233,19 +233,20 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     }
   }
 
-  Future<void> _removeDocument(String kind) async {
+  Future<bool> _removeDocument(String kind) async {
     final selected = _selectedDocuments[kind];
     if (selected != null) {
+      if (!mounted) return false;
       setState(() {
         _selectedDocuments.remove(kind);
         _error = '${kind == 'government_id' ? 'Government/school ID' : 'PRC donor card'} removed from this draft.';
         _statusIsError = false;
       });
-      return;
+      return true;
     }
 
     final matching = _savedDocuments.where((document) => document.kind == kind);
-    if (matching.isEmpty) return;
+    if (matching.isEmpty) return false;
     final document = matching.first;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -264,14 +265,14 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) return false;
     final backend = AppRepository.supabase;
     if (backend == null) {
       setState(() {
         _statusIsError = true;
         _error = 'The document service is unavailable.';
       });
-      return;
+      return false;
     }
     setState(() {
       _submitting = true;
@@ -290,6 +291,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         _statusIsError = false;
         _error = '${document.fileName} removed. Upload a replacement if it is still required.';
       });
+      return true;
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -297,6 +299,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         _statusIsError = true;
         _error = 'Could not remove ${document.fileName}: $error';
       });
+      return false;
     }
   }
 
@@ -330,6 +333,9 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           builder: (_) => TabangPdfPreviewPage(
             title: fileName,
             buildBytes: () async => pdfBytes,
+            onRemove: widget.application?.status == DonorApplicationStatus.verified
+                ? null
+                : () => _removeDocument(kind),
           ),
         ),
       );
