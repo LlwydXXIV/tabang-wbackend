@@ -1130,8 +1130,8 @@ class _ChatPageState extends State<ChatPage> {
                                           if (!mine)
                                             Text(
                                               senderRoleLabel == null
-                                                  ? message.senderAlias
-                                                  : '${message.senderAlias} · $senderRoleLabel',
+                                                  ? _senderLabel(message)
+                                                  : '${_senderLabel(message)} · $senderRoleLabel',
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .labelSmall
@@ -1299,6 +1299,23 @@ class _ChatPageState extends State<ChatPage> {
   UserRole? _otherRole(ChatThread thread) =>
       thread.isGroup ? null : _roleForUser(_otherId(thread));
 
+  String _senderLabel(ChatMessage message) {
+    if (!widget.staffRoomOnly ||
+        !widget.user.role.isAdminSide ||
+        message.sentAsChapter) {
+      return _senderLabel(message);
+    }
+    if (message.senderId == widget.user.id) return widget.user.alias;
+    final contact = _liveContactsById[message.senderId];
+    if (contact?.role.isAdminSide == true &&
+        contact!.alias.trim().isNotEmpty) {
+      return contact.alias;
+    }
+    final localUser = _repo.userById(message.senderId);
+    if (localUser?.role.isAdminSide == true) return localUser!.alias;
+    return _senderLabel(message);
+  }
+
   String? _staffRoleLabel(UserRole? role) {
     if (role == UserRole.admin) return 'Admin';
     if (role == UserRole.staff) return 'Staff';
@@ -1313,6 +1330,15 @@ class _ChatPageState extends State<ChatPage> {
   String _displayName(ChatThread thread) {
     if (thread.isGroup) return thread.groupName ?? 'Group';
     if (_isChapter(thread)) return TabangRepository.chapterName;
+    if (widget.staffRoomOnly && widget.user.role.isAdminSide) {
+      final contact = _liveContactForThread(thread);
+      if (contact?.role.isAdminSide == true &&
+          contact!.alias.trim().isNotEmpty) {
+        return contact.alias;
+      }
+      final localUser = _otherUser(thread);
+      if (localUser?.role.isAdminSide == true) return localUser!.alias;
+    }
     final other = _otherUser(thread);
     if (thread.identityRevealed && other != null) return other.fullName;
     return _otherAlias(thread);
@@ -1787,7 +1813,7 @@ class _ChatPageState extends State<ChatPage> {
                       last == null
                           ? 'No messages yet'
                           : thread.isGroup
-                          ? '${last.senderAlias}: ${last.text}'
+                          ? '${_senderLabel(last)}: ${last.text}'
                           : last.text,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -2386,8 +2412,8 @@ class _ChatPageState extends State<ChatPage> {
                       chapterIdentity
                           ? TabangRepository.chapterName
                           : staffIdentity
-                          ? '${message.senderAlias} · ${senderRole!.label}'
-                          : message.senderAlias,
+                          ? '${_senderLabel(message)} · ${senderRole!.label}'
+                          : _senderLabel(message),
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
