@@ -2818,7 +2818,7 @@ class SupabaseRepository {
     String requestId, {
     required String actorId,
   }) async {
-    final result = await rpc(
+    final result = await rpc.call(
       'undo_reject_request',
       params: {'p_request_id': requestId},
     );
