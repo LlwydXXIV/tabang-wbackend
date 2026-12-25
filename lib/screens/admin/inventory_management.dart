@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:printing/printing.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +21,7 @@ import '../../widgets/request_list_card.dart';
 import '../../widgets/request_review_dialogs.dart';
 import '../../widgets/user_record_dialog.dart';
 import '../../widgets/tabang_dropdown.dart';
+import '../../widgets/tabang_pdf_preview_page.dart';
 
 /// Booked-slot states staff can filter by. Closed and fulfilled slots remain
 /// visible so the complete appointment history is explicit.
@@ -266,93 +271,6 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     await widget.onRequestChanged?.call();
   }
 
-  Widget _inventoryExportButton(
-    BuildContext context, {
-    required String title,
-    required String fileName,
-    required List<List<TabangPdfField>> records,
-  }) {
-    final missing = records
-        .expand(missingRequiredTabangPdfFields)
-        .toSet()
-        .toList(growable: false);
-    final canExport = records.isNotEmpty && missing.isEmpty;
-    final message = records.isEmpty
-        ? 'There are no records to export.'
-        : missing.isEmpty
-        ? 'All required information is present. Filters do not limit this export.'
-        : 'Print / Save PDF is disabled. Missing: ${missing.join(', ')}.';
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Tooltip(
-            message: message,
-            child: OutlinedButton.icon(
-              onPressed: canExport
-                  ? () => _printInventoryRecords(
-                        context,
-                        title: title,
-                        fileName: fileName,
-                        records: records,
-                      )
-                  : null,
-              icon: const Icon(Icons.print_outlined, size: 16),
-              label: const Text('Print / Save PDF'),
-            ),
-          ),
-          if (!canExport)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                records.isEmpty
-                    ? 'No records to export.'
-                    : 'PDF unavailable. Missing: ${missing.take(4).join(', ')}'
-                          '${missing.length > 4 ? '…' : '.'}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: TextStyle(fontSize: 11, color: context.textMuted),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _printInventoryRecords(
-    BuildContext context, {
-    required String title,
-    required String fileName,
-    required List<List<TabangPdfField>> records,
-  }) async {
-    final fields = <TabangPdfField>[];
-    for (var index = 0; index < records.length; index++) {
-      fields.add(
-        TabangPdfField(
-          'Record',
-          '${index + 1} of ${records.length}',
-          requiredForExport: false,
-        ),
-      );
-      fields.addAll(records[index]);
-    }
-    try {
-      await printTabangFormPdf(
-        title: title,
-        subtitle: 'Staff inventory register · ${records.length} records',
-        fileName: fileName,
-        fields: fields,
-      );
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(content: Text('Could not prepare PDF: $error')),
-      );
-    }
-  }
-
   Future<void> _changeUnitStatus(BloodUnit unit, UnitStatus status) async {
     try {
       if (AppRepository.isLive) {
@@ -435,7 +353,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               title: 'Inventory & requests',
               subtitle: 'Manage blood units, monitor expiry, and work the request queue.',
               actions: [
-                if (widget.currentUser.role.canManageInventory)
+                if (_tab == 0 && widget.currentUser.role.canManageInventory)
                   FilledButton.icon(
                     onPressed: () => _showAddUnitDialog(context),
                     icon: const Icon(Icons.add, size: 15),
@@ -453,7 +371,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: _tabStrip(context)),
-                if (widget.currentUser.role.canManageInventory) ...[
+                if (_tab == 0 && widget.currentUser.role.canManageInventory) ...[
                   const SizedBox(width: TabangSpace.md),
                   FilledButton.icon(
                     onPressed: () => _showAddUnitDialog(context),
@@ -588,13 +506,6 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _inventoryExportButton(
-          context,
-          title: 'Blood unit inventory',
-          fileName: 'tabang-blood-unit-inventory.pdf',
-          records: allUnits.map(bloodUnitPdfFields).toList(growable: false),
-        ),
-        const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
           filters: [
             TabangDropdown<BloodType?>(
@@ -945,6 +856,15 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           ),
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () => _openUnitPdf(context, unit),
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+            label: Text(
+              missingRequiredTabangPdfFields(bloodUnitPdfFields(unit)).isEmpty
+                  ? 'Print / Save PDF'
+                  : 'Preview PDF',
+            ),
+          ),
           if (widget.currentUser.role.canManageInventory &&
               unit.reservedBy != null)
             TextButton(
@@ -1034,6 +954,29 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     );
   }
 
+  Future<void> _openUnitPdf(BuildContext context, BloodUnit unit) async {
+    final missing = missingRequiredTabangPdfFields(bloodUnitPdfFields(unit));
+    if (missing.isNotEmpty) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TabangPdfPreviewPage(
+            title: 'Blood unit · ${unit.barcode}',
+            buildBytes: () => buildBloodUnitPdfBytes(unit),
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      await printBloodUnitPdf(unit);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not prepare blood-unit PDF: $error')),
+      );
+    }
+  }
+
   Widget _detail(BuildContext context, String label, String value) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 7),
@@ -1088,13 +1031,6 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _inventoryExportButton(
-          context,
-          title: 'Blood request register',
-          fileName: 'tabang-blood-requests.pdf',
-          records: all.map(bloodRequestPdfFields).toList(growable: false),
-        ),
-        const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
           filters: [
             _bloodTypeDropdown(
@@ -1312,9 +1248,34 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final requester = _userById(request.requesterId);
     final canAct = widget.currentUser.role.canFulfillRequests;
 
+    final reviewedDocumentKeys = <String>{};
+    var requestInformationConfirmed = false;
+
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final documentKey = (RequestDocument document) =>
+              '${document.kind}::${document.fileName}';
+          final missingFields = missingRequiredTabangPdfFields(
+            bloodRequestDetailPdfFields(request, requester: requester),
+          );
+          final missingDocuments = RequestDocuments.required.where((kind) =>
+            !request.documents.any((document) =>
+              document.kind == kind && document.hasPreview,
+            ),
+          ).toList(growable: false);
+          final unreviewedDocuments = RequestDocuments.required.where((kind) {
+            final document = request.documents.where((item) =>
+              item.kind == kind && item.hasPreview,
+            ).firstOrNull;
+            return document == null || !reviewedDocumentKeys.contains(documentKey(document));
+          }).toList(growable: false);
+          final readyForExport = missingFields.isEmpty &&
+              missingDocuments.isEmpty &&
+              unreviewedDocuments.isEmpty &&
+              requestInformationConfirmed;
+          return AlertDialog(
         title: Row(
           children: [
             BloodTypeChip(request.bloodType, size: 32),
@@ -1367,10 +1328,21 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   'Requested',
                   formatDateTime(request.createdAt),
                 ),
-                _detail(
-                  dialogContext,
-                  'Requested by',
-                  requester?.alias ?? 'Unknown requester',
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (readyForExport) ...[
+                      const Icon(Icons.verified_rounded, color: TabangColors.success, size: 17),
+                      const SizedBox(width: 6),
+                    ],
+                    Expanded(
+                      child: _detail(
+                        dialogContext,
+                        'Requested by',
+                        requester?.alias ?? 'Unknown requester',
+                      ),
+                    ),
+                  ],
                 ),
                 if (request.scheduledFor != null)
                   _detail(
@@ -1402,7 +1374,50 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   documents: request.documents,
                   currentUser: widget.currentUser,
                   dense: true,
+                  isDocumentReviewed: (document) =>
+                      reviewedDocumentKeys.contains(documentKey(document)),
+                  onReviewChanged: (document, reviewed) {
+                    setDialogState(() {
+                      if (reviewed) {
+                        reviewedDocumentKeys.add(documentKey(document));
+                      } else {
+                        reviewedDocumentKeys.remove(documentKey(document));
+                      }
+                    });
+                  },
                 ),
+                const SizedBox(height: TabangSpace.sm),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: requestInformationConfirmed,
+                  onChanged: (value) => setDialogState(
+                    () => requestInformationConfirmed = value ?? false,
+                  ),
+                  title: const Text('I reviewed and confirmed all request and requester information.'),
+                  subtitle: const Text('Only check this after comparing the details with the submitted form.'),
+                ),
+                if (!readyForExport) ...[
+                  Text(
+                    'PDF is preview-only. Complete the following first:',
+                    style: TextStyle(
+                      color: dialogContext.textColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final item in [
+                    ...missingFields,
+                    ...missingDocuments.map((kind) => 'Required document: $kind'),
+                    ...unreviewedDocuments.map((kind) => 'Review and confirm: $kind'),
+                    if (!requestInformationConfirmed) 'Confirm request and requester information review',
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text('• $item', style: TextStyle(fontSize: 11.5, color: dialogContext.textMuted)),
+                    ),
+                ],
                 const SizedBox(height: TabangSpace.sm),
                 Text(
                   'Donor responses',
@@ -1524,6 +1539,45 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           ),
         ),
         actions: [
+          OutlinedButton.icon(
+            onPressed: () async {
+              try {
+                final bytes = await _buildRequestPdfPacket(
+                  request,
+                  requester,
+                  missing: [
+                    ...missingFields,
+                    ...missingDocuments.map((kind) => 'Required document: $kind'),
+                    ...unreviewedDocuments.map((kind) => 'Review and confirm: $kind'),
+                    if (!requestInformationConfirmed) 'Request information review not confirmed',
+                  ],
+                );
+                if (!dialogContext.mounted) return;
+                if (readyForExport) {
+                  await Printing.layoutPdf(
+                    name: 'tabang-request-${request.id}.pdf',
+                    onLayout: (_) async => bytes,
+                  );
+                } else {
+                  await Navigator.of(dialogContext).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TabangPdfPreviewPage(
+                        title: 'Request ${request.id} · preview only',
+                        buildBytes: () async => bytes,
+                      ),
+                    ),
+                  );
+                }
+              } catch (error) {
+                if (!dialogContext.mounted) return;
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  TabangSnackBar(content: Text('Could not build request PDF: $error')),
+                );
+              }
+            },
+            icon: Icon(readyForExport ? Icons.print_outlined : Icons.preview_outlined, size: 16),
+            label: Text(readyForExport ? 'Print / Save PDF' : 'Preview PDF'),
+          ),
           if (requester != null)
             TextButton(
               onPressed: () => showUserRecordDialog(dialogContext, requester),
@@ -1568,8 +1622,67 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               child: const Text('Mark fulfilled'),
             ),
         ],
+      );
+        },
       ),
     );
+  }
+
+  Future<Uint8List> _buildRequestPdfPacket(
+    BloodRequest request,
+    AppUser? requester, {
+    required List<String> missing,
+  }) async {
+    final fields = [
+      ...bloodRequestDetailPdfFields(request, requester: requester),
+      TabangPdfField(
+        'Review completeness',
+        missing.isEmpty ? 'All requirements reviewed and confirmed' : 'Preview only · incomplete',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Missing / unconfirmed requirements',
+        missing.isEmpty ? 'None' : missing.join('; '),
+        requiredForExport: false,
+      ),
+    ];
+    final cover = await buildTabangFormPdfBytes(
+      title: 'TABANG Blood Request Packet',
+      subtitle: 'Request ${request.id} · requester details and attached documents follow',
+      fields: fields,
+    );
+    final attachmentPdfs = <Uint8List>[];
+    for (final document in request.documents) {
+      Uint8List? bytes = document.bytes;
+      if (bytes == null && document.storagePath != null) {
+        final backend = AppRepository.supabase;
+        if (backend == null) throw StateError('The document service is unavailable.');
+        bytes = await backend.downloadRequestDocument(document.storagePath!);
+      }
+      if (bytes == null && document.previewAsset != null) {
+        final asset = await rootBundle.load(document.previewAsset!);
+        bytes = asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes);
+      }
+      if (bytes == null || bytes.isEmpty) {
+        if (RequestDocuments.required.contains(document.kind)) {
+          throw StateError('The required attachment "${document.kind}" could not be loaded.');
+        }
+        continue;
+      }
+      final lower = document.fileName.toLowerCase();
+      if (lower.endsWith('.pdf')) {
+        attachmentPdfs.add(bytes);
+      } else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) {
+        attachmentPdfs.add(await buildImageAttachmentPdfBytes(
+          bytes: bytes,
+          fileName: document.fileName,
+        ));
+      } else {
+        throw UnsupportedError('Unsupported attachment format: ${document.fileName}');
+      }
+    }
+    if (attachmentPdfs.isEmpty) return cover;
+    return mergeTabangPdfPacket(coverPdf: cover, attachmentPdfs: attachmentPdfs);
   }
 
   /// Closes out a request once the donation is recorded — the same action the
@@ -1811,13 +1924,6 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _inventoryExportButton(
-          context,
-          title: 'Booked blood-bank slots',
-          fileName: 'tabang-booked-slots.pdf',
-          records: all.map(bookedSlotPdfFields).toList(growable: false),
-        ),
-        const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
           filters: [
             _bloodTypeDropdown(
