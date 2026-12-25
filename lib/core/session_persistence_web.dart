@@ -7,6 +7,7 @@ import 'package:web/web.dart' as web;
 /// Unlike localStorage, sessionStorage survives reloads but is cleared when
 /// the browser tab/session is closed.
 const _supabaseSessionKey = 'sb-wjmjicuoeazjpjjkrnmt-auth-token';
+const _tabSessionMarker = 'tabang-authenticated-tab-v1';
 const _navigationPrefix = 'tabang.navigation.';
 const _accountPreferencePrefix = 'tabang.account-preferences.';
 
@@ -85,9 +86,23 @@ void prepareAppSessionForLaunch(Uri uri) {
       uri.queryParameters.containsKey('code') ||
       uri.fragment.contains('access_token=') ||
       uri.fragment.contains('refresh_token=');
+
+  // A newly opened tab can inherit a copy of its opener's sessionStorage.
+  // window.name is scoped to the browsing context and survives a reload, so
+  // it distinguishes that new tab from a refresh of the existing TABANG tab.
+  final isExistingTab = web.window.name == _tabSessionMarker;
+  if (!isExistingTab) {
+    web.window.name = _tabSessionMarker;
+    if (hasAuthCallback) return;
+    web.window.sessionStorage.removeItem(_supabaseSessionKey);
+    clearAppShellNavigationState();
+    return;
+  }
+
   if (hasAuthCallback || _isBrowserReload()) return;
 
-  // Supabase uses this sessionStorage key through _BrowserSessionLocalStorage.
+  // A fresh navigation in this tab starts at Login and Home. A true reload
+  // retains the current session and selected tab.
   web.window.sessionStorage.removeItem(_supabaseSessionKey);
   clearAppShellNavigationState();
 }
