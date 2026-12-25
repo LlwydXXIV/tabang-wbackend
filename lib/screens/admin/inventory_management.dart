@@ -269,7 +269,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   }
 
   Future<void> _reloadLiveInventory() async {
-    await widget.onRequestChanged?.call();
+    widget.onRequestChanged?.call();
   }
 
   Future<void> _changeUnitStatus(BloodUnit unit, UnitStatus status) async {
