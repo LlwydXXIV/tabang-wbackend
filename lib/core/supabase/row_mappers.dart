@@ -655,6 +655,7 @@ class RowMappers {
       proposedById: row['proposed_by'] as String?,
       reviewedById: row['reviewed_by'] as String?,
       reviewNote: row['review_note'] as String?,
+      description: row['description'] as String?,
     );
   }
 
