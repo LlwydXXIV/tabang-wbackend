@@ -2100,7 +2100,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
           donorApplication != null)
         OutlinedButton.icon(
           onPressed: () => _editDonorApplication(context, donorApplication),
-          icon: const Icon(Icons.edit_document, size: 14),
+          icon: const Icon(Icons.assignment_outlined, size: 14),
           label: const Text('Edit donor registration'),
         ),
       if (canPrintMemberDocuments(widget.currentUser.role))
