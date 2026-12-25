@@ -574,6 +574,52 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       return;
     }
 
+    final useImage = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Preview drive thumbnail'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(TabangRadius.md),
+                child: Image.memory(
+                  bytes,
+                  width: double.infinity,
+                  height: 190,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox(
+                    height: 190,
+                    child: Center(child: Text('Image preview unavailable')),
+                  ),
+                ),
+              ),
+              const SizedBox(height: TabangSpace.sm),
+              Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: dialogContext.textMuted)),
+              const SizedBox(height: 4),
+              const Text('This image will replace the current public drive thumbnail.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.check, size: 16),
+            label: const Text('Use this thumbnail'),
+          ),
+        ],
+      ),
+    );
+    if (useImage != true || !mounted) return;
+
     setState(() => _busyDriveIds.add(drive.id));
     String? uploadedPath;
     var attached = false;
