@@ -361,6 +361,29 @@ List<TabangPdfField> bloodRequestPdfFields(BloodRequest request) => [
   ),
 ];
 
+/// Builds a staff request packet whose required-document fields remain blank
+/// until each attached file has been opened and explicitly confirmed.
+List<TabangPdfField> bloodRequestReviewPacketFields(
+  BloodRequest request, {
+  AppUser? requester,
+  List<RequestDocument>? documents,
+  Set<String> reviewedDocumentKinds = const <String>{},
+}) {
+  const prefix = 'Required document: ';
+  return bloodRequestDetailPdfFields(
+    request,
+    requester: requester,
+    documents: documents,
+  ).map((field) {
+    if (!field.label.startsWith(prefix)) return field;
+    final kind = field.label.substring(prefix.length);
+    if (!reviewedDocumentKinds.contains(kind)) {
+      return TabangPdfField(field.label, '');
+    }
+    return field;
+  }).toList(growable: false);
+}
+
 /// Request PDF fields include the requester profile shown in staff details.
 List<TabangPdfField> bloodRequestDetailPdfFields(
   BloodRequest request, {
