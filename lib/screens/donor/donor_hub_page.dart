@@ -133,11 +133,11 @@ class _DonorHubPageState extends State<DonorHubPage> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _registerAsDonor() async {
+  Future<void> _registerAsDonor({DonorApplication? application}) async {
     if (_liveMode &&
         !await showInternetRequiredDialog(
           context,
-          action: 'submit your donor registration for chapter review',
+          action: 'submit or update your donor registration for chapter review',
         )) {
       return;
     }
@@ -145,6 +145,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
     final submitted = await showDonorRegistrationDialog(
       context,
       _liveUser ?? widget.user,
+      application: application,
     );
     if (!mounted || !submitted) return;
     if (_liveMode) await _loadLiveState();
@@ -173,6 +174,39 @@ class _DonorHubPageState extends State<DonorHubPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _cancelDonorRegistration(DonorApplication application) async {
+    final confirmed = await confirmAction(
+      context,
+      title: 'Cancel donor registration?',
+      message: 'This withdraws the unapproved application. You can submit a new registration later.',
+      confirmLabel: 'Cancel registration',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      if (_liveMode) {
+        final backend = AppRepository.supabase;
+        if (backend == null ||
+            !await backend.cancelDonorApplication(application.id)) {
+          throw StateError('The application is no longer cancellable.');
+        }
+        await _loadLiveState();
+      } else {
+        final cancelled = _repo.cancelDonorApplication(widget.user.id);
+        if (!cancelled) throw StateError('The application is no longer cancellable.');
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(content: Text('Donor registration cancelled.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not cancel registration: $error')),
+      );
+    }
   }
 
   @override
@@ -566,12 +600,21 @@ class _DonorHubPageState extends State<DonorHubPage> {
     DonorApplication? application,
   ) {
     final status = application?.status ?? DonorApplicationStatus.pending;
-    final tone = switch (status) {
-      DonorApplicationStatus.verified => Tone.success,
-      DonorApplicationStatus.rejected => Tone.danger,
-      DonorApplicationStatus.documentsRequested => Tone.info,
-      DonorApplicationStatus.pending => Tone.warning,
-    };
+    final cancelled = application?.isCancelled ?? false;
+    final tone = cancelled
+        ? Tone.neutral
+        : switch (status) {
+            DonorApplicationStatus.verified => Tone.success,
+            DonorApplicationStatus.rejected => Tone.danger,
+            DonorApplicationStatus.documentsRequested => Tone.info,
+            DonorApplicationStatus.pending => Tone.warning,
+          };
+    final statusLabel = cancelled ? 'Cancelled' : status.label;
+    final canEdit = !cancelled &&
+        (status == DonorApplicationStatus.pending ||
+            status == DonorApplicationStatus.documentsRequested);
+    final canRestart = application == null || cancelled ||
+        status == DonorApplicationStatus.rejected;
     final documents = application?.requestedDocuments ?? const <String>[];
 
     return SurfaceCard(
@@ -598,7 +641,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
                   ),
                 ),
               ),
-              StatusPill(status.label, tone: tone, dense: true),
+              StatusPill(statusLabel, tone: tone, dense: true),
             ],
           ),
           const SizedBox(height: TabangSpace.sm),
@@ -606,6 +649,8 @@ class _DonorHubPageState extends State<DonorHubPage> {
             application == null
                 ? 'No registration form is on file yet. Fill it up so chapter '
                       'staff can review your details before your first donation.'
+                : cancelled
+                ? 'You cancelled this unapproved registration. You can start a new one when ready.'
                 : 'Form ${application.id} submitted '
                       '${formatRelative(application.submittedAt)}. Chapter staff '
                       'verifies your blood card in person; your profile joins the '
@@ -722,20 +767,42 @@ class _DonorHubPageState extends State<DonorHubPage> {
             ),
           ],
           const SizedBox(height: TabangSpace.md),
-          SizedBox(
-            width: double.infinity,
-            child: application == null
-                ? FilledButton.icon(
-                    onPressed: _registerAsDonor,
-                    icon: const Icon(Icons.how_to_reg_outlined, size: 17),
-                    label: const Text('Start donor registration'),
-                  )
-                : OutlinedButton.icon(
-                    onPressed: _registerAsDonor,
-                    icon: const Icon(Icons.refresh_outlined, size: 17),
-                    label: const Text('Update my registration'),
-                  ),
-          ),
+          if (canRestart)
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _registerAsDonor,
+                icon: const Icon(Icons.how_to_reg_outlined, size: 17),
+                label: Text(cancelled || status == DonorApplicationStatus.rejected
+                    ? 'Start a new registration'
+                    : 'Start donor registration'),
+              ),
+            ),
+          if (canEdit) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _registerAsDonor(application: application),
+                icon: const Icon(Icons.edit_outlined, size: 17),
+                label: const Text('Update my registration'),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => _cancelDonorRegistration(application!),
+                icon: const Icon(Icons.cancel_outlined, size: 16),
+                label: const Text('Cancel registration'),
+                style: TextButton.styleFrom(foregroundColor: TabangColors.danger),
+              ),
+            ),
+          ],
+          if (application != null && !cancelled &&
+              status == DonorApplicationStatus.verified)
+            const Text(
+              'This registration is approved and locked for community editing. Ask chapter staff to correct verified information.',
+              style: TextStyle(fontSize: 11.5, height: 1.4),
+            ),
         ],
       ),
     );
