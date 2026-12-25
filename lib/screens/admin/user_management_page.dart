@@ -8,6 +8,7 @@ import '../../core/auth.dart';
 import '../../core/eligibility.dart';
 import '../../core/document_permissions.dart';
 import '../../core/models.dart';
+import '../../core/manila_calendar.dart';
 import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -1538,24 +1539,43 @@ class _UserManagementPageState extends State<UserManagementPage> {
                     if (hasCard)
                       TextField(controller: cardNumber, decoration: const InputDecoration(labelText: 'PRC donor card number')),
                     const SizedBox(height: TabangSpace.sm),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final today = DateUtils.dateOnly(DateTime.now());
-                        final minimumVisit = today.add(const Duration(days: 1));
-                        final initialVisit = preferredVisit == null ||
-                                DateUtils.dateOnly(preferredVisit!).isBefore(today)
-                            ? minimumVisit
-                            : DateUtils.dateOnly(preferredVisit!);
-                        final picked = await showDatePicker(
-                          context: dialogContext,
-                          initialDate: initialVisit,
-                          firstDate: today,
-                          lastDate: today.add(const Duration(days: 120)),
-                        );
-                        if (picked != null) setDialogState(() => preferredVisit = picked);
-                      },
-                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                      label: Text(preferredVisit == null ? 'Set preferred visit' : 'Visit: ${formatDate(preferredVisit!)}'),
+                    Wrap(
+                      spacing: TabangSpace.sm,
+                      runSpacing: TabangSpace.xs,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final today = manilaToday();
+                            final existingVisit = preferredVisit;
+                            final initialVisit = existingVisit == null ||
+                                    isBeforeManilaToday(existingVisit)
+                                ? today
+                                : DateUtils.dateOnly(existingVisit);
+                            final picked = await showDatePicker(
+                              context: dialogContext,
+                              initialDate: initialVisit,
+                              firstDate: today,
+                              lastDate: today.add(const Duration(days: 120)),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => preferredVisit = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                          label: Text(
+                            preferredVisit == null
+                                ? 'Set preferred visit'
+                                : 'Visit: ${formatDate(preferredVisit!)}',
+                          ),
+                        ),
+                        if (preferredVisit != null)
+                          TextButton.icon(
+                            onPressed: () =>
+                                setDialogState(() => preferredVisit = null),
+                            icon: const Icon(Icons.close, size: 15),
+                            label: const Text('Clear date'),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     TextField(controller: note, maxLines: 3, maxLength: 1000, decoration: const InputDecoration(labelText: 'Applicant note')),
