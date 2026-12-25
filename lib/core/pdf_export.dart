@@ -351,6 +351,24 @@ List<TabangPdfField> bookedSlotPdfFields(BloodRequest request) => [
   ),
 ];
 
+/// Booked-slot packet fields include the requester profile and required files,
+/// but require an actual selected slot time.
+List<TabangPdfField> bookedSlotDetailPdfFields(
+  BloodRequest request, {
+  AppUser? requester,
+  List<RequestDocument>? documents,
+}) => [
+  ...bloodRequestDetailPdfFields(
+    request,
+    requester: requester,
+    documents: documents,
+  ).where((field) => field.label != 'Booked slot'),
+  TabangPdfField(
+    'Booked slot',
+    request.scheduledFor?.toLocal().toString() ?? '',
+  ),
+];
+
 /// Required and optional fields that appear in a member-profile PDF.
 List<TabangPdfField> memberProfilePdfFields(AppUser user) => [
   TabangPdfField(
