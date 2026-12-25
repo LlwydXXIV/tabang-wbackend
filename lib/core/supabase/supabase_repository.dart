@@ -986,6 +986,18 @@ class SupabaseRepository {
         .remove([document.storagePath]);
   }
 
+  Future<DonorApplication> adminCreateDonorApplication({
+    required String userId,
+  }) async {
+    final result = await rpc.call(
+      'admin_create_donor_application',
+      params: {'p_user_id': userId},
+    );
+    return RowMappers.donorApplicationFromRow(
+      _singleRpcRow(result, 'admin_create_donor_application'),
+    );
+  }
+
   Future<bool> adminUpdateDonorApplication({
     required String applicationId,
     required bool hasExistingCard,
