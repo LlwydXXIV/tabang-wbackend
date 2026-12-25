@@ -95,6 +95,18 @@ void main() {
       );
     });
 
+    test('empty document bytes do not count as a preview', () {
+      final emptyDocument = RequestDocument(
+        kind: 'Hospital request',
+        fileName: 'request.pdf',
+        bytes: Uint8List(0),
+      );
+      expect(
+        canPrintRequestDocument(member(UserRole.staff), emptyDocument),
+        isFalse,
+      );
+    });
+
     test('community users cannot print private request documents', () {
       expect(canPrintRequestDocument(member(UserRole.user), document), isFalse);
       expect(canPrintRequestDocument(member(UserRole.donor), document), isFalse);
