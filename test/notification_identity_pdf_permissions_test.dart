@@ -116,19 +116,24 @@ void main() {
       cardNumber: cardNumber,
     );
 
-    DonorRegistrationDocument document(String kind) =>
-        DonorRegistrationDocument(
-          id: 'document-$kind',
-          userId: applicant.id,
-          kind: kind,
-          fileName: '$kind.pdf',
-          storagePath: '${applicant.id}/$kind.pdf',
-          mimeType: 'application/pdf',
-          sizeBytes: 1024,
-          uploadedBy: applicant.id,
-          createdAt: submittedAt,
-          updatedAt: submittedAt,
-        );
+    DonorRegistrationDocument document(
+      String kind, {
+      String? userId,
+    }) {
+      final ownerId = userId ?? applicant.id;
+      return DonorRegistrationDocument(
+        id: 'document-$kind',
+        userId: ownerId,
+        kind: kind,
+        fileName: '$kind.pdf',
+        storagePath: '$ownerId/$kind.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1024,
+        uploadedBy: ownerId,
+        createdAt: submittedAt,
+        updatedAt: submittedAt,
+      );
+    }
 
     test('unknown blood type is not a blocker because chapter screening determines it', () {
       final applicantWithoutKnownType = AppUser(
@@ -151,7 +156,9 @@ void main() {
         status: DonorApplicationStatus.pending,
         hasExistingCard: false,
       );
-      final documents = [document('government_id')];
+      final documents = [
+        document('government_id', userId: applicantWithoutKnownType.id),
+      ];
 
       expect(
         missingDonorApplicationInformation(
