@@ -1911,6 +1911,16 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
+  DonorApplication? _applicationForUser(String userId) {
+    final applications = AppRepository.isLive
+        ? _liveApplications
+        : _repo.donorApplications;
+    for (final application in applications) {
+      if (application.userId == userId) return application;
+    }
+    return null;
+  }
+
   Widget _buildUserCard(BuildContext context, AppUser user) {
     final eligibility = EligibilityEngine.evaluate(user);
     final isDonor = user.role == UserRole.donor;
@@ -2076,8 +2086,23 @@ class _UserManagementPageState extends State<UserManagementPage> {
     final mayFlag = user.id != widget.currentUser.id &&
         (!user.role.isAdminSide ||
             widget.currentUser.role == UserRole.admin);
+    final donorApplication = _applicationForUser(user.id);
     final actions = <Widget>[
       _messageButton(context, user),
+      if (_canManage(user))
+        OutlinedButton.icon(
+          onPressed: () => _editUserProfile(context, user),
+          icon: const Icon(Icons.manage_accounts_outlined, size: 14),
+          label: const Text('Edit profile'),
+        ),
+      if (AppRepository.isLive &&
+          _canManage(user) &&
+          donorApplication != null)
+        OutlinedButton.icon(
+          onPressed: () => _editDonorApplication(context, donorApplication),
+          icon: const Icon(Icons.edit_document, size: 14),
+          label: const Text('Edit donor registration'),
+        ),
       if (canPrintMemberDocuments(widget.currentUser.role))
         _memberProfilePdfAction(context, user, compact: true),
       if (mayFlag)
