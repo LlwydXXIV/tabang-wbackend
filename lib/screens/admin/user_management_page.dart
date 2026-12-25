@@ -1331,8 +1331,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   Future<bool> _previewDonorRegistrationDocument(
     BuildContext context,
-    DonorRegistrationDocument document,
-  ) async {
+    DonorRegistrationDocument document, {
+    Future<bool> Function()? onRemove,
+  }) async {
     try {
       final backend = AppRepository.supabase;
       if (backend == null) throw StateError('The document service is unavailable.');
@@ -1346,6 +1347,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
           builder: (_) => TabangPdfPreviewPage(
             title: document.fileName,
             buildBytes: () async => pdfBytes,
+            onRemove: onRemove,
           ),
         ),
       );
@@ -1538,11 +1540,17 @@ class _UserManagementPageState extends State<UserManagementPage> {
                     const SizedBox(height: TabangSpace.sm),
                     OutlinedButton.icon(
                       onPressed: () async {
+                        final today = DateUtils.dateOnly(DateTime.now());
+                        final minimumVisit = today.add(const Duration(days: 1));
+                        final initialVisit = preferredVisit == null ||
+                                DateUtils.dateOnly(preferredVisit!).isBefore(today)
+                            ? minimumVisit
+                            : DateUtils.dateOnly(preferredVisit!);
                         final picked = await showDatePicker(
                           context: dialogContext,
-                          initialDate: preferredVisit ?? DateTime.now().add(const Duration(days: 1)),
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(const Duration(days: 120)),
+                          initialDate: initialVisit,
+                          firstDate: today,
+                          lastDate: today.add(const Duration(days: 120)),
                         );
                         if (picked != null) setDialogState(() => preferredVisit = picked);
                       },
@@ -1947,8 +1955,28 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                         await _previewDonorRegistrationDocument(
                                       dialogContext,
                                       document!,
+                                      onRemove: () async {
+                                        final removed =
+                                            await _removeDonorRegistrationDocument(
+                                          dialogContext,
+                                          document!,
+                                        );
+                                        if (removed && dialogContext.mounted) {
+                                          setDialogState(() {
+                                            documents.removeWhere(
+                                              (item) => item.id == document!.id,
+                                            );
+                                            reviewedDocumentIds.remove(document!.id);
+                                            previewedDocumentIds.remove(document!.id);
+                                            documentsError = null;
+                                          });
+                                        }
+                                        return removed;
+                                      },
                                     );
-                                    if (didPreview && dialogContext.mounted) {
+                                    if (didPreview &&
+                                        dialogContext.mounted &&
+                                        documents.any((item) => item.id == document!.id)) {
                                       setDialogState(
                                         () => previewedDocumentIds.add(document!.id),
                                       );
