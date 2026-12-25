@@ -1808,7 +1808,10 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
     if (result == null) return;
     setState(() {
       _pin = result.point;
-      if (result.barangay != null) _barangay = result.barangay;
+      // Replace the previous barangay with the detected one for this exact
+      // pin. If the tap falls outside Digos polygons, clear the old value
+      // instead of leaving a stale barangay behind.
+      _barangay = result.barangay ?? DigosVectorMap.barangayAt(result.point);
     });
   }
 
