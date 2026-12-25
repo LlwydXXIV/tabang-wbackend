@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:material_ui/material_ui.dart';
@@ -6,10 +9,24 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
 import '../core/models.dart';
+import '../core/pdf_export.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'tabang_pdf_preview_page.dart';
 import 'tabang_dropdown.dart';
+
+class _DonorRegistrationAttachment {
+  const _DonorRegistrationAttachment({
+    required this.bytes,
+    required this.fileName,
+    required this.mimeType,
+  });
+
+  final Uint8List bytes;
+  final String fileName;
+  final String mimeType;
+}
 
 /// Donor registration interest.
 ///
@@ -57,6 +74,8 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   DateTime? _preferredVisit;
   bool _submitting = false;
   String? _error;
+  final Map<String, _DonorRegistrationAttachment> _selectedDocuments = {};
+  List<DonorRegistrationDocument> _savedDocuments = const [];
 
   @override
   void initState() {
@@ -73,6 +92,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     } else {
       unawaited(_restoreSavedDraft());
     }
+    unawaited(_restoreSavedDocuments());
   }
 
   Future<void> _restoreSavedDraft() async {
@@ -105,6 +125,145 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     }
   }
 
+  Future<void> _restoreSavedDocuments() async {
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    try {
+      final documents = await backend.donorRegistrationDocuments(widget.user.id);
+      if (!mounted) return;
+      setState(() => _savedDocuments = documents);
+    } catch (error) {
+      debugPrint('Could not restore donor registration documents: $error');
+    }
+  }
+
+  Future<void> _pickDocument(String kind) async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+        setState(() => _error = 'Documents must be non-empty and 8 MB or smaller.');
+        return;
+      }
+      final extension = file.name.split('.').last.toLowerCase();
+      final mimeType = switch (extension) {
+        'pdf' => 'application/pdf',
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        _ => '',
+      };
+      if (mimeType.isEmpty) {
+        setState(() => _error = 'Choose a PDF, JPG, or PNG document.');
+        return;
+      }
+      setState(() {
+        _selectedDocuments[kind] = _DonorRegistrationAttachment(
+          bytes: bytes,
+          fileName: file.name,
+          mimeType: mimeType,
+        );
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not read the selected document: $error');
+    }
+  }
+
+  Future<void> _uploadSelectedDocuments() async {
+    if (_selectedDocuments.isEmpty) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) {
+      throw StateError('Connect to the chapter service before uploading documents.');
+    }
+    for (final entry in _selectedDocuments.entries.toList(growable: false)) {
+      final selected = entry.value;
+      final uploaded = await backend.uploadDonorRegistrationDocument(
+        userId: widget.user.id,
+        documentKind: entry.key,
+        fileName: selected.fileName,
+        mimeType: selected.mimeType,
+        bytes: selected.bytes,
+      );
+      if (!mounted) return;
+      setState(() {
+        _savedDocuments = [
+          ..._savedDocuments.where((item) => item.kind != uploaded.kind),
+          uploaded,
+        ];
+        _selectedDocuments.remove(entry.key);
+      });
+    }
+  }
+
+  Future<void> _previewDocument(String kind) async {
+    try {
+      Uint8List? bytes;
+      String fileName;
+      String mimeType;
+      final selected = _selectedDocuments[kind];
+      if (selected != null) {
+        bytes = selected.bytes;
+        fileName = selected.fileName;
+        mimeType = selected.mimeType;
+      } else {
+        final saved = _savedDocuments.where((item) => item.kind == kind);
+        if (saved.isEmpty) return;
+        final document = saved.first;
+        final backend = AppRepository.supabase;
+        if (backend == null) throw StateError('Document service is unavailable.');
+        bytes = await backend.downloadDonorRegistrationDocument(document.storagePath);
+        fileName = document.fileName;
+        mimeType = document.mimeType;
+      }
+      if (!mounted || bytes == null || bytes.isEmpty) return;
+      final pdfBytes = mimeType == 'application/pdf'
+          ? bytes
+          : await buildImageAttachmentPdfBytes(bytes: bytes, fileName: fileName);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TabangPdfPreviewPage(
+            title: fileName,
+            buildBytes: () async => pdfBytes,
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not preview document: $error')),
+      );
+    }
+  }
+
+  List<String> _missingRegistrationRequirements() {
+    final missing = <String>[];
+    if (_hasCard == null) missing.add('Choose whether you already have a PRC donor card');
+    if (_birthDate == null) {
+      missing.add('Date of birth');
+    } else {
+      final age = _age;
+      if (age != null &&
+          (age < EligibilityEngine.minimumAge || age > EligibilityEngine.maximumAge)) {
+        missing.add('Age must be within the chapter registration range');
+      }
+    }
+    final weight = double.tryParse(_weight.text.trim());
+    if (weight == null || weight < EligibilityEngine.minimumWeightKg) {
+      missing.add('Weight in kilograms');
+    }
+    final hasGovernmentId = _selectedDocuments.containsKey('government_id') ||
+        _savedDocuments.any((document) => document.kind == 'government_id' && document.hasPreview);
+    if (!hasGovernmentId) missing.add('Government or school ID upload');
+    return missing;
+  }
+
   Future<void> _saveDraft() async {
     final backend = AppRepository.supabase;
     if (backend == null) {
@@ -116,6 +275,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       _error = null;
     });
     try {
+      await _uploadSelectedDocuments();
       final saved = await backend.saveDonorRegistrationDraft({
         'hasExistingCard': _hasCard,
         'cardNumber': _cardNumber.text.trim(),
@@ -188,6 +348,16 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   }
 
   Future<void> _submit() async {
+    final missing = _missingRegistrationRequirements();
+    if (missing.isNotEmpty) {
+      await _saveDraft();
+      if (!mounted) return;
+      setState(() {
+        _error = 'Registration was not submitted. Your progress was saved as a draft. '
+            'Complete: ${missing.join('; ')}.';
+      });
+      return;
+    }
     if (_hasCard == null) {
       setState(() => _error = 'Choose whether you already have a donor card.');
       return;
@@ -227,6 +397,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     final liveRepository = AppRepository.supabase;
     if (liveRepository != null) {
       try {
+        await _uploadSelectedDocuments();
         await liveRepository.submitDonorApplicationLive(
           hasExistingCard: _hasCard!,
           cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
@@ -247,6 +418,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         return;
       }
     } else {
+      await _uploadSelectedDocuments();
       final application = TabangRepository.instance.submitDonorApplication(
         userId: widget.user.id,
         hasExistingCard: _hasCard!,
