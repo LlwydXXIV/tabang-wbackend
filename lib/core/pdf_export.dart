@@ -224,7 +224,12 @@ List<TabangPdfField> bloodUnitPdfFields(BloodUnit unit) => [
   TabangPdfField('Barcode', unit.barcode),
   TabangPdfField('Blood type', unit.bloodType.label),
   TabangPdfField('Component', unit.component.label),
-  TabangPdfField('Storage location', unit.storageBay),
+  TabangPdfField(
+    'Storage location',
+    unit.storageBay.trim().toLowerCase() == 'unassigned'
+        ? ''
+        : unit.storageBay,
+  ),
   TabangPdfField(
     'Inventory status',
     unit.effectiveStatus(DateTime.now()).label,
