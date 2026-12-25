@@ -958,10 +958,15 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   Future<void> _openUnitPdf(BuildContext context, BloodUnit unit) async {
     final missing = missingRequiredTabangPdfFields(bloodUnitPdfFields(unit));
     if (missing.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Preview only · Missing: ${missing.join(', ')}'),
+        ),
+      );
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => TabangPdfPreviewPage(
-            title: 'Blood unit · ${unit.barcode}',
+            title: 'Blood unit · ${unit.barcode} · preview only',
             buildBytes: () => buildBloodUnitPdfBytes(unit),
           ),
         ),
