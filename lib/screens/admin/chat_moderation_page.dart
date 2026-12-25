@@ -307,7 +307,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       return;
     }
     final controller = TextEditingController(text: initialReason ?? '');
-    final reason = await showDialog<String>(
+    final reason = await showDialogAndWaitForTransition<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text('Warn ${user.alias}?'),
@@ -1271,7 +1271,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   Future<void> _warnPerson(AppUser user, {String? initialReason}) async {
     final reason = TextEditingController(text: initialReason);
     String? error;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialogAndWaitForTransition<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
@@ -1335,10 +1335,15 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         ),
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) {
+      reason.dispose();
+      return;
+    }
+    final warningText = reason.text;
+    reason.dispose();
     final warned = _repo.warnUser(
       user.id,
-      reason: reason.text,
+      reason: warningText,
       actorId: widget.currentUser.id,
     );
     if (!mounted) return;
@@ -1839,7 +1844,8 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   void _showKeywordsDialog(BuildContext context) {
     var flag = ModerationFlag.spam;
     final controller = TextEditingController();
-    showDialog<void>(
+    unawaited(
+      showDialogAndWaitForTransition<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
@@ -1949,8 +1955,8 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
           );
         },
       ),
-    );
-  }
+      ).whenComplete(controller.dispose),
+    );  }
 
   void _showReportsDialog(BuildContext context) {
     showDialog<void>(
@@ -2230,7 +2236,8 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     );
     String? error;
 
-    showDialog<void>(
+    unawaited(
+      showDialogAndWaitForTransition<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
@@ -2326,6 +2333,6 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
           ],
         ),
       ),
-    );
-  }
+      ).whenComplete(reason.dispose),
+    );  }
 }
