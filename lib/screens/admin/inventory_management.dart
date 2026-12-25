@@ -2641,6 +2641,15 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       return;
     }
 
+    final confirmed = await confirmAction(
+      context,
+      title: 'Restore rejected request?',
+      message:
+          'This returns the request to the chapter review queue, makes its information editable again, and notifies the requester.',
+      confirmLabel: 'Restore request',
+    );
+    if (!confirmed || !context.mounted) return;
+
     var restored = false;
     try {
       if (AppRepository.isLive) {
