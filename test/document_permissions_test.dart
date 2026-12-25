@@ -107,11 +107,36 @@ void main() {
       cardNumber: cardNumber,
     );
 
-    test('complete application information permits staff export', () {
+    test('a complete form still needs its required identity attachment', () {
       final user = applicant();
       final form = application();
       expect(
+        missingDonorApplicationInformation(user, form),
+        contains('Government or school ID document'),
+      );
+      expect(
         canExportDonorApplicationPdf(UserRole.staff, user, form),
+        isFalse,
+      );
+      final identity = DonorRegistrationDocument(
+        id: 'document-1',
+        userId: user.id,
+        kind: 'government_id',
+        fileName: 'identity.pdf',
+        storagePath: '${user.id}/government_id/identity.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1200,
+        uploadedBy: user.id,
+        createdAt: DateTime(2026, 1, 2),
+        updatedAt: DateTime(2026, 1, 2),
+      );
+      expect(
+        canExportDonorApplicationPdf(
+          UserRole.staff,
+          user,
+          form,
+          documents: [identity],
+        ),
         isTrue,
       );
     });
