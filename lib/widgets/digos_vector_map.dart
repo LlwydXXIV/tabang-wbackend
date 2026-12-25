@@ -970,53 +970,23 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       },
                     ),
                     children: [
-                      if (DigosVectorMap.tilesEnabled && OfflineSyncService.instance.isOnline)
+                      if (DigosVectorMap.tilesEnabled &&
+                          OfflineSyncService.instance.isOnline)
                         // Keep the street-map imagery identical in both themes.
                         // Dark mode changes the surrounding canvas and vector
                         // overlays, not the familiar land, water and road tiles.
-                        TileLayer(
-                            // OSM-France's world-wide style, served from the
-                            // keyless mirror. Unlike the Bretagne mirror used
-                            // before, it carries street and place labels outside
-                            // France, so Digos' road names, rivers and barangay
-                            // surroundings are readable. It needs no API key and
-                            // no Referer, so the same URL works on localhost, in
-                            // a deployed build and from a phone.
-                            //
-                            // Its trunk roads are drawn in yellow, which clashed
-                            // with the app's crimson palette; the colour matrix
-                            // in [DigosMapColors.lightTileFilter] removes that
-                            // (measured: no pixel in the pane is yellow after the
-                            // filter) while keeping vegetation green and water
-                            // faintly blue.
-                            //
-                            // Esri's World Topographic basemap was the other
-                            // keyless candidate with no yellow, but at mid zooms
-                            // it renders contour lines and shaded relief over the
-                            // Digos highlands, which read as grey and swamped the
-                            // barangay fills. Carto's Positron style would also
-                            // fit, but its CDN now serves an "API KEY REQUIRED"
-                            // watermark without a key, and openstreetmap.org
-                            // tiles are Referer-gated.
-                            urlTemplate: 'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
+                        RepaintBoundary(
+                          child: TileLayer(
+                            urlTemplate:
+                                'https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png',
                             userAgentPackageName: 'ph.edu.cjc.tabang',
                             maxNativeZoom: 19,
-                            // Load one adjacent ring ahead and retain two rows
-                            // and columns of recently visible tiles. This smooths
-                            // short pans and reversals without over-prefetching.
-                            panBuffer: 1,
-                            keepBuffer: 2,
-                            // The offset is re-evaluated inside the tile builder so
-                            // it tracks the live camera during zoom animations.
-                            // Whole-tile shifts are fetched by the provider; only
-                            // the sub-tile remainder is translated here, which
-                            // keeps the oversized canvas above small even at
-                            // zoom 18. The tight tile buffers avoid fetching a
-                            // second speculative ring around the visible pane.
+                            // Keep additional decoded tiles around the viewport
+                            // so quick reversals and short pans don't wait for
+                            // the same raster tiles to be requested again.
+                            panBuffer: 2,
+                            keepBuffer: 4,
                             tileProvider: _tileProvider,
-                            // Apply only the fractional offset needed for the
-                            // shifted tile grid. Avoid per-tile filters and
-                            // compositing layers on every pan/zoom frame.
                             tileBuilder: (context, tileWidget, tile) =>
                                 Transform.translate(
                                   offset: DigosVectorMap.baseMapResidualFor(
@@ -1025,13 +995,8 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                                   ),
                                   child: tileWidget,
                                 ),
-                            // No per-tile fade animation: with many tiles loading during a
-                            // drag the animation pass was visible as stutter.
                             tileDisplay: const TileDisplay.instantaneous(),
-                            // Offline or rate-limited tiles must never break the map: the
-                            // local vector layers keep rendering over the paper background.
-                            // No floating offline banner: it covered the legend on
-                            // phones and said nothing the map itself did not.
+                          ),
                         ),
 
                       // Inverse mask: hide every tile outside Digos City and
