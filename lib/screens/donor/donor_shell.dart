@@ -57,8 +57,7 @@ class DonorShell extends StatefulWidget {
   final bool compactNav;
   final ValueChanged<bool>? onCompactNavChanged;
 
-  /// Whether the desktop rail stays pinned open. Owned by the root app so the
-  /// preference is shared with Settings and survives role changes.
+  /// Whether the desktop rail stays pinned open for the signed-in account.
   final bool railPinned;
   final ValueChanged<bool>? onRailPinnedChanged;
 
