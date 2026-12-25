@@ -164,8 +164,12 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     }
   }
 
-  /// Only an admin approves, rejects, cancels or attaches a public thumbnail.
-  bool get _isAdmin => canManageBloodDriveThumbnails(widget.currentUser.role);
+  /// Only an admin approves, rejects or cancels a public drive.
+  bool get _isAdmin => widget.currentUser.role == UserRole.admin;
+
+  /// Staff and admins may upload a drive thumbnail independently of approval.
+  bool get _canManageThumbnails =>
+      _liveMode && canManageBloodDriveThumbnails(widget.currentUser.role);
 
   /// Chapter staff and admins may propose; only admins decide.
   bool get _canPropose => widget.currentUser.role.isAdminSide;
@@ -349,6 +353,14 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               spacing: TabangSpace.sm,
               runSpacing: TabangSpace.sm,
               children: [
+                if (_canManageThumbnails)
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : () => _uploadThumbnail(drive),
+                    icon: const Icon(Icons.image_outlined, size: 16),
+                    label: Text(
+                      drive.photoAsset == null ? 'Upload thumbnail' : 'Replace thumbnail',
+                    ),
+                  ),
                 if (_isAdmin) ...[
                   FilledButton(
                     onPressed: busy ? null : () => _approve(drive),
@@ -396,15 +408,27 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               ],
             ),
             _driveFacts(context, drive),
-            if (_isAdmin) ...[
+            if (_canManageThumbnails || _isAdmin) ...[
               const SizedBox(height: TabangSpace.sm),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: busy ? null : () => _cancel(drive),
-                  icon: const Icon(Icons.event_busy_outlined, size: 16),
-                  label: const Text('Cancel drive'),
-                ),
+              Wrap(
+                spacing: TabangSpace.sm,
+                runSpacing: TabangSpace.sm,
+                children: [
+                  if (_canManageThumbnails)
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : () => _uploadThumbnail(drive),
+                      icon: const Icon(Icons.image_outlined, size: 16),
+                      label: Text(
+                        drive.photoAsset == null ? 'Upload thumbnail' : 'Replace thumbnail',
+                      ),
+                    ),
+                  if (_isAdmin)
+                    TextButton.icon(
+                      onPressed: busy ? null : () => _cancel(drive),
+                      icon: const Icon(Icons.event_busy_outlined, size: 16),
+                      label: const Text('Cancel drive'),
+                    ),
+                ],
               ),
             ],
           ],
@@ -506,6 +530,99 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   }
 
   // ---------------------------------------------------------------- actions
+
+  Future<void> _uploadThumbnail(BloodDrive drive) async {
+    if (!_canManageThumbnails || _busyDriveIds.contains(drive.id)) return;
+
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+    );
+    if (file == null || !mounted) return;
+
+    final extension = (file.extension ??
+            (file.name.contains('.') ? file.name.split('.').last : ''))
+        .toLowerCase();
+    if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text('Choose a JPG, PNG, or WebP thumbnail.'),
+        ),
+      );
+      return;
+    }
+
+    late final Uint8List bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not read the image: $error')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text('Choose a non-empty image no larger than 5 MB.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _busyDriveIds.add(drive.id));
+    String? uploadedPath;
+    var attached = false;
+    try {
+      final supabase = AppRepository.supabase;
+      if (supabase == null) {
+        throw StateError('The connected drive service is unavailable.');
+      }
+      uploadedPath = await supabase.uploadBloodDriveThumbnail(
+        driveId: drive.id,
+        bytes: bytes,
+        extension: extension,
+      );
+      await supabase.setBloodDriveThumbnail(
+        driveId: drive.id,
+        photoPath: uploadedPath,
+      );
+      attached = true;
+
+      final oldPath = drive.photoAsset;
+      if (oldPath != null &&
+          oldPath.startsWith('blood-drive-thumbnails/') &&
+          oldPath != uploadedPath) {
+        try {
+          await supabase.removeBloodDriveThumbnail(oldPath);
+        } catch (cleanupError) {
+          debugPrint('Could not remove the previous drive thumbnail: $cleanupError');
+        }
+      }
+
+      await _loadLiveDrives(showLoading: false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Thumbnail updated for "${drive.title}".')),
+      );
+    } catch (error) {
+      if (uploadedPath != null && !attached) {
+        try {
+          await AppRepository.supabase?.removeBloodDriveThumbnail(uploadedPath);
+        } catch (cleanupError) {
+          debugPrint('Could not clean up the unused drive thumbnail: $cleanupError');
+        }
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not update drive thumbnail: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busyDriveIds.remove(drive.id));
+    }
+  }
 
   Future<void> _approve(BloodDrive drive) async {
     if (!_isAdmin || _busyDriveIds.contains(drive.id)) return;
