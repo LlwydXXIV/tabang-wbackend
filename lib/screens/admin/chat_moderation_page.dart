@@ -863,63 +863,79 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     return Padding(
       padding: const EdgeInsets.only(bottom: TabangSpace.sm),
       child: SurfaceCard(
-        padding: const EdgeInsets.all(TabangSpace.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: TabangSpace.sm,
-              runSpacing: TabangSpace.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  reportedName,
-                  style: TextStyle(
-                    color: context.textColor,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                StatusPill(
-                  '@$reportedUsername',
-                  tone: Tone.info,
-                  dense: true,
-                ),
-                StatusPill(
-                  '${openReports.length} open flag${openReports.length == 1 ? '' : 's'}',
-                  tone: openReports.length >= 3 ? Tone.danger : Tone.warning,
-                  dense: true,
-                ),
-                if (reported?.status == AccountStatus.suspended)
-                  const StatusPill('Suspended', tone: Tone.danger, dense: true),
-              ],
-            ),
-            if (reported != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '${reported.stablePublicHandle} · ${reported.role.label} · ${reported.status.label}',
-                  style: TextStyle(color: context.textMuted, fontSize: 11.5),
+        padding: EdgeInsets.zero,
+        child: ExpansionTile(
+          key: PageStorageKey<String>('moderation-report-${report.reportedUserId}'),
+          initiallyExpanded: false,
+          tilePadding: const EdgeInsets.symmetric(
+            horizontal: TabangSpace.md,
+            vertical: TabangSpace.xs,
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(
+            TabangSpace.md,
+            0,
+            TabangSpace.md,
+            TabangSpace.md,
+          ),
+          title: Wrap(
+            spacing: TabangSpace.sm,
+            runSpacing: TabangSpace.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                reportedName,
+                style: TextStyle(
+                  color: context.textColor,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
+              StatusPill('@$reportedUsername', tone: Tone.info, dense: true),
+              StatusPill(
+                '${openReports.length} open flag${openReports.length == 1 ? '' : 's'}',
+                tone: openReports.length >= 3 ? Tone.danger : Tone.warning,
+                dense: true,
+              ),
+              if (reported?.status == AccountStatus.suspended)
+                const StatusPill('Suspended', tone: Tone.danger, dense: true),
+            ],
+          ),
+          subtitle: reported == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '${reported.stablePublicHandle} · ${reported.role.label} · ${reported.status.label}',
+                    style: TextStyle(
+                      color: context.textMuted,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ),
+          children: [
             if (openReports.length >= 3)
               Padding(
-                padding: const EdgeInsets.only(top: TabangSpace.xs),
-                child: Text(
-                  'Suspension threshold reached. The account should be suspended while the open flags are reviewed.',
-                  style: const TextStyle(
-                    color: TabangColors.danger,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+                padding: const EdgeInsets.only(bottom: TabangSpace.sm),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Suspension threshold reached. Review the open flags before reinstating this account.',
+                    style: const TextStyle(
+                      color: TabangColors.danger,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
-            const SizedBox(height: TabangSpace.sm),
-            Text(
-              'Reports and flags',
-              style: TextStyle(
-                color: context.textColor,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Reports and flags',
+                style: TextStyle(
+                  color: context.textColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             const SizedBox(height: TabangSpace.xs),
@@ -1013,13 +1029,16 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                   TextButton.icon(
                     onPressed: () => _liveWarnUser(
                       reported,
-                      initialReason: 'A community member submitted a report about your account.',
+                      initialReason:
+                          'A community member submitted a report about your account.',
                     ),
                     icon: const Icon(Icons.warning_amber_outlined, size: 15),
                     label: const Text('Issue warning'),
                   ),
                   TextButton.icon(
-                    onPressed: busy ? null : () => _liveToggleSuspension(reported),
+                    onPressed: busy
+                        ? null
+                        : () => _liveToggleSuspension(reported),
                     icon: Icon(
                       reported.status == AccountStatus.suspended
                           ? Icons.lock_open_outlined
