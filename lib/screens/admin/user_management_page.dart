@@ -122,9 +122,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
           _liveApplications = applications
               .where(
                 (application) =>
-                    application.status == DonorApplicationStatus.pending ||
-                    application.status ==
-                        DonorApplicationStatus.documentsRequested,
+                    !application.isCancelled &&
+                    (application.status == DonorApplicationStatus.pending ||
+                        application.status ==
+                            DonorApplicationStatus.documentsRequested),
               )
               .toList(growable: false);
           _loadError = null;
