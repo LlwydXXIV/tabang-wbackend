@@ -1571,9 +1571,6 @@ class SupabaseRepository {
     return requests;
   }
 
-  bool get publicIsStaff =>
-      currentUserRole == UserRole.staff || currentUserRole == UserRole.admin;
-
   Future<List<RequestDocument>> requestDocuments(String requestId) async {
     final rows = await _resolvedReader.select(
       'request_documents',
@@ -1661,9 +1658,6 @@ class SupabaseRepository {
     required String mimeType,
     required Uint8List bytes,
   }) async {
-    if (!publicIsStaff) {
-      throw StateError('Only chapter staff can update request documents.');
-    }
     if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
       throw ArgumentError('Choose a non-empty file no larger than 8 MB.');
     }
