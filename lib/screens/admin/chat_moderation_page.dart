@@ -840,12 +840,10 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   Widget _liveReportCard(UserReport report) {
     final reported = _liveUserById(report.reportedUserId);
     final reporterTarget = _liveUserById(report.reporterId);
-    final reporterCount = _liveUserReports
+    final openFlagCount = _liveUserReports
         .where((item) =>
             item.reportedUserId == report.reportedUserId &&
-            item.reporterId != report.reportedUserId)
-        .map((item) => item.reporterId)
-        .toSet()
+            item.status == ReportStatus.open)
         .length;
     final reportedName = reported == null || reported.fullName.trim().isEmpty
         ? report.reportedAlias
@@ -902,12 +900,12 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                 style: TextStyle(color: context.textMuted, fontSize: 11.5),
               ),
             Text(
-              '$reporterCount distinct report${reporterCount == 1 ? '' : 's'} for this account'
-              '${reporterCount >= 3 ? ' · suspension threshold reached' : ''}',
+              '$openFlagCount open flag${openFlagCount == 1 ? '' : 's'} for this account'
+              '${openFlagCount >= 3 ? ' · suspension threshold reached' : ''}',
               style: TextStyle(
-                color: reporterCount >= 3 ? TabangColors.danger : context.textMuted,
+                color: openFlagCount >= 3 ? TabangColors.danger : context.textMuted,
                 fontSize: 11.5,
-                fontWeight: reporterCount >= 3 ? FontWeight.w700 : FontWeight.w400,
+                fontWeight: openFlagCount >= 3 ? FontWeight.w700 : FontWeight.w400,
               ),
             ),
             const SizedBox(height: TabangSpace.xs),
