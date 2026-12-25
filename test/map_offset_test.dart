@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -274,7 +274,13 @@ void main() {
       final originalBoundaryLayers = tester
           .widgetList<PolylineLayer>(boundaryFinder)
           .toList(growable: false);
-      expect(originalBoundaryLayers, hasLength(3));
+      expect(
+        originalBoundaryLayers,
+        hasLength(1),
+        reason:
+            'the internal halos, interior borders, and city outline share one '
+            'batched PolylineLayer',
+      );
 
       // A parent rebuild with identical values must preserve the actual layer
       // widgets, not just their input lists. flutter_map can then keep its

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/chat_workspace_filter.dart';
@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../core/offline_sync_service.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
+import '../../widgets/admin_system_issue_report_dialog.dart';
 import '../../widgets/chapter_identity.dart';
 import '../../widgets/common.dart';
 import '../../widgets/illustrations.dart';
@@ -25,8 +26,9 @@ enum _ThreadSort { recent, alpha }
 /// Live conversations are loaded from Supabase. The in-memory demo profiles
 /// are deliberately not exposed in this tab. The double-blind rule from p.34
 /// of the
-/// paper is enforced bilaterally: one participant requests a reveal, the other
-/// must accept before real names and contact details are shown. Reports appear
+/// paper is enforced bilaterally for private contact details: one participant
+/// requests a reveal, the other must accept. Public-name visibility follows the
+/// separate preference in Settings. Reports appear
 /// in the staff moderation queue, and a 48-hour re-block cooldown matches the
 /// Help FAQ.
 class ChatPage extends StatefulWidget {
@@ -37,9 +39,14 @@ class ChatPage extends StatefulWidget {
     this.initialThreadId,
     this.communityOnly = false,
     this.staffRoomOnly = false,
+    this.faqNeedsOnly = false,
     this.isActive = true,
-    this.onOpenFaqNeeds,
-  }) : assert(!(communityOnly && staffRoomOnly));
+    this.communitySupport = false,
+  }) : assert(
+         !(communityOnly && staffRoomOnly) &&
+             !(communityOnly && faqNeedsOnly) &&
+             !(staffRoomOnly && faqNeedsOnly),
+       );
 
   final AppUser user;
 
@@ -58,11 +65,15 @@ class ChatPage extends StatefulWidget {
   /// Show the authenticated staff/admin group room and internal direct chats.
   final bool staffRoomOnly;
 
+  /// Staff-only view of reporter-specific FAQ & Needs threads.
+  final bool faqNeedsOnly;
+
   /// Hidden IndexedStack panes stay mounted but must not consume read receipts.
   final bool isActive;
 
-  /// Opens the private staff support channel from Community Messages.
-  final VoidCallback? onOpenFaqNeeds;
+  /// Keeps the reporter's own FAQ & Needs support thread visible in Messages.
+  /// The adjacent report action sends system issues to administrators.
+  final bool communitySupport;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -116,7 +127,10 @@ class _ChatPageState extends State<ChatPage> {
 
   void _watchLiveMemberships() {
     final backend = AppRepository.supabase;
-    if (backend == null) return;
+    // Live-mode test doubles and partially initialized sessions can expose a
+    // repository before its underlying Supabase client is ready. Membership
+    // Realtime is optional; thread loading remains available without it.
+    if (backend == null || backend.client == null) return;
     final previous = _detachLiveMemberships;
     _detachLiveMemberships = null;
     if (previous != null) unawaited(previous());
@@ -179,8 +193,12 @@ class _ChatPageState extends State<ChatPage> {
 
     final scope = widget.staffRoomOnly
         ? 'staff-admin'
+        : widget.faqNeedsOnly
+        ? 'faq-needs'
         : widget.communityOnly
         ? 'community'
+        : widget.communitySupport
+        ? 'community-support'
         : 'all';
     try {
       _detachLiveThreads = AppRepository.supabase?.listenToChatThreads(
@@ -193,35 +211,44 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _refreshLiveThread(String threadId) {
+  Future<void> _refreshLiveThreadSnapshot(String threadId) async {
     if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
       return;
     }
     final backend = AppRepository.supabase;
     if (backend == null) return;
 
+    final refreshed = await backend.threadFor(threadId);
+    if (!mounted) return;
+    setState(() {
+      final index = _liveThreads.indexWhere(
+        (thread) => thread.id == threadId,
+      );
+      if (index < 0) return;
+      if (refreshed == null) {
+        _liveThreads = _liveThreads
+            .where((thread) => thread.id != threadId)
+            .toList(growable: false);
+        if (_selectedThreadId == threadId) _selectedThreadId = null;
+      } else {
+        final updated = List<ChatThread>.of(_liveThreads);
+        updated[index] = refreshed;
+        _liveThreads = updated;
+      }
+    });
+    _watchLiveThreads();
+  }
+
+  void _refreshLiveThread(String threadId) {
+    if (!mounted || !_liveThreads.any((thread) => thread.id == threadId)) {
+      return;
+    }
     unawaited(() async {
       try {
-        final refreshed = await backend.threadFor(threadId);
-        if (!mounted) return;
-        setState(() {
-          final index = _liveThreads.indexWhere(
-            (thread) => thread.id == threadId,
-          );
-          if (index < 0) return;
-          if (refreshed == null) {
-            _liveThreads = _liveThreads
-                .where((thread) => thread.id != threadId)
-                .toList(growable: false);
-            if (_selectedThreadId == threadId) _selectedThreadId = null;
-          } else {
-            final updated = List<ChatThread>.of(_liveThreads);
-            updated[index] = refreshed;
-            _liveThreads = updated;
-          }
-        });
-        _watchLiveThreads();
-        if (!widget.isActive || _selectedThreadId != threadId) return;
+        await _refreshLiveThreadSnapshot(threadId);
+        if (!mounted || !widget.isActive || _selectedThreadId != threadId) {
+          return;
+        }
         final thread = _liveThread(threadId);
         if (thread != null) await _markLiveThreadRead(thread);
       } catch (error) {
@@ -308,8 +335,12 @@ class _ChatPageState extends State<ChatPage> {
       final directory = contactsById ?? _liveContactsById;
       final scope = widget.staffRoomOnly
           ? ChatWorkspaceScope.staffAdmin
+          : widget.faqNeedsOnly
+          ? ChatWorkspaceScope.faqNeeds
           : widget.communityOnly
           ? ChatWorkspaceScope.community
+          : widget.communitySupport
+          ? ChatWorkspaceScope.communitySupport
           : ChatWorkspaceScope.all;
       final threads = filterChatThreadsForWorkspace(
         threads: loaded,
@@ -384,7 +415,7 @@ class _ChatPageState extends State<ChatPage> {
         height: size,
         child: TabangPhoto(
           contact?.photoAsset,
-          semanticLabel: alias + ' profile photo',
+          semanticLabel: '$alias profile photo',
           creditLabel: alias,
           fallbackIcon: Icons.person_outline,
           fallbackIconSize: size * 0.5,
@@ -410,19 +441,19 @@ class _ChatPageState extends State<ChatPage> {
       _liveComposer.clear();
       if (queued) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          const TabangSnackBar(
             content: Text(
               'Message saved securely. It will be sent when the connection returns.',
             ),
           ),
         );
       } else {
-        await _loadLiveThreads(selectThreadId: threadId);
+        await _refreshLiveThreadSnapshot(threadId);
       }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Message not saved: $error')),
+          TabangSnackBar(content: Text('Message not saved: $error')),
         );
       }
     } finally {
@@ -435,7 +466,7 @@ class _ChatPageState extends State<ChatPage> {
     if (live == null || !thread.hasUnreadFor(widget.user.id)) return;
     try {
       await live.markThreadRead(thread.id, widget.user.id);
-      await _loadLiveThreads(selectThreadId: thread.id);
+      await _refreshLiveThreadSnapshot(thread.id);
     } catch (_) {
       // A failed read receipt must not prevent the conversation from opening.
     }
@@ -446,6 +477,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _showLiveNewConversationDialog() async {
     final live = AppRepository.supabase;
     if (live == null || !widget.allowNewConversation) return;
+    final messenger = ScaffoldMessenger.of(context);
     if (!await showInternetRequiredDialog(
       context,
       action: 'load registered accounts and start a new conversation',
@@ -458,8 +490,8 @@ class _ChatPageState extends State<ChatPage> {
       contacts = await live.chatDirectory();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load registered accounts: $error')),
+      messenger.showSnackBar(
+        TabangSnackBar(content: Text('Could not load registered accounts: $error')),
       );
       return;
     }
@@ -536,7 +568,7 @@ class _ChatPageState extends State<ChatPage> {
                                     child: TabangPhoto(
                                       candidate.photoAsset,
                                       semanticLabel:
-                                          candidate.alias + ' profile photo',
+                                          '${candidate.alias} profile photo',
                                       creditLabel: candidate.alias,
                                       fallbackIcon: Icons.person_outline,
                                       fallbackIconSize: 20,
@@ -578,20 +610,20 @@ class _ChatPageState extends State<ChatPage> {
                                               .getOrCreateChatThread(
                                                 otherUserId: candidate.id,
                                               );
-                                          if (!mounted) return;
+                                          if (!mounted || !dialogContext.mounted) return;
                                           Navigator.of(dialogContext).pop();
                                           await _loadLiveThreads(
                                             selectThreadId: threadId,
                                           );
                                         } catch (error) {
-                                          setDialogState(
-                                            () => creatingUserId = null,
-                                          );
+                                          if (dialogContext.mounted) {
+                                            setDialogState(
+                                              () => creatingUserId = null,
+                                            );
+                                          }
                                           if (mounted) {
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              SnackBar(
+                                            messenger.showSnackBar(
+                                              TabangSnackBar(
                                                 content: Text(
                                                   'Could not open conversation: $error',
                                                 ),
@@ -804,13 +836,16 @@ class _ChatPageState extends State<ChatPage> {
                     icon: const Icon(Icons.add_comment_outlined),
                     label: const Text('Start a conversation'),
                   ),
-                if (widget.onOpenFaqNeeds != null) ...[
+                if (widget.communitySupport) ...[
                   if (widget.allowNewConversation)
                     const SizedBox(height: TabangSpace.sm),
                   FilledButton.tonalIcon(
-                    onPressed: widget.onOpenFaqNeeds,
-                    icon: const Icon(Icons.support_agent_outlined),
-                    label: const Text('FAQ & Needs · Contact staff'),
+                    onPressed: () => showAdminSystemIssueReportDialog(
+                      context: context,
+                      user: widget.user,
+                    ),
+                    icon: const Icon(Icons.admin_panel_settings_outlined),
+                    label: const Text('Report to admin'),
                   ),
                 ],
               ],
@@ -885,11 +920,14 @@ class _ChatPageState extends State<ChatPage> {
                           style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      if (widget.onOpenFaqNeeds != null)
+                      if (widget.communitySupport)
                         IconButton(
-                          onPressed: widget.onOpenFaqNeeds,
-                          icon: const Icon(Icons.support_agent_outlined),
-                          tooltip: 'FAQ & Needs · Contact staff',
+                          onPressed: () => showAdminSystemIssueReportDialog(
+                            context: context,
+                            user: widget.user,
+                          ),
+                          icon: const Icon(Icons.admin_panel_settings_outlined),
+                          tooltip: 'Report to admin',
                         ),
                       if (widget.allowNewConversation)
                         IconButton(
@@ -1020,6 +1058,19 @@ class _ChatPageState extends State<ChatPage> {
                               ? 'Private support · TABANG staff'
                               : 'Conversation',
                         ),
+                        trailing: compact && widget.communitySupport
+                            ? IconButton(
+                                onPressed: () =>
+                                    showAdminSystemIssueReportDialog(
+                                      context: context,
+                                      user: widget.user,
+                                    ),
+                                icon: const Icon(
+                                  Icons.admin_panel_settings_outlined,
+                                ),
+                                tooltip: 'Report to admin',
+                              )
+                            : null,
                       ),
                       const Divider(height: 1),
                       Expanded(
@@ -1172,6 +1223,8 @@ class _ChatPageState extends State<ChatPage> {
   List<ChatThread> get _threads {
     final scope = widget.staffRoomOnly
         ? ChatWorkspaceScope.staffAdmin
+        : widget.faqNeedsOnly
+        ? ChatWorkspaceScope.faqNeeds
         : widget.communityOnly
         ? ChatWorkspaceScope.community
         : ChatWorkspaceScope.all;
@@ -1252,10 +1305,11 @@ class _ChatPageState extends State<ChatPage> {
     return null;
   }
 
-  /// Real names appear only after both participants consent. Until then the
-  /// thread shows the alias from the paper's double-blind design. The chapter
-  /// thread is the exception: it is an organization identity, so it always
-  /// reads as the Philippine Red Cross chapter rather than a staff member.
+  /// Before bilateral identity reveal, the thread uses the server-snapshotted
+  /// public label: the stable generic account ID by default or the real name after the
+  /// account owner explicitly opts in. Bilateral contact reveal remains a
+  /// separate consent step. The chapter thread always uses the organization
+  /// identity rather than a staff member's personal name.
   String _displayName(ChatThread thread) {
     if (thread.isGroup) return thread.groupName ?? 'Group';
     if (_isChapter(thread)) return TabangRepository.chapterName;
@@ -2055,7 +2109,7 @@ class _ChatPageState extends State<ChatPage> {
                   // Staff/admin conversations still hide the alias, but the
                   // chapter record is one tap away so staff can act on it.
                   IconButton(
-                    tooltip: 'Show details for ${other.alias}',
+                    tooltip: 'Show details for ${other.mapHandle}',
                     icon: const Icon(Icons.badge_outlined, size: 17),
                     onPressed: () => showUserRecordDialog(context, other),
                   ),
@@ -2244,7 +2298,7 @@ class _ChatPageState extends State<ChatPage> {
                         child: Text(
                           _sendAsChapter
                               ? 'Sending as the PRC chapter identity'
-                              : 'Sending as ${widget.user.alias} · '
+                              : 'Sending as ${widget.user.mapHandle} · '
                                     '${widget.user.role.label}',
                           style: TextStyle(
                             fontSize: 11.5,
@@ -2443,9 +2497,10 @@ class _ChatPageState extends State<ChatPage> {
       builder: (context) => AlertDialog(
         title: const Text('Request identity reveal?'),
         content: const Text(
-          'TABANG keeps both parties anonymous until both explicitly agree. '
-          'This sends a request; your real name and contact number are shown '
-          'only after the other party accepts.',
+          'Your public label is controlled separately in Settings. This asks '
+          'the other participant to share private contact details in this '
+          'conversation. If public-name sharing is off, a mutual reveal also '
+          'shares your real name within this conversation.',
           style: TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [
@@ -2476,8 +2531,10 @@ class _ChatPageState extends State<ChatPage> {
       builder: (context) => AlertDialog(
         title: const Text('Accept identity reveal?'),
         content: const Text(
-          'Both of you have now agreed. Your real name and contact number '
-          'will be visible to the other party for this conversation.',
+          'Accepting shares your phone number and other private contact '
+          'details in this conversation. If your public-name setting is off, '
+          'it also shares your real name here. This does not change your '
+          'public-name setting on directories or other public identity surfaces.',
           style: TextStyle(fontSize: 13, height: 1.6),
         ),
         actions: [

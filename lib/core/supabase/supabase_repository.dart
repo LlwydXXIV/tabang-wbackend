@@ -182,10 +182,78 @@ class SupabaseRepository {
   final GoTrueClient auth;
   final RpcExecutor rpc;
   final SupabaseClient? client;
-  final FlutterSecureStorage _profileStorage = FlutterSecureStorage();
+  final FlutterSecureStorage _profileStorage = const FlutterSecureStorage();
+
+  static const _profileSnapshotFields = <String>[
+    'id',
+    'first_name',
+    'middle_name',
+    'last_name',
+    'alias',
+    'public_handle',
+    'show_real_name',
+    'email',
+    'phone',
+    'barangay',
+    'role',
+    'photo_path',
+    'created_at',
+    'status',
+    'warning_count',
+    'suspension_reason',
+    'last_donation_date',
+    'last_donation_component',
+    'total_donations',
+    'is_available',
+    'last_active_at',
+    'blood_card_verified',
+    'blood_type',
+    'birth_date',
+    'weight_kg',
+    'share_barangay',
+    'notify_requests',
+    'notify_chat',
+    'notify_news',
+    'onboarding_completed',
+    'allowed_components',
+  ];
 
   String _profileSnapshotKey(String userId) =>
       'tabang_own_profile_snapshot_$userId';
+
+  Future<void> _cacheProfileSnapshot(Map<String, dynamic> row) async {
+    final uid = auth.currentUser?.id;
+    if (uid == null || row['id'] != uid) return;
+    final snapshot = <String, dynamic>{
+      for (final key in _profileSnapshotFields)
+        if (row.containsKey(key)) key: row[key],
+    };
+    try {
+      await _profileStorage.write(
+        key: _profileSnapshotKey(uid),
+        value: jsonEncode(snapshot),
+      );
+    } catch (_) {
+      // The live profile remains authoritative if secure storage is unavailable.
+    }
+  }
+
+  /// Reads only the current account's encrypted local profile snapshot.
+  /// It contains the fields needed to paint the last signed-in dashboard while
+  /// the network request refreshes it in the background.
+  Future<AppUser?> cachedCurrentUser() async {
+    final uid = auth.currentUser?.id;
+    if (uid == null) return null;
+    try {
+      final raw = await _profileStorage.read(key: _profileSnapshotKey(uid));
+      if (raw == null || raw.isEmpty) return null;
+      final row = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      if (row['id'] != uid) return null;
+      return RowMappers.appUserFromRow(row);
+    } catch (_) {
+      return null;
+    }
+  }
   final PostgrestReader? reader;
   final RequestDocumentStorage? requestDocumentStorage;
   final PublicTableChangeHub? publicChangeHub;
@@ -410,19 +478,10 @@ class SupabaseRepository {
     try {
       return await fetchProfile();
     } catch (error, stackTrace) {
-      // Restore only this account's encrypted, minimal identity snapshot when
-      // the locally persisted Supabase session exists but the backend is down.
-      try {
-        final raw = await _profileStorage.read(
-          key: _profileSnapshotKey(uid),
-        );
-        if (raw != null && raw.isNotEmpty) {
-          final row = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-          if (row['id'] == uid) return RowMappers.appUserFromRow(row);
-        }
-      } catch (_) {
-        // Preserve the original network/profile error below.
-      }
+      // A failed network refresh must not strand a returning user at login
+      // when this device already has that account's encrypted profile.
+      final cached = await cachedCurrentUser();
+      if (cached != null) return cached;
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
@@ -463,37 +522,7 @@ class SupabaseRepository {
         .timeout(const Duration(seconds: 8));
     if (row == null) return null;
 
-    // Cache only basic identity/preferences for the signed-in user. Donor
-    // eligibility, blood data, donation history and other-user rows stay online.
-    final snapshot = <String, dynamic>{
-      for (final key in const [
-        'id',
-        'first_name',
-        'middle_name',
-        'last_name',
-        'alias',
-        'email',
-        'phone',
-        'barangay',
-        'role',
-        'status',
-        'created_at',
-        'share_barangay',
-        'notify_requests',
-        'notify_chat',
-        'notify_news',
-        'onboarding_completed',
-      ])
-        if (row.containsKey(key)) key: row[key],
-    };
-    try {
-      await _profileStorage.write(
-        key: _profileSnapshotKey(uid),
-        value: jsonEncode(snapshot),
-      );
-    } catch (_) {
-      // Profile reads still work if secure local storage is unavailable.
-    }
+    await _cacheProfileSnapshot(row);
     return RowMappers.appUserFromRow(row);
   }
 
@@ -502,14 +531,27 @@ class SupabaseRepository {
       'update_own_profile',
       params: RowMappers.appUserToSelfUpdate(user),
     );
-    return RowMappers.appUserFromRow(
-      (result as List).single as Map<String, dynamic>,
+    final row = (result as List).single as Map<String, dynamic>;
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
+  }
+
+  /// Changes only the signed-in user's public identity preference. The
+  /// database derives the public display name and refreshes safe projections.
+  Future<AppUser> setPublicIdentityVisibility(bool showRealName) async {
+    final result = await rpc.call(
+      'set_public_identity_visibility',
+      params: {'p_show_real_name': showRealName},
     );
+    final row = _singleRpcRow(result, 'set_public_identity_visibility');
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
   }
 
   /// Uploads a cropped profile image to the signed-in user's own avatar folder.
-  /// Public read is intentional: avatars appear beside aliases in directories;
-  /// writes remain owner-only through Storage RLS.
+  /// Public read is intentional: avatars appear beside the selected public
+  /// identity label in permitted directory/chat projections; writes remain
+  /// owner-only through Storage RLS.
   Future<String> uploadProfilePhoto({
     required Uint8List bytes,
     required String extension,
@@ -547,9 +589,9 @@ class SupabaseRepository {
       'update_own_profile',
       params: {'p_photo_path': photoPath},
     );
-    return RowMappers.appUserFromRow(
-      _singleRpcRow(result, 'update_own_profile'),
-    );
+    final row = _singleRpcRow(result, 'update_own_profile');
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
   }
 
   /// Verify actual Supabase reachability through the signed-in user's RLS row.
@@ -589,9 +631,9 @@ class SupabaseRepository {
       for (final entry in patch.entries) 'p_${entry.key}': entry.value,
     };
     final result = await rpc.call('update_own_profile', params: params);
-    return RowMappers.appUserFromRow(
-      _singleRpcRow(result, 'update_own_profile'),
-    );
+    final row = _singleRpcRow(result, 'update_own_profile');
+    await _cacheProfileSnapshot(row);
+    return RowMappers.appUserFromRow(row);
   }
 
   Future<String> submitChapterFeedback({
@@ -825,6 +867,124 @@ class SupabaseRepository {
         .where((row) => row['revoked_at'] == null)
         .map(RowMappers.accountWarningFromRow)
         .toList(growable: false);
+  }
+
+  Future<List<AppNotification>> notificationsForUser(
+    String userId, {
+    int? limit,
+  }) async {
+    final signedInId = auth.currentUser?.id;
+    if (signedInId == null || signedInId != userId) {
+      throw StateError('Notifications can only be read by their owner.');
+    }
+
+    final c = client;
+    if (c == null) {
+      final rows = await _resolvedReader.select(
+        'notifications',
+        eq: {'user_id': signedInId},
+        orderBy: 'created_at',
+        ascending: false,
+        limit: limit,
+      );
+      return rows
+          .map(RowMappers.notificationFromRow)
+          .toList(growable: false);
+    }
+
+    final rows = <Map<String, dynamic>>[];
+    if (limit != null) {
+      final response = await c
+          .from('notifications')
+          .select()
+          .eq('user_id', signedInId)
+          .order('created_at', ascending: false)
+          .limit(limit);
+      rows.addAll(
+        (response as List).map(
+          (row) => Map<String, dynamic>.from(row as Map),
+        ),
+      );
+    } else {
+      const pageSize = 200;
+      var offset = 0;
+      while (true) {
+        final response = await c
+            .from('notifications')
+            .select()
+            .eq('user_id', signedInId)
+            .order('created_at', ascending: false)
+            .range(offset, offset + pageSize - 1);
+        final page = (response as List)
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList(growable: false);
+        rows.addAll(page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
+    }
+    return rows
+        .map(RowMappers.notificationFromRow)
+        .toList(growable: false);
+  }
+
+  Future<bool> markNotificationRead(String notificationId) async {
+    final signedInId = auth.currentUser?.id;
+    if (signedInId == null) {
+      throw StateError('Sign in before updating notifications.');
+    }
+    final result = await rpc.call(
+      'mark_notification_read',
+      params: {'p_notification_id': notificationId},
+    );
+    return result == true;
+  }
+
+  Future<int> markNotificationsRead(Iterable<String> notificationIds) async {
+    final signedInId = auth.currentUser?.id;
+    if (signedInId == null) {
+      throw StateError('Sign in before updating notifications.');
+    }
+    final ids = notificationIds.toList(growable: false);
+    if (ids.isEmpty) return 0;
+    final result = await rpc.call(
+      'mark_notifications_read',
+      params: {'p_notification_ids': ids},
+    );
+    return (result as num).toInt();
+  }
+
+  /// Watches only this account's notification rows; RLS independently enforces
+  /// ownership on the database subscription and read query.
+  Future<void> Function() listenToNotifications({
+    required String userId,
+    required String channelKey,
+    required void Function() onChange,
+  }) {
+    final c = client;
+    if (c == null) {
+      throw StateError('Notification Realtime requires a SupabaseClient.');
+    }
+    if (auth.currentUser?.id != userId) {
+      throw StateError('Notification subscriptions are owner-only.');
+    }
+    final channel = c
+        .channel('tabang:notifications:$channelKey')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'notifications',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: userId,
+          ),
+          callback: (_) => onChange(),
+        )
+        .subscribe();
+    return () async {
+      await c.removeChannel(channel);
+    };
   }
 
   Future<List<ActivityEvent>> activityForUser(String userId) async {
@@ -1095,7 +1255,7 @@ class SupabaseRepository {
         'p_thread_id': threadId,
         'p_text': text,
         'p_as_chapter': asChapter,
-        if (clientMessageId != null) 'p_client_message_id': clientMessageId,
+        'p_client_message_id': ?clientMessageId,
       },
     );
 
@@ -1162,7 +1322,7 @@ class SupabaseRepository {
   }
 
   /// Safe public directory of real Supabase profiles available for chat.
-  /// The database view omits legal names, email, phone and health information.
+  /// The RLS-protected projection table omits private profile and health data.
   Future<List<ChatContact>> chatDirectory() async {
     final rows = await _resolvedReader.select(
       'chat_directory_public',
@@ -1296,6 +1456,19 @@ class SupabaseRepository {
     return supabaseClient.storage
         .from('request-documents')
         .createSignedUrl(storagePath, 300);
+  }
+
+  /// Downloads one private request attachment for an authorized print action.
+  /// Supabase Storage still applies its bucket policies to this download.
+  Future<Uint8List> downloadRequestDocument(String storagePath) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+
+    return supabaseClient.storage
+        .from('request-documents')
+        .download(storagePath);
   }
 
   Future<List<BloodUnit>> getAllUnits() async {
@@ -1967,8 +2140,76 @@ class SupabaseRepository {
   Future<BloodDrive> withdrawDriveProposal(String driveId) =>
       _undoDriveRpc(driveId, 'withdraw');
 
-  Future<BloodDrive> approveDrive(String driveId) =>
-      _decideDriveRpc(driveId, 'approve');
+  /// Uploads an administrator-selected event thumbnail to its drive folder.
+  /// The Storage INSERT policy and approval RPC both independently verify the
+  /// caller is an active system administrator.
+  Future<String> uploadBloodDriveThumbnail({
+    required String driveId,
+    required Uint8List bytes,
+    required String extension,
+  }) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+    if (auth.currentUser == null) {
+      throw StateError('Sign in before uploading a drive thumbnail.');
+    }
+    if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+      throw ArgumentError(
+        'The drive thumbnail must be between 1 byte and 5 MB.',
+      );
+    }
+
+    final normalizedExtension = extension.toLowerCase().replaceFirst('.', '');
+    final contentType = switch (normalizedExtension) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      _ => throw ArgumentError('Choose a JPG, PNG, or WebP image.'),
+    };
+    final objectPath =
+        '$driveId/${DateTime.now().microsecondsSinceEpoch}.$normalizedExtension';
+    await supabaseClient.storage
+        .from('blood-drive-thumbnails')
+        .uploadBinary(
+          objectPath,
+          bytes,
+          fileOptions: FileOptions(contentType: contentType, upsert: false),
+        );
+    // Prefix the bucket name in photo_path so TabangPhoto can resolve the
+    // correct public bucket without changing the existing avatar convention.
+    return 'blood-drive-thumbnails/$objectPath';
+  }
+
+  /// Removes an upload when the subsequent approval RPC fails.
+  Future<void> removeBloodDriveThumbnail(String photoPath) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+    const prefix = 'blood-drive-thumbnails/';
+    if (!photoPath.startsWith(prefix)) {
+      throw ArgumentError('Invalid blood-drive thumbnail path.');
+    }
+    await supabaseClient.storage
+        .from('blood-drive-thumbnails')
+        .remove([photoPath.substring(prefix.length)]);
+  }
+
+  Future<BloodDrive> approveDrive(
+    String driveId, {
+    String? photoPath,
+  }) async {
+    final result = await rpc.call(
+      'approve_drive_with_thumbnail',
+      params: {
+        'p_drive_id': driveId,
+        'p_photo_path': photoPath,
+      },
+    );
+    return _bloodDriveFromRpcResult(result, 'approve_drive_with_thumbnail');
+  }
 
   Future<BloodDrive> undoDriveApproval(String driveId) =>
       _undoDriveRpc(driveId, 'approval');

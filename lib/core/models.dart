@@ -323,10 +323,11 @@ enum UserRole {
 
 /// A registered platform user.
 ///
-/// [alias] is the only identity exposed to other users until both parties
-/// consent to reveal real names — the anonymity rule on p.34 of the paper.
-/// The internal [id] is never shown on community surfaces; it exists for
-/// audit trails, blocks and lifecycle rules.
+/// [publicHandle] is the stable generic account ID. [publicDisplayName] is the
+/// identity selected for supported public surfaces: the account ID by default,
+/// or the chosen username after explicit opt-in. Private contact details remain
+/// protected by the bilateral identity-reveal workflow. The internal [id]
+/// remains private and is used for audit trails, blocks and lifecycle rules.
 class AppUser {
   const AppUser({
     required this.id,
@@ -363,6 +364,9 @@ class AppUser {
     this.onboardingCompleted = false,
     this.photoAsset,
     this.allowedComponents,
+    this.publicHandle,
+    this.publicDisplayName,
+    this.showRealName = false,
   });
 
   final String id;
@@ -376,6 +380,15 @@ class AppUser {
   final String lastName;
 
   final String alias;
+
+  /// Stable generic public identifier, e.g. `user#A1B2C3D4E5F6`.
+  final String? publicHandle;
+
+  /// Identity selected for public surfaces. This is either the legal name
+  /// after explicit opt-in or the role-scoped handle by default.
+  final String? publicDisplayName;
+  final bool showRealName;
+
   final String email;
   final String phone;
   final String barangay;
@@ -486,16 +499,32 @@ class AppUser {
 
   bool get isDonor => role == UserRole.donor;
 
-  /// Public handle used on the map and donor directory.
-  ///
-  /// Aliases are friendly names and, on a map that anyone can browse, they
-  /// still read as a person. The directory therefore shows a stable anonymous
-  /// token instead; real names and aliases only surface in a thread after the
-  /// mutual identity reveal.
+  /// Stable account ID used for support and report attribution even when
+  /// public username display is enabled. Live accounts receive this from the
+  /// database; the fallback uses only a short suffix of the internal ID.
+  String get stablePublicHandle {
+    final handle = publicHandle?.trim();
+    if (handle != null && handle.isNotEmpty) return handle;
+    final identifier = id
+        .replaceAll(RegExp(r'[^A-Za-z0-9]'), '')
+        .toUpperCase();
+    final suffix = identifier.length > 12
+        ? identifier.substring(identifier.length - 12)
+        : identifier.padLeft(12, '0');
+    return 'user#$suffix';
+  }
+
+  /// Public label used on maps, donor cards and ordinary conversations.
+  /// The generic account ID remains the default; username display is an
+  /// explicit opt-in.
   String get mapHandle {
-    final digits = id.replaceAll(RegExp(r'[^0-9]'), '');
-    final number = digits.isEmpty ? id : digits;
-    return 'Donor #$number';
+    final display = publicDisplayName?.trim();
+    if (display != null && display.isNotEmpty) return display;
+    if (showRealName) {
+      final username = alias.trim();
+      if (username.isNotEmpty) return username;
+    }
+    return stablePublicHandle;
   }
 
   AppUser copyWith({
@@ -537,13 +566,24 @@ class AppUser {
     bool? onboardingCompleted,
     List<BloodComponent>? allowedComponents,
     bool clearAllowedComponents = false,
+    String? publicHandle,
+    String? publicDisplayName,
+    bool? showRealName,
   }) {
+    final identityPreferenceChanged =
+        showRealName != null && showRealName != this.showRealName;
+    final nextPublicDisplayName = identityPreferenceChanged
+        ? publicDisplayName
+        : (publicDisplayName ?? this.publicDisplayName);
     return AppUser(
       id: id,
       firstName: firstName ?? this.firstName,
       middleName: clearMiddleName ? null : (middleName ?? this.middleName),
       lastName: lastName ?? this.lastName,
       alias: alias ?? this.alias,
+      publicHandle: publicHandle ?? this.publicHandle,
+      publicDisplayName: nextPublicDisplayName,
+      showRealName: showRealName ?? this.showRealName,
       email: email ?? this.email,
       phone: phone ?? this.phone,
       barangay: barangay ?? this.barangay,
@@ -922,11 +962,14 @@ class RequestResponse {
   final String? message;
   final ResponseStatus status;
 
-  RequestResponse copyWith({ResponseStatus? status}) => RequestResponse(
+  RequestResponse copyWith({
+    ResponseStatus? status,
+    String? donorAlias,
+  }) => RequestResponse(
     id: id,
     requestId: requestId,
     donorId: donorId,
-    donorAlias: donorAlias,
+    donorAlias: donorAlias ?? this.donorAlias,
     createdAt: createdAt,
     message: message,
     status: status ?? this.status,
@@ -973,17 +1016,62 @@ class UserReport {
   final String? threadId;
   final ReportStatus status;
 
-  UserReport copyWith({ReportStatus? status}) => UserReport(
+  UserReport copyWith({
+    ReportStatus? status,
+    String? reporterAlias,
+    String? reportedAlias,
+  }) => UserReport(
     id: id,
     reporterId: reporterId,
-    reporterAlias: reporterAlias,
+    reporterAlias: reporterAlias ?? this.reporterAlias,
     reportedUserId: reportedUserId,
-    reportedAlias: reportedAlias,
+    reportedAlias: reportedAlias ?? this.reportedAlias,
     reason: reason,
     details: details,
     createdAt: createdAt,
     threadId: threadId,
     status: status ?? this.status,
+  );
+}
+
+/// One notification delivered to the signed-in account.
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.body,
+    required this.createdAt,
+    this.entityTable,
+    this.entityId,
+    this.readAt,
+  });
+
+  final String id;
+  final String kind;
+  final String title;
+  final String body;
+  final String? entityTable;
+  final String? entityId;
+  final DateTime createdAt;
+  final DateTime? readAt;
+
+  bool get isRead => readAt != null;
+
+  /// Warnings, system decisions and donor-application outcomes need attention.
+  bool get isImportant =>
+      const {'warning', 'system', 'application', 'request', 'response'}
+          .contains(kind);
+
+  AppNotification copyWith({DateTime? readAt}) => AppNotification(
+    id: id,
+    kind: kind,
+    title: title,
+    body: body,
+    entityTable: entityTable,
+    entityId: entityId,
+    createdAt: createdAt,
+    readAt: readAt ?? this.readAt,
   );
 }
 
@@ -1004,6 +1092,7 @@ class ProjectFeedback {
     required this.id,
     required this.reporterId,
     required this.reporterAlias,
+    this.reporterHandle,
     required this.category,
     required this.message,
     required this.status,
@@ -1015,6 +1104,7 @@ class ProjectFeedback {
   final String id;
   final String reporterId;
   final String reporterAlias;
+  final String? reporterHandle;
   final String category;
   final String message;
   final ProjectFeedbackStatus status;
@@ -1031,6 +1121,7 @@ class ProjectFeedback {
     id: id,
     reporterId: reporterId,
     reporterAlias: reporterAlias,
+    reporterHandle: reporterHandle,
     category: category,
     message: message,
     status: status ?? this.status,
@@ -1079,25 +1170,28 @@ class ChatMessage {
   /// chapter identity rather than their own account.
   final bool sentAsChapter;
 
-  ChatMessage copyWith({ModerationFlag? flag, String? flagReason}) =>
-      ChatMessage(
-        id: id,
-        senderId: senderId,
-        senderAlias: senderAlias,
-        text: text,
-        sentAt: sentAt,
-        flag: flag ?? this.flag,
-        flagReason: flagReason ?? this.flagReason,
-        sentAsChapter: sentAsChapter,
-      );
+  ChatMessage copyWith({
+    ModerationFlag? flag,
+    String? flagReason,
+    String? senderAlias,
+  }) => ChatMessage(
+    id: id,
+    senderId: senderId,
+    senderAlias: senderAlias ?? this.senderAlias,
+    text: text,
+    sentAt: sentAt,
+    flag: flag ?? this.flag,
+    flagReason: flagReason ?? this.flagReason,
+    sentAsChapter: sentAsChapter,
+  );
 }
 
 /// A conversation, either between two parties or a named group room.
 ///
-/// `identityRevealed` implements the double-blind rule: real names stay
-/// hidden until both sides agree to proceed. A non-empty [memberIds] turns
-/// the thread into a group room (for example the staff room), where every
-/// member can post and each member has their own read marker.
+/// `identityRevealed` controls bilateral sharing of private contact details.
+/// Public-name visibility is a separate account preference. A non-empty
+/// [memberIds] turns the thread into a group room where each member can post
+/// and each member has their own read marker.
 class ChatThread {
   const ChatThread({
     required this.id,
@@ -1181,6 +1275,8 @@ class ChatThread {
 
   ChatThread copyWith({
     List<ChatMessage>? messages,
+    String? participantAAlias,
+    String? participantBAlias,
     bool? identityRevealed,
     String? identityRevealRequestedBy,
     bool clearIdentityRevealRequest = false,
@@ -1194,9 +1290,9 @@ class ChatThread {
     return ChatThread(
       id: id,
       participantAId: participantAId,
-      participantAAlias: participantAAlias,
+      participantAAlias: participantAAlias ?? this.participantAAlias,
       participantBId: participantBId,
-      participantBAlias: participantBAlias,
+      participantBAlias: participantBAlias ?? this.participantBAlias,
       messages: messages ?? this.messages,
       identityRevealed: identityRevealed ?? this.identityRevealed,
       identityRevealRequestedBy: clearIdentityRevealRequest
@@ -1355,8 +1451,8 @@ class BloodDrive {
   final int expectedDonors;
   final bool isOpenForRegistration;
 
-  /// Bundled photograph for the drive card on the Discover page. Null falls
-  /// back to the shared community photos.
+  /// Bundled asset path or public Storage path for the Discover drive card.
+  /// Null falls back to the shared community photos.
   final String? photoAsset;
 
   /// Where this drive is in the chapter's approval flow. Seed drives ship

@@ -1,12 +1,15 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
+import '../core/document_permissions.dart';
 import '../core/models.dart';
+import '../core/pdf_export.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'request_document_list.dart';
+import 'tabang_pdf_preview_page.dart';
 
 /// Demo-mode notification. Live chat methods are not implemented yet.
 void notifyRequester(TabangRepository repo, BloodRequest request, String text) {
@@ -24,6 +27,8 @@ Future<void> showVerifyRequestDialog(
   required AppUser actor,
   Future<void> Function()? onSuccess,
 }) async {
+  if (!canPrintMemberDocuments(actor.role)) return;
+
   final demoRepo = TabangRepository.instance;
   final liveRepo = AppRepository.supabase;
   var assignable = <BloodUnit>[];
@@ -64,11 +69,76 @@ Future<void> showVerifyRequestDialog(
   if (!context.mounted) return;
   final canVerify = request.source != RequestSource.bloodBank ||
       assignable.length == request.unitsNeeded;
+  final attachedFiles = request.documents
+      .map((document) => '${document.kind}: ${document.fileName}')
+      .join('\n');
+  final verificationFields = <TabangPdfField>[
+    TabangPdfField('Request ID', request.id),
+    TabangPdfField('Patient reference', request.patientAlias),
+    TabangPdfField('Blood type', request.bloodType.label),
+    TabangPdfField('Component', request.component.label),
+    TabangPdfField('Units requested', '${request.unitsNeeded}'),
+    TabangPdfField('Hospital', request.hospital),
+    TabangPdfField('Barangay', request.barangay),
+    TabangPdfField('Urgency', request.urgency.name),
+    TabangPdfField('Source', request.source.name),
+    TabangPdfField(
+      'Booked slot',
+      request.scheduledFor == null
+          ? ''
+          : formatDateTime(request.scheduledFor!),
+      requiredForExport: false,
+    ),
+    TabangPdfField('Submitted', formatDateTime(request.createdAt)),
+    TabangPdfField(
+      'Donor network posting',
+      request.postToDonorNetwork ? 'Yes' : 'No',
+    ),
+    TabangPdfField(
+      'Clinical note',
+      request.note ?? '',
+      requiredForExport: false,
+    ),
+    TabangPdfField('Attached files', attachedFiles),
+    for (final requiredDocument in RequestDocuments.required)
+      TabangPdfField(
+        requiredDocument,
+        request.documents.any(
+          (document) =>
+              document.kind == requiredDocument && document.hasPreview,
+        )
+            ? 'Attached'
+            : '',
+      ),
+    TabangPdfField(
+      'Compatible units available for assignment',
+      assignable.map((unit) => unit.barcode).join(', '),
+      requiredForExport: false,
+    ),
+    TabangPdfField('Verified by', actor.fullName),
+    TabangPdfField('Staff account ID', actor.publicHandle ?? actor.mapHandle),
+    const TabangPdfField(
+      'Document check',
+      'To be completed by authorized chapter staff',
+      requiredForExport: false,
+    ),
+    const TabangPdfField(
+      'Verification decision',
+      'To be completed by authorized chapter staff',
+      requiredForExport: false,
+    ),
+    const TabangPdfField('Staff signature', '', requiredForExport: false),
+    const TabangPdfField('Date and time', '', requiredForExport: false),
+  ];
+  final missingVerificationFields =
+      missingRequiredTabangPdfFields(verificationFields);
+  final canExportVerificationForm = missingVerificationFields.isEmpty;
 
   await showDialog<void>(
     context: context,
     builder: (dialogContext) {
       var busy = false;
+      var printingForm = false;
 
       return StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -101,6 +171,7 @@ Future<void> showVerifyRequestDialog(
                   const SizedBox(height: 4),
                   RequestDocumentList(
                     documents: request.documents,
+                    currentUser: actor,
                     dense: true,
                   ),
                   if (request.scheduledFor != null) ...[
@@ -148,6 +219,70 @@ Future<void> showVerifyRequestDialog(
             TextButton(
               onPressed: busy ? null : () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
+            ),
+            Tooltip(
+              message: canExportVerificationForm
+                  ? 'All required request information is present.'
+                  : 'Missing information: ${missingVerificationFields.join(', ')}. Preview only.',
+              child: TextButton.icon(
+                onPressed: busy || printingForm
+                    ? null
+                    : () async {
+                        if (!canExportVerificationForm) {
+                          Navigator.of(dialogContext).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => TabangPdfPreviewPage(
+                                title: 'Blood request verification preview',
+                                buildBytes: () => buildTabangFormPdfBytes(
+                                  title: 'Blood request verification',
+                                  subtitle:
+                                      'Staff copy · Request ${request.id}',
+                                  fields: verificationFields,
+                                ),
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+
+                        setDialogState(() => printingForm = true);
+                        try {
+                          await printTabangFormPdf(
+                            title: 'Blood request verification',
+                            subtitle: 'Staff copy · Request ${request.id}',
+                            fileName: 'tabang-request-verification.pdf',
+                            fields: verificationFields,
+                          );
+                        } catch (error) {
+                          if (dialogContext.mounted) {
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              TabangSnackBar(
+                                content: Text(
+                                  'Could not prepare the verification PDF: $error',
+                                ),
+                              ),
+                            );
+                          }
+                        } finally {
+                          if (dialogContext.mounted) {
+                            setDialogState(() => printingForm = false);
+                          }
+                        }
+                      },
+                icon: Icon(
+                  canExportVerificationForm
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.visibility_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  printingForm
+                      ? 'Preparing PDF…'
+                      : canExportVerificationForm
+                      ? 'Print / Save PDF'
+                      : 'Preview only',
+                ),
+              ),
             ),
             FilledButton(
               onPressed: busy || !canVerify
@@ -375,7 +510,7 @@ Future<void> showRejectRequestDialog(
                                 : 'Could not reject ${request.id}. '
                                       'Check its status and permissions.',
                           ),
-                          duration: const Duration(seconds: 6),
+                  
                           action: ok && allowUndo
                               ? SnackBarAction(
                                   label: 'Undo',

@@ -563,8 +563,8 @@ class TabangRepository {
     return user;
   }
 
-  /// Aliases are the public identity, so two accounts must never share one.
-  /// Matching is case- and whitespace-insensitive.
+  /// Account nicknames must be unique, independent of the public label shown
+  /// on directories and conversations. Matching is case- and whitespace-insensitive.
   bool isAliasTaken(String alias, {String? exceptUserId}) {
     final normalized = alias.trim().toLowerCase();
     if (normalized.isEmpty) return true;
@@ -585,7 +585,72 @@ class TabangRepository {
     if (index == -1) return;
     _users[index] = updated;
     if (currentUser?.id == updated.id) currentUser = updated;
+    _syncPublicIdentitySnapshots(updated);
     _notify();
+  }
+
+  /// Keep cached in-memory labels consistent with the live Supabase
+  /// projection triggers. Public conversations and donor responses use the
+  /// user's selected label; chapter support and reports always retain the
+  /// stable role ID so staff can identify the reporter.
+  void _syncPublicIdentitySnapshots(AppUser user) {
+    final publicLabel = user.mapHandle;
+    final stableHandle = user.stablePublicHandle;
+
+    for (var i = 0; i < _responses.length; i++) {
+      final response = _responses[i];
+      if (response.donorId == user.id &&
+          response.donorAlias != publicLabel) {
+        _responses[i] = response.copyWith(donorAlias: publicLabel);
+      }
+    }
+
+    for (var i = 0; i < _threads.length; i++) {
+      final thread = _threads[i];
+      final isSupportThread =
+          thread.groupName == 'FAQ & Needs' || isChapterThread(thread);
+      final threadLabel = isSupportThread ? stableHandle : publicLabel;
+      var messagesChanged = false;
+      final messages = thread.messages.map((message) {
+        if (message.senderId != user.id ||
+            message.sentAsChapter ||
+            message.senderAlias == threadLabel) {
+          return message;
+        }
+        messagesChanged = true;
+        return message.copyWith(senderAlias: threadLabel);
+      }).toList(growable: false);
+
+      final nextParticipantAAlias = thread.participantAId == user.id
+          ? threadLabel
+          : null;
+      final nextParticipantBAlias = thread.participantBId == user.id
+          ? threadLabel
+          : null;
+      final aliasesChanged =
+          (nextParticipantAAlias != null &&
+              nextParticipantAAlias != thread.participantAAlias) ||
+          (nextParticipantBAlias != null &&
+              nextParticipantBAlias != thread.participantBAlias);
+      if (messagesChanged || aliasesChanged) {
+        _threads[i] = thread.copyWith(
+          messages: messagesChanged ? messages : null,
+          participantAAlias: nextParticipantAAlias,
+          participantBAlias: nextParticipantBAlias,
+        );
+      }
+    }
+
+    for (var i = 0; i < _reports.length; i++) {
+      final report = _reports[i];
+      if (report.reporterId == user.id &&
+          report.reporterAlias != stableHandle) {
+        _reports[i] = report.copyWith(reporterAlias: stableHandle);
+      } else if (report.reportedUserId == user.id &&
+          report.reportedAlias != publicLabel) {
+        _reports[i] = report.copyWith(reportedAlias: publicLabel);
+      }
+    }
   }
 
   /// Promote a community user to a volunteer donor.
@@ -1839,8 +1904,12 @@ class TabangRepository {
     final index = _units.indexWhere((u) => u.barcode == barcode);
     if (index == -1) return;
     final u = _units[index];
-    // Never return an expired bag to available stock.
-    if (status == UnitStatus.available && u.isExpiredAt(DateTime.now())) {
+    // Match the live RPC: expired bags cannot return to Available or be
+    // dispatched. Quarantine remains available so staff can isolate stock
+    // while reviewing its condition.
+    final expired = u.isExpiredAt(DateTime.now());
+    if (expired &&
+        (status == UnitStatus.available || status == UnitStatus.dispatched)) {
       return;
     }
     _units[index] = BloodUnit(
@@ -2059,12 +2128,24 @@ class TabangRepository {
 
     var thread = threadBetween(initiatorId, otherId);
     if (thread == null) {
+      final isChapterSupport =
+          initiatorId == chapterAccountId || otherId == chapterAccountId;
+      final initiatorLabel = initiatorId == chapterAccountId
+          ? chapterName
+          : isChapterSupport
+          ? initiator.stablePublicHandle
+          : initiator.mapHandle;
+      final otherLabel = otherId == chapterAccountId
+          ? chapterName
+          : isChapterSupport
+          ? other.stablePublicHandle
+          : other.mapHandle;
       thread = ChatThread(
         id: 'ROOM-${(_threads.length + 101).toString().padLeft(3, '0')}',
         participantAId: initiatorId,
-        participantAAlias: initiator.alias,
+        participantAAlias: initiatorLabel,
         participantBId: otherId,
-        participantBAlias: other.alias,
+        participantBAlias: otherLabel,
         participantAReadAt: DateTime.now(),
         messages: const [],
       );
@@ -2083,7 +2164,11 @@ class TabangRepository {
           ChatMessage(
             id: 'MSG-${DateTime.now().microsecondsSinceEpoch}',
             senderId: initiatorId,
-            senderAlias: initiator.alias,
+            senderAlias: initiatorId == chapterAccountId
+                ? chapterName
+                : otherId == chapterAccountId
+                ? initiator.stablePublicHandle
+                : initiator.mapHandle,
             text: trimmed,
             sentAt: sentAt,
             flag: classified.flag,
@@ -2154,15 +2239,16 @@ class TabangRepository {
   ChatThread? get staffRoom =>
       _firstOrNull(_threads, (thread) => thread.id == staffRoomId);
 
-  /// The name a chat list or header should show for [thread]. The chapter is
-  /// always branded as the organization, not as the staff member's alias.
+  /// The name a chat list or header should show for [thread]. Public labels
+  /// follow the participant's Settings preference; the chapter is always
+  /// branded as the organization, not as a staff member's personal label.
   String displayNameFor(ChatThread thread, String? selfId) {
     if (thread.isGroup) return thread.groupName ?? 'Group';
     if (isChapterThread(thread)) return chapterName;
     final otherId = thread.participantAId == selfId
         ? thread.participantBId
         : thread.participantAId;
-    return userById(otherId)?.alias ??
+    return userById(otherId)?.mapHandle ??
         (otherId == thread.participantAId
             ? thread.participantAAlias
             : thread.participantBAlias);
@@ -2188,32 +2274,81 @@ class TabangRepository {
     sendMessage(thread.id, chapterAccountId, text, asChapter: true);
   }
 
-  /// Send a system question, data correction or feedback to the chapter.
+  /// Submit a community question to the staff-only FAQ & Needs inbox.
   ///
-  /// Opens (or reuses) the chapter thread, posts the message with its category,
-  /// and adds an acknowledgement from the chapter so the report visibly lands
-  /// in a real conversation.
+  /// Each community reporter gets a private group thread containing only that
+  /// reporter and active staff accounts. Administrators are deliberately not
+  /// members; they receive system reports through Project Reports instead.
   ChatThread? sendStaffFeedback({
     required String userId,
     required String category,
     required String message,
   }) {
-    if (userId == chapterAccountId) return null;
-    final thread = startConversation(
-      initiatorId: userId,
-      otherId: chapterAccountId,
-      firstMessage: '[$category] ${message.trim()}',
+    final reporter = userById(userId);
+    if (reporter == null ||
+        reporter.status == AccountStatus.suspended ||
+        ![
+          UserRole.user,
+          UserRole.donor,
+          UserRole.recipient,
+        ].contains(reporter.role)) {
+      return null;
+    }
+
+    const categories = {
+      'Donor registration / eligibility',
+      'Blood request / appointment',
+      'Blood drive / chapter operations',
+      'Account or profile assistance',
+      'Other question or need',
+    };
+    final trimmed = message.trim();
+    if (!categories.contains(category) ||
+        trimmed.length < 5 ||
+        trimmed.length > 3900) {
+      return null;
+    }
+
+    final staffIds = _users
+        .where(
+          (user) =>
+              user.role == UserRole.staff &&
+              user.status != AccountStatus.suspended,
+        )
+        .map((user) => user.id)
+        .toSet();
+    if (staffIds.isEmpty) return null;
+
+    final existingIndex = _threads.indexWhere(
+      (thread) =>
+          thread.isGroup &&
+          thread.groupName == 'FAQ & Needs' &&
+          thread.participantAId == userId,
     );
-    if (thread == null) return null;
-    sendMessage(
-      thread.id,
-      chapterAccountId,
-      'Thanks — your ${category.toLowerCase()} was received. Chapter staff '
-      'review messages during office hours (Mon–Sat, 8:00 AM – 5:00 PM) and '
-      'will reply in this thread.',
-      asChapter: true,
+    final existing = existingIndex < 0 ? null : _threads[existingIndex];
+    final memberIds = <String>{userId, ...staffIds}.toList(growable: false);
+    final threadId = existing?.id ?? 'FAQ-NEEDS-$userId';
+
+    final thread = ChatThread(
+      id: threadId,
+      participantAId: userId,
+      participantAAlias: reporter.stablePublicHandle,
+      participantBId: 'FAQ-NEEDS-STAFF',
+      participantBAlias: 'TABANG staff',
+      messages: existing?.messages ?? const [],
+      groupName: 'FAQ & Needs',
+      memberIds: memberIds,
+      memberReadAt: existing?.memberReadAt ?? const {},
     );
-    return threadBetween(userId, chapterAccountId);
+
+    if (existingIndex < 0) {
+      _threads.insert(0, thread);
+    } else {
+      _threads[existingIndex] = thread;
+    }
+
+    sendMessage(threadId, userId, '[$category] $trimmed');
+    return _threads.firstWhere((item) => item.id == threadId);
   }
 
   /// True when both participants have sent at least one human message. System
@@ -2234,8 +2369,8 @@ class TabangRepository {
   ///
   /// [asChapter] lets a staff or admin sender post as the official chapter
   /// identity in a one-to-one thread, so they can contact a community user
-  /// without exposing their personal alias. It is ignored in group rooms and
-  /// in the chapter thread itself (which is always the chapter).
+  /// without exposing their personal public label. It is ignored in group
+  /// rooms and in the chapter thread itself (which is always the chapter).
   void sendMessage(
     String threadId,
     String senderId,
@@ -2266,7 +2401,15 @@ class TabangRepository {
     final message = ChatMessage(
       id: 'MSG-${DateTime.now().microsecondsSinceEpoch}',
       senderId: sendAsChapter ? chapterAccountId : senderId,
-      senderAlias: sendAsChapter ? chapterName : (sender?.alias ?? 'Unknown'),
+      senderAlias: sendAsChapter
+          ? chapterName
+          : senderId == chapterAccountId
+          ? chapterName
+          : sender == null
+          ? 'Unknown'
+          : (thread.groupName == 'FAQ & Needs' || isChapterThread(thread))
+          ? sender.stablePublicHandle
+          : sender.mapHandle,
       text: trimmed,
       sentAt: sentAt,
       flag: classified.flag,
@@ -2424,8 +2567,8 @@ class TabangRepository {
     _notify();
   }
 
-  /// Ask the other participant to reveal real identities. This is a request,
-  /// not a reveal: identities stay hidden until the other side accepts.
+  /// Ask the other participant to share private contact details. This is a
+  /// request, not a reveal; public-name visibility remains a separate setting.
   bool requestIdentityReveal(String threadId, String requesterId) {
     final index = _threads.indexWhere((t) => t.id == threadId);
     if (index == -1) return false;
@@ -2441,8 +2584,8 @@ class TabangRepository {
     return true;
   }
 
-  /// Accept the other participant's reveal request. Both sides have now
-  /// explicitly consented, so real names and contact details may be shown.
+  /// Accept the other participant's contact-sharing request. Both sides have
+  /// now explicitly consented, so private contact details may be shared.
   bool acceptIdentityReveal(String threadId, String accepterId) {
     final index = _threads.indexWhere((t) => t.id == threadId);
     if (index == -1) return false;
@@ -2491,9 +2634,9 @@ class TabangRepository {
     final report = UserReport(
       id: 'RPT-${(_reports.length + 1).toString().padLeft(3, '0')}',
       reporterId: reporterId,
-      reporterAlias: reporter?.alias ?? 'Unknown',
+      reporterAlias: reporter?.stablePublicHandle ?? 'Unknown',
       reportedUserId: reportedUserId,
-      reportedAlias: reported?.alias ?? 'Unknown',
+      reportedAlias: reported?.mapHandle ?? 'Unknown',
       reason: reason.trim(),
       details: trimmedDetails == null || trimmedDetails.isEmpty
           ? null
@@ -2507,8 +2650,8 @@ class TabangRepository {
       actorId: reporterId,
       subjectId: reportedUserId,
       summary:
-          '${reporter?.alias ?? 'A member'} reported '
-          '${reported?.alias ?? 'an account'}: ${reason.trim()}',
+          '${reporter?.stablePublicHandle ?? 'A member'} reported '
+          '${reported?.mapHandle ?? 'an account'}: ${reason.trim()}',
     );
     _notify();
     return report;
@@ -4378,6 +4521,13 @@ class TabangRepository {
 
     // ---- educational content ---------------------------------------
     _content.addAll(HomeContentCatalog.content);
+
+    // Seeded rows also pass through the same identity projection rules as
+    // live data: public surfaces start with role IDs, while support/report
+    // attribution remains pinned to the stable handle.
+    for (final user in List<AppUser>.of(_users)) {
+      _syncPublicIdentitySnapshots(user);
+    }
   }
 }
 

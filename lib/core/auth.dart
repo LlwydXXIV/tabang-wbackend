@@ -344,16 +344,16 @@ class AuthService {
     ].map((part) => part.trim()).where((part) => part.isNotEmpty).join(' ');
   }
 
-  /// Nicknames are the only public identity, so they must be unique and must
-  /// not simply repeat the legal name the anonymity rule is protecting.
+  /// Nicknames are unique account labels. The public identity is the stable
+  /// role ID by default; real-name display is a separate opt-in in Settings.
   String? _validateAlias(String alias, String fullName) {
     final trimmed = alias.trim();
     if (trimmed.length < 2) {
       return 'Choose a nickname of at least 2 characters.';
     }
     if (trimmed.toLowerCase() == fullName.trim().toLowerCase()) {
-      return 'Choose a nickname, not your full name. Other users only see '
-          'the nickname.';
+      return 'Choose a nickname, not your full name. Public identity uses your '
+          'role ID by default; real-name display is controlled in Settings.';
     }
     if (_repo.isAliasTaken(trimmed)) {
       return 'That nickname is already taken. Choose another.';

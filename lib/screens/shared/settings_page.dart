@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/offline_sync_service.dart';
@@ -147,6 +147,53 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _setPublicIdentityVisibility(bool value) async {
+    final previousUser = _user;
+    if (_savingProfile) return;
+    setState(() {
+      _savingProfile = true;
+      _userOverride = previousUser.copyWith(showRealName: value);
+    });
+
+    try {
+      AppUser updatedUser;
+      if (AppRepository.isLive) {
+        if (!await showInternetRequiredDialog(
+          context,
+          action: 'update your public identity visibility',
+        )) {
+          if (mounted) setState(() => _userOverride = previousUser);
+          return;
+        }
+        final backend = AppRepository.supabase;
+        if (backend == null) {
+          throw StateError('The TABANG backend is unavailable.');
+        }
+        updatedUser = await backend.setPublicIdentityVisibility(value);
+      } else {
+        updatedUser = previousUser.copyWith(
+          showRealName: value,
+          publicDisplayName: value ? previousUser.alias : previousUser.publicHandle,
+        );
+        _repo.updateUser(updatedUser);
+      }
+      if (!mounted) return;
+      setState(() => _userOverride = updatedUser);
+      widget.onUserUpdated?.call(updatedUser);
+      _showSettingsMessage(
+        value
+            ? 'Your username is now visible on public identity surfaces.'
+            : 'Your public identity now uses ${updatedUser.publicHandle ?? updatedUser.mapHandle}.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _userOverride = previousUser);
+      _showSettingsMessage('Could not update public identity: $error');
+    } finally {
+      if (mounted) setState(() => _savingProfile = false);
+    }
+  }
+
   Future<void> _setDonorAvailability(bool value) async {
     final user = _user;
     try {
@@ -215,9 +262,8 @@ class _SettingsPageState extends State<SettingsPage> {
             'Appearance',
             'Choose how TABANG displays on this device.',
             help:
-                'Light is the default. Dark pins the darker theme on this '
-                'session. The map follows the active theme too, with a '
-                'per-visit override from the map style button.',
+                'Light is the default. Dark applies to this session. '
+                'The map follows the selected appearance automatically.',
             children: [
               _themeOption(
                 context,
@@ -334,9 +380,19 @@ class _SettingsPageState extends State<SettingsPage> {
             'Privacy & directory',
             'Control what other community members can see.',
             help:
-                'A donor who is unavailable is removed from public donor matching. '
-                'Barangay sharing reveals only the barangay name, never a street address.',
+                'Your username is private by default. Turn on public username sharing only '
+                'when you want other people to see it. Otherwise, public surfaces use your '
+                'role-based ID. Barangay sharing reveals only the barangay name, never a street address.',
             children: [
+              _switchRow(
+                context,
+                'Show my username publicly',
+                user.showRealName
+                    ? 'Other people see your chosen username on supported public identity surfaces.'
+                    : 'Other people see ${user.publicHandle ?? user.mapHandle}. Your username stays private until you opt in.',
+                user.showRealName,
+                _savingProfile ? null : _setPublicIdentityVisibility,
+              ),
               _switchRow(
                 context,
                 'Share my barangay',

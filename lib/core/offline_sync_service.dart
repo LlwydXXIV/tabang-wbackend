@@ -51,7 +51,7 @@ class OfflineSyncService extends ChangeNotifier {
 
   static final OfflineSyncService instance = OfflineSyncService._();
 
-  final FlutterSecureStorage _storage = FlutterSecureStorage();
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
   final Random _random = Random.secure();
   final List<PendingChatMessage> _messages = [];
   final Map<String, dynamic> _profilePatch = {};

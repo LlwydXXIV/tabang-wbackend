@@ -9,7 +9,7 @@ import 'core/session_persistence.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 
 import 'core/models.dart';
@@ -23,6 +23,7 @@ import 'widgets/offline_status_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  prepareAppSessionForLaunch(Uri.base);
 
   await Supabase.initialize(
     url: 'https://wjmjicuoeazjpjjkrnmt.supabase.co',
@@ -38,10 +39,10 @@ Future<void> main() async {
 
 /// Root widget.
 ///
-/// The app requires an explicit sign-in for each fresh launch. A Supabase
-/// session restored from local storage alone does not open the dashboard;
-/// successful password or OAuth sign-in events do. The user's role selects
-/// the donor or admin shell, and signing out returns to the login screen.
+/// Supabase's persisted session restores the authenticated dashboard after a
+/// browser reload. Each account's last selected tab is restored from session
+/// storage; signing out clears that navigation state so the next sign-in
+/// starts at Home. The user's role selects the donor or admin shell.
 class TabangApp extends StatefulWidget {
   const TabangApp({super.key});
 
@@ -49,12 +50,6 @@ class TabangApp extends StatefulWidget {
   State<TabangApp> createState() => _TabangAppState();
 }
 
-bool _hasAuthCallbackUri(Uri uri) {
-  return uri.scheme == 'ph.edu.cjc.tabang' ||
-      uri.queryParameters.containsKey('code') ||
-      uri.fragment.contains('access_token=') ||
-      uri.fragment.contains('refresh_token=');
-}
 
 class _TabangAppState extends State<TabangApp> {
   AppUser? _user;
@@ -64,7 +59,6 @@ class _TabangAppState extends State<TabangApp> {
   StreamSubscription? _authSubscription;
   int _authStateRevision = 0;
   bool _authenticatedThisLaunch = false;
-  late final bool _isAuthCallbackLaunch = _hasAuthCallbackUri(Uri.base);
 
   ThemeMode _themeMode = ThemeMode.light;
   bool _compactNav = false;
@@ -90,29 +84,15 @@ class _TabangAppState extends State<TabangApp> {
       return;
     }
 
-    // A stored session is not an explicit sign-in for this app launch.
-    // Require the login screen first; accept an initial session only when the
-    // platform has just returned from an OAuth/deep-link callback.
+    // Supabase restores the browser's saved session on reload. Treat that
+    // initial session exactly like a successful sign-in so the user returns
+    // to the same role shell and the last selected tab.
     _authSubscription = repository.onAuthStateChange.listen(
       (event) async {
         final revision = ++_authStateRevision;
 
         try {
-          if (event.event == 'initialSession' && !_isAuthCallbackLaunch) {
-            _authenticatedThisLaunch = false;
-            await OfflineSyncService.instance.stop();
-            if (!mounted || revision != _authStateRevision) return;
-            setState(() {
-              _user = null;
-              _sessionLoading = false;
-              _sessionError = null;
-            });
-            return;
-          }
-
-          if (event.event == 'initialSession' &&
-              event.userId != null &&
-              _isAuthCallbackLaunch) {
+          if (event.event == 'initialSession' && event.userId != null) {
             _authenticatedThisLaunch = true;
           }
           if (event.event == 'signedIn') {
@@ -132,18 +112,48 @@ class _TabangAppState extends State<TabangApp> {
             return;
           }
 
-          // Token refresh/profile events from a previously saved session must
-          // not bypass the login screen after a fresh launch.
+          // Ignore profile/token events until Supabase has announced either
+          // a restored session or a sign-in event in this browser tab.
           if (!_authenticatedThisLaunch) return;
 
-          // Hide the previous account while the signed-in profile is loading.
-          if (_user?.id != event.userId) {
-            if (!mounted) return;
+          // A previously authenticated account can render from its encrypted
+          // local profile snapshot immediately. The network refresh then
+          // reconciles server-side role, status and profile changes in place.
+          final cachedUser = await repository.cachedCurrentUser();
+          if (cachedUser != null) {
+            if (!mounted || revision != _authStateRevision) return;
+            unawaited(
+              OfflineSyncService.instance.start(
+                userId: cachedUser.id,
+                repository: repository,
+              ),
+            );
             setState(() {
-              _user = null;
-              _sessionLoading = true;
+              _user = cachedUser;
+              _sessionLoading = false;
               _sessionError = null;
             });
+            unawaited(() async {
+              try {
+                final refreshedUser = await repository.fetchProfile();
+                if (refreshedUser == null ||
+                    !mounted ||
+                    revision != _authStateRevision ||
+                    repository.auth.currentUser?.id != event.userId) {
+                  return;
+                }
+                setState(() {
+                  _user = refreshedUser;
+                  _sessionLoading = false;
+                  _sessionError = null;
+                });
+              } catch (refreshError) {
+                debugPrint(
+                  'Background profile refresh failed; keeping the cached profile: $refreshError',
+                );
+              }
+            }());
+            return;
           }
 
           final user = await repository.currentUser();

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/offline_sync_service.dart';
@@ -100,11 +100,12 @@ class _DonorHubPageState extends State<DonorHubPage> {
   Future<void> _loadLiveState() async {
     final backend = AppRepository.supabase;
     if (backend == null) return;
-    if (mounted)
+    if (mounted) {
       setState(() {
         _liveLoading = true;
         _liveError = null;
       });
+    }
     try {
       final profile = await backend.currentUser();
       final application = await backend.donorApplicationForUser(widget.user.id);
@@ -140,6 +141,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
         )) {
       return;
     }
+    if (!mounted) return;
     final submitted = await showDonorRegistrationDialog(
       context,
       _liveUser ?? widget.user,
@@ -239,6 +241,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
       _repo.setDonorAvailability(user.id, value);
       return;
     }
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final updated = await AppRepository.supabase!.setDonorAvailabilityLive(
@@ -249,7 +252,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
     } catch (_) {
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not update donor availability.')),
+        const TabangSnackBar(content: Text('Could not update donor availability.')),
       );
     }
   }
@@ -266,6 +269,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
       _repo.markActive(user.id);
       return;
     }
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final updated = await AppRepository.supabase!.markDonorActiveLive();
@@ -274,7 +278,7 @@ class _DonorHubPageState extends State<DonorHubPage> {
     } catch (_) {
       if (!mounted) return;
       messenger.showSnackBar(
-        const SnackBar(content: Text('Could not update your activity status.')),
+        const TabangSnackBar(content: Text('Could not update your activity status.')),
       );
     }
   }

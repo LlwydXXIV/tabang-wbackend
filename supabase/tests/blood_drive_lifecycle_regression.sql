@@ -86,6 +86,16 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'decide_drive RPC grants are incorrect';
   END IF;
+  IF has_function_privilege(
+       'anon', 'public.approve_drive_with_thumbnail(uuid,text)', 'EXECUTE'
+     )
+     OR NOT has_function_privilege(
+       'authenticated',
+       'public.approve_drive_with_thumbnail(uuid,text)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'approve_drive_with_thumbnail RPC grants are incorrect';
+  END IF;
   IF has_function_privilege('anon', 'public.undo_drive(uuid,text)', 'EXECUTE')
      OR NOT has_function_privilege(
        'authenticated', 'public.undo_drive(uuid,text)', 'EXECUTE'
@@ -126,6 +136,14 @@ BEGIN
   );
 END;
 $proposal_authorization$;
+
+SELECT pg_temp.assert_drive_error(
+  format(
+    'SELECT public.approve_drive_with_thumbnail(%L::uuid, NULL)',
+    current_setting('tabang.drive_test.drive_id')
+  ),
+  'admin_only'
+);
 
 SELECT set_config(
   'request.jwt.claim.sub', current_setting('tabang.drive_test.member_id'), true
@@ -231,7 +249,7 @@ DECLARE
   cancel_note_drive public.blood_drives;
   cancel_reason_drive public.blood_drives;
 BEGIN
-  drive := public.decide_drive(drive_id, 'approve');
+  drive := public.approve_drive_with_thumbnail(drive_id, NULL);
   IF drive.approval <> 'approved' THEN
     RAISE EXCEPTION 'pending drive was not approved';
   END IF;

@@ -1019,15 +1019,189 @@ void main() {
       );
       expect(response, isNotNull);
       final alias = response!.donorAlias;
-      expect(alias, 'Donor #012');
+      expect(alias, repo.userById('USR-012')!.mapHandle);
       expect(alias, isNot(contains('Liza')));
     });
 
-    test('donor map handles never expose the alias or real name', () {
+    test('role ID is public by default and username display requires opt-in', () {
       final donor = repo.userById('USR-001')!;
-      expect(donor.mapHandle, 'Donor #001');
-      expect(donor.mapHandle, isNot(donor.alias));
-      expect(donor.mapHandle, isNot(contains(donor.fullName.split(' ').first)));
+      expect(donor.fullName, 'Juan Dela Cruz');
+      expect(donor.mapHandle, donor.stablePublicHandle);
+      expect(donor.copyWith(showRealName: true).mapHandle, donor.alias);
+      expect(
+        donor.copyWith(showRealName: false).mapHandle,
+        donor.stablePublicHandle,
+      );
+      expect(donor.alias, isNot(donor.mapHandle));
+    });
+  });
+
+  group('Inventory unit statuses', () {
+    test('staff can quarantine and dispatch non-expired units', () {
+      final unit = repo.addBloodUnit(
+        actorId: 'USR-010',
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: 'Status test bay',
+        barcode: 'STATUS-AVAILABLE-01',
+      )!;
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.quarantined,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.quarantined,
+      );
+
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.dispatched,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.dispatched,
+      );
+    });
+
+    test('expired units can be quarantined but cannot be dispatched', () {
+      final unit = repo.addBloodUnit(
+        actorId: 'USR-010',
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: 'Expired status test bay',
+        collectedOn: DateTime.now().subtract(const Duration(days: 90)),
+        barcode: 'STATUS-EXPIRED-01',
+      )!;
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.dispatched,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.available,
+      );
+
+      repo.setUnitStatus(
+        unit.barcode,
+        UnitStatus.quarantined,
+        actorId: 'USR-010',
+      );
+      expect(
+        repo.units.firstWhere((item) => item.barcode == unit.barcode).status,
+        UnitStatus.quarantined,
+      );
+    });
+  });
+
+  group('Local public identity snapshots', () {
+    test('updates public labels while support and report attribution stays stable', () {
+      final donor = repo.userById('USR-001')!;
+      final seededThread = repo.threadBetween('USR-009', 'USR-001')!;
+      expect(seededThread.participantBAlias, donor.mapHandle);
+
+      repo.updateUser(donor.copyWith(showRealName: true));
+      final publicThread = repo.threadBetween('USR-009', 'USR-001')!;
+      expect(publicThread.participantBAlias, donor.alias);
+      expect(
+        publicThread.messages
+            .where((message) => message.senderId == donor.id)
+            .every((message) => message.senderAlias == donor.alias),
+        isTrue,
+      );
+
+      repo.updateUser(
+        repo.userById(donor.id)!.copyWith(showRealName: false),
+      );
+      final privateThread = repo.threadBetween('USR-009', 'USR-001')!;
+      expect(privateThread.participantBAlias, donor.mapHandle);
+
+      final responseRequest = addRequest(
+        repo,
+        patientAlias: 'Public identity response test',
+      );
+      final donorResponse = repo.respondToRequest(
+        requestId: responseRequest.id,
+        donorId: 'USR-012',
+        message: 'I can help with this request.',
+      )!;
+      expect(donorResponse.donorAlias, repo.userById('USR-012')!.mapHandle);
+      final responseDonor = repo.userById('USR-012')!;
+      repo.updateUser(responseDonor.copyWith(showRealName: true));
+      expect(
+        repo.responsesFor(responseRequest.id).single.donorAlias,
+        responseDonor.alias,
+      );
+      repo.updateUser(
+        repo.userById(responseDonor.id)!.copyWith(showRealName: false),
+      );
+      expect(
+        repo.responsesFor(responseRequest.id).single.donorAlias,
+        responseDonor.mapHandle,
+      );
+
+      final support = repo.sendStaffFeedback(
+        userId: 'USR-009',
+        category: 'Other question or need',
+        message: 'Please help with a chapter appointment.',
+      )!;
+      expect(support.groupName, 'FAQ & Needs');
+      expect(support.isGroup, isTrue);
+      expect(support.participantAId, 'USR-009');
+      expect(support.memberIds, contains('USR-009'));
+      expect(support.memberIds, contains('USR-010'));
+      expect(support.memberIds, isNot(contains('USR-011')));
+      expect(
+        support.messages.any(
+          (message) =>
+              message.senderId == 'USR-009' &&
+              message.senderAlias == repo.userById('USR-009')!.stablePublicHandle,
+        ),
+        isTrue,
+      );
+      expect(
+        repo.threadsFor('USR-010').any((thread) => thread.id == support.id),
+        isTrue,
+      );
+      expect(
+        repo.threadsFor('USR-011').any((thread) => thread.id == support.id),
+        isFalse,
+      );
+      expect(
+        repo.sendStaffFeedback(
+          userId: 'USR-010',
+          category: 'Other question or need',
+          message: 'Staff cannot submit community FAQ requests.',
+        ),
+        isNull,
+      );
+      expect(
+        repo.sendStaffFeedback(
+          userId: 'USR-011',
+          category: 'Other question or need',
+          message: 'Administrators cannot submit community FAQ requests.',
+        ),
+        isNull,
+      );
+      final report = repo.submitReport(
+        reporterId: 'USR-009',
+        reportedUserId: 'USR-001',
+        reason: 'Other',
+      );
+      expect(
+        report.reporterAlias,
+        repo.userById('USR-009')!.stablePublicHandle,
+      );
+
+      final reporter = repo.userById('USR-009')!;
+      repo.updateUser(reporter.copyWith(showRealName: true));
+      expect(
+        repo.reports.singleWhere((item) => item.id == report.id).reporterAlias,
+        reporter.stablePublicHandle,
+      );
     });
   });
 
@@ -1845,7 +2019,7 @@ void main() {
       );
       final message = repo.staffRoom!.messages.last;
       expect(message.senderId, 'USR-010');
-      expect(message.senderAlias, 'Staff Marco');
+      expect(message.senderAlias, repo.userById('USR-010')!.mapHandle);
       // The chapter account shares the staff user's id, so the flag is what
       // tells the UI this was a personal message.
       expect(message.sentAsChapter, isFalse);
@@ -1877,7 +2051,7 @@ void main() {
       );
       latest = repo.threadBetween('USR-010', 'USR-001')!.messages.last;
       expect(latest.senderId, 'USR-010');
-      expect(latest.senderAlias, 'Staff Marco');
+      expect(latest.senderAlias, repo.userById('USR-010')!.mapHandle);
       expect(latest.sentAsChapter, isFalse);
     });
 

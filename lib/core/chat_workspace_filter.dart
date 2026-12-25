@@ -1,16 +1,48 @@
 import 'models.dart';
 
 /// Separates staff/admin conversations from community support conversations.
-enum ChatWorkspaceScope { all, community, staffAdmin }
+enum ChatWorkspaceScope { all, community, communitySupport, staffAdmin, faqNeeds }
+
+/// Messages workspaces available to each chapter role.
+enum AdminMessageSection { community, staffAdmin, faqNeeds, systemReports }
+
+List<AdminMessageSection> adminMessageSectionsForRole(UserRole role) {
+  return switch (role) {
+    UserRole.staff => const [
+      AdminMessageSection.community,
+      AdminMessageSection.staffAdmin,
+      AdminMessageSection.faqNeeds,
+    ],
+    UserRole.admin => const [
+      AdminMessageSection.community,
+      AdminMessageSection.staffAdmin,
+      AdminMessageSection.systemReports,
+    ],
+    _ => const [AdminMessageSection.community],
+  };
+}
+
+/// Community members and staff can report platform issues to admins.
+/// Administrators review these submissions in their private report inbox.
+bool canSubmitAdminSystemReport(UserRole role) => switch (role) {
+  UserRole.user || UserRole.donor || UserRole.recipient || UserRole.staff => true,
+  UserRole.admin => false,
+};
+
+/// Only active chapter staff may submit system/platform reports from About & Help.
+bool canSubmitSystemIssueReport(UserRole role) => role == UserRole.staff;
+
+/// Community accounts use About & Help → Contact staff for chapter assistance.
+bool canContactChapterStaff(UserRole role) =>
+    role == UserRole.user ||
+    role == UserRole.donor ||
+    role == UserRole.recipient;
 
 /// Filters threads by the role of the other participant.
 ///
-/// The Staff & Admin room and reporter-specific FAQ & Needs conversations
-/// belong to the staff workspace. The FAQ & Needs reporter membership is
-/// created server-side, so a community account's unscoped Messages page sees
-/// only its own support conversation. Unknown direct-message participants are
-/// excluded from scoped workspaces so a failed directory lookup cannot mix
-/// audiences.
+/// FAQ & Needs groups are reporter-specific. Community accounts see only their
+/// own support thread through their membership; staff review support in their
+/// dedicated inbox. The database independently enforces the same boundary.
 List<ChatThread> filterChatThreadsForWorkspace({
   required List<ChatThread> threads,
   required String userId,
@@ -23,10 +55,8 @@ List<ChatThread> filterChatThreadsForWorkspace({
     if (thread.isGroup) {
       final name = (thread.groupName ?? '').trim().toLowerCase();
       if (name == 'faq & needs') {
-        // Community accounts use the unscoped Messages page and see only
-        // their own support room. Staff/admin see support rooms in their
-        // internal workspace, not in the Community conversation list.
-        return scope == ChatWorkspaceScope.staffAdmin;
+        return scope == ChatWorkspaceScope.faqNeeds ||
+            scope == ChatWorkspaceScope.communitySupport;
       }
       return scope == ChatWorkspaceScope.staffAdmin && name == 'staff & admin';
     }
@@ -39,6 +69,8 @@ List<ChatThread> filterChatThreadsForWorkspace({
 
     return scope == ChatWorkspaceScope.staffAdmin
         ? otherRole.isAdminSide
+        : scope == ChatWorkspaceScope.faqNeeds
+        ? false
         : !otherRole.isAdminSide;
   }).toList(growable: false);
 }

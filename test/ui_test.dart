@@ -1,8 +1,7 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient;
 import 'package:tabang/core/app_repo.dart';
 import 'package:tabang/core/eligibility.dart';
@@ -72,6 +71,7 @@ class _MessagesDirectoryReader implements PostgrestReader {
   Future<List<Map<String, dynamic>>> select(
     String table, {
     Map<String, dynamic>? eq,
+    Map<String, List<Object?>>? inFilter,
     String? orderBy,
     bool ascending = false,
     int? limit,
@@ -81,6 +81,13 @@ class _MessagesDirectoryReader implements PostgrestReader {
     if (eq != null) {
       rows = rows.where((row) {
         return eq.entries.every((entry) => row[entry.key] == entry.value);
+      }).toList();
+    }
+    if (inFilter != null) {
+      rows = rows.where((row) {
+        return inFilter.entries.every(
+          (entry) => entry.value.contains(row[entry.key]),
+        );
       }).toList();
     }
     if (limit != null) rows = rows.take(limit).toList();
@@ -850,7 +857,7 @@ void main() {
       ..tables['chat_directory_public'] = [
         {
           'user_id': '11111111-1111-4111-8111-111111111111',
-          'alias': 'Donor #910',
+          'alias': 'donor0910',
           'role': 'donor',
           'barangay': null,
         },
@@ -869,7 +876,11 @@ void main() {
       MaterialApp(
         theme: TabangTheme.light,
         home: Scaffold(
-          body: ChatPage(user: donor, allowNewConversation: true),
+          body: ChatPage(
+            user: donor,
+            allowNewConversation: true,
+            communitySupport: true,
+          ),
         ),
       ),
     );
@@ -877,11 +888,13 @@ void main() {
 
     expect(find.text('No conversations yet'), findsOneWidget);
     expect(find.text('Start a conversation'), findsOneWidget);
+    expect(find.text('Report to admin'), findsOneWidget);
+    expect(find.text('Help & FAQ'), findsNothing);
 
     await tester.tap(find.text('Start a conversation'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Donor #910'), findsOneWidget);
+    expect(find.text('donor0910'), findsOneWidget);
     expect(find.text('Juan Dela Cruz'), findsNothing);
     expect(reader.selectedTables, contains('chat_directory_public'));
     expect(reader.selectedTables, isNot(contains('profiles')));
@@ -1006,7 +1019,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('profile identity shows alias with status aligned right', (
+  testWidgets('profile identity shows own legal name with status aligned right', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -1026,14 +1039,14 @@ void main() {
     expect(
       find.descendant(
         of: identityCard,
-        matching: find.text('@${user.alias}'),
+        matching: find.text(user.fullName),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: identityCard,
-        matching: find.text(user.fullName),
+        matching: find.text('@${user.alias}'),
       ),
       findsNothing,
     );

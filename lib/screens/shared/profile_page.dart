@@ -2,10 +2,12 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:printing/printing.dart';
 
 import '../../core/models.dart';
+import '../../core/pdf_export.dart';
 import '../../core/app_repo.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -74,12 +76,36 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+
+  void _previewMemberPdf(BuildContext context, AppUser user) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (previewContext) => Scaffold(
+          appBar: AppBar(title: const Text('Member document preview')),
+          body: PdfPreview(
+            build: (_) => buildMemberProfilePdfBytes(user),
+            canChangePageFormat: false,
+            canChangeOrientation: false,
+            allowPrinting: false,
+            allowSharing: false,
+            maxPageWidth: 760,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = _user;
     final isDonor = user.role == UserRole.donor;
+    final fullName = user.fullName.trim();
     final alias = user.alias.trim();
-    final profileHandle = alias.isEmpty ? 'Account' : '@$alias';
+    final profileHandle = fullName.isNotEmpty
+        ? fullName
+        : alias.isNotEmpty
+        ? '@$alias'
+        : 'Account';
     final warnings = _repo.warningsFor(user.id);
 
     return SingleChildScrollView(
@@ -91,6 +117,7 @@ class _ProfilePageState extends State<ProfilePage> {
             title: 'Profile',
             subtitle: 'Your account, donation history and eligibility.',
             actions: [
+
               OutlinedButton.icon(
                 onPressed: () => _showAvatarPicker(context, user),
                 icon: const Icon(Icons.face_outlined, size: 15),
@@ -236,6 +263,49 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: TabangSpace.lg),
 
+          if (!user.role.isAdminSide) ...[
+            SurfaceCard(
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.picture_as_pdf_outlined,
+                    color: TabangColors.crimson,
+                    size: 25,
+                  ),
+                  const SizedBox(width: TabangSpace.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Member PDF',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: context.textColor,
+                          ),
+                        ),
+                        Text(
+                          'Preview your TABANG profile document.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: context.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _previewMemberPdf(context, user),
+                    icon: const Icon(Icons.visibility_outlined, size: 15),
+                    label: const Text('Preview PDF'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: TabangSpace.lg),
+          ],
+
           if (user.warningCount > 0) ...[
             AccountWarningNotice(user: user, warnings: warnings),
             const SizedBox(height: TabangSpace.lg),
@@ -323,6 +393,9 @@ class _ProfilePageState extends State<ProfilePage> {
   /// account's own record, so the explanation of what other people can see
   /// belongs beside it.
   Widget _buildPrivacyCard(BuildContext context, AppUser user) {
+    final publicIdentityNote = user.showRealName
+        ? 'Your chosen username is visible on supported public identity surfaces.'
+        : 'Other people currently see your role ID, ${user.mapHandle}. This is the default setting.';
     return SurfaceCard(
       padding: const EdgeInsets.all(TabangSpace.lg),
       child: Column(
@@ -342,10 +415,11 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(width: TabangSpace.sm),
               Expanded(
                 child: Text(
-                  'Your real name and exact address are never shown to other '
-                  'users. Donors and recipients appear as aliases until both '
-                  'sides agree to reveal their identity. Staff see real names '
-                  'only for verified care coordination.',
+                  'Your profile keeps your name private. $publicIdentityNote '
+                  'You can change this in Settings. When public username sharing '
+                  'is off, a mutual reveal can still share your real name in that '
+                  'conversation. Phone numbers and other private contact details '
+                  'always require bilateral consent.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.6,
@@ -356,7 +430,9 @@ class _ProfilePageState extends State<ProfilePage> {
             ],
           ),
           const SizedBox(height: TabangSpace.md),
-          _detailRow(context, 'Public identity', user.alias),
+          _detailRow(context, 'Your name', user.fullName),
+          _detailRow(context, 'Public identity', user.mapHandle),
+          _detailRow(context, 'Account nickname', user.alias),
           _detailRow(context, 'Account type', user.role.label),
           _detailRow(
             context,
@@ -367,8 +443,9 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           const SizedBox(height: TabangSpace.sm),
           Text(
-            'TABANG stores simulated records on this device only. No real '
-            'hospital, Red Cross or EHR system is connected.',
+            'Your account, requests, inventory and messages are stored in the '
+            'live TABANG backend. This deployment does not synchronize with '
+            'hospital EHRs, blood-bank instruments or Philippine Red Cross systems.',
             style: TextStyle(
               fontSize: 11.5,
               height: 1.55,
@@ -418,8 +495,8 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 4),
                 Text(
                   'Replies you send in chapter threads are posted under this '
-                  'organization identity. Your personal alias stays visible '
-                  'only to the chapter console.',
+                  'organization identity. On other supported public surfaces, '
+                  'your display name follows the privacy setting in Settings.',
                   style: TextStyle(
                     fontSize: 11.5,
                     height: 1.45,
@@ -521,8 +598,9 @@ class _ProfilePageState extends State<ProfilePage> {
             _detailRow(context, 'Suspension reason', user.suspensionReason!),
           const SizedBox(height: TabangSpace.xs),
           Text(
-            'Your real name and contact number are shared with another user '
-            'only after both of you accept an identity reveal in Messages.',
+            'Your public name setting is separate from contact sharing. Your '
+            'phone number and other private contact details are shared only '
+            'after both people accept an identity reveal in Messages.',
             style: TextStyle(
               fontSize: 12,
               height: 1.45,
@@ -744,8 +822,9 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
         throw ArgumentError('Choose a JPG, PNG or WebP image.');
       }
+      if (!context.mounted) return;
       final cropped = await _showPhotoCropper(context, bytes);
-      if (cropped == null || !mounted) return;
+      if (cropped == null || !mounted || !pickerContext.mounted) return;
       if (!AppRepository.isLive) {
         throw StateError(
           'Photo uploads require a connected TABANG account. You can still '
@@ -764,7 +843,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (!mounted) return;
       setState(() => _profileOverride = saved);
       widget.onUserUpdated?.call(saved);
-      Navigator.pop(pickerContext);
+      if (pickerContext.mounted) Navigator.pop(pickerContext);
       messenger.showSnackBar(
         const TabangSnackBar(content: Text('Profile photo uploaded.')),
       );
@@ -856,7 +935,7 @@ class _ProfilePageState extends State<ProfilePage> {
               } catch (error) {
                 if (dialogContext.mounted) {
                   ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    SnackBar(content: Text('Could not crop image: $error')),
+                    TabangSnackBar(content: Text('Could not crop image: $error')),
                   );
                 }
               }
@@ -907,7 +986,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           decoration: const InputDecoration(
                             labelText: 'First name',
                             helperText:
-                                'Shared only after a mutual identity reveal',
+                                'Public-name visibility is controlled separately in Settings',
                           ),
                           validator: (v) => (v == null || v.trim().isEmpty)
                               ? 'Enter your first name'
@@ -947,7 +1026,8 @@ class _ProfilePageState extends State<ProfilePage> {
                       controller: aliasController,
                       decoration: const InputDecoration(
                         labelText: 'Alias',
-                        helperText: 'Shown to other users instead of your name',
+                        helperText:
+                            'Your account nickname; public identity is controlled in Settings',
                       ),
                       validator: (v) => (v == null || v.trim().length < 2)
                           ? 'Choose an alias'

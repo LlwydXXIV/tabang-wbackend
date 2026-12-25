@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -1423,7 +1423,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
                         : ListView.separated(
                             padding: const EdgeInsets.all(TabangSpace.md),
                             itemCount: donors.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: TabangSpace.sm),
                             itemBuilder: (context, i) =>
                                 _buildDonorCard(context, donors[i]),
@@ -1444,7 +1444,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
                         : ListView.separated(
                             padding: const EdgeInsets.all(TabangSpace.md),
                             itemCount: requests.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: TabangSpace.sm),
                             itemBuilder: (context, i) =>
                                 _buildRequestCard(context, requests[i]),
@@ -1506,7 +1506,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(TabangSpace.md),
       itemCount: facilities.length,
-      separatorBuilder: (_, __) => const SizedBox(height: TabangSpace.sm),
+      separatorBuilder: (_, _) => const SizedBox(height: TabangSpace.sm),
       itemBuilder: (context, i) {
         final pin = facilities[i];
         final isChapter = pin.kind == 'chapter';
@@ -1575,7 +1575,7 @@ class _FindDonorPageState extends State<FindDonorPage> {
     return ListView.separated(
       padding: const EdgeInsets.all(TabangSpace.md),
       itemCount: drives.length,
-      separatorBuilder: (_, __) => const SizedBox(height: TabangSpace.sm),
+      separatorBuilder: (_, _) => const SizedBox(height: TabangSpace.sm),
       itemBuilder: (context, i) {
         final drive = drives[i];
         final attending = AppRepository.isLive
@@ -1711,8 +1711,9 @@ class _FindDonorPageState extends State<FindDonorPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Chat before choosing a donor. Real names stay hidden until both '
-              'of you accept a reveal.',
+              'The public label follows the donor’s Settings preference. '
+              'Private contact details stay hidden until both people accept '
+              'an identity reveal.',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,

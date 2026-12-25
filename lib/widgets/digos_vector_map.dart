@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -588,6 +588,81 @@ List<List<LatLng>>? _internalBordersCache;
 List<BarangayFeature> _barangayFeatures() =>
     _barangayFeaturesCache ??= DigosGeoData.buildBarangays();
 
+/// Douglas–Peucker simplification for the inverse mask only. The detailed
+/// city-border and barangay layers retain their original coordinates.
+List<LatLng> _simplifyClosedRing(List<LatLng> source, double tolerance) {
+  if (source.length < 5) return source;
+  final points = source.first == source.last
+      ? source.take(source.length - 1).toList(growable: false)
+      : source;
+  if (points.length < 4) return source;
+
+  var farthestIndex = 1;
+  var farthestDistance = 0.0;
+  final origin = points.first;
+  for (var i = 2; i < points.length - 1; i++) {
+    final dx = (points[i].longitude - origin.longitude) *
+        math.cos(origin.latitude * math.pi / 180);
+    final dy = points[i].latitude - origin.latitude;
+    final distance = dx * dx + dy * dy;
+    if (distance > farthestDistance) {
+      farthestDistance = distance;
+      farthestIndex = i;
+    }
+  }
+
+  List<LatLng> simplifyOpen(List<LatLng> values) {
+    if (values.length <= 2) return values;
+    final start = values.first;
+    final end = values.last;
+    final cosLat = math.cos(
+      (start.latitude + end.latitude) * 0.5 * math.pi / 180,
+    );
+    final sx = start.longitude * cosLat;
+    final sy = start.latitude;
+    final ex = end.longitude * cosLat;
+    final ey = end.latitude;
+    final vx = ex - sx;
+    final vy = ey - sy;
+    final lengthSquared = vx * vx + vy * vy;
+    var maxDistance = 0.0;
+    var split = -1;
+    for (var i = 1; i < values.length - 1; i++) {
+      final point = values[i];
+      final px = point.longitude * cosLat;
+      final py = point.latitude;
+      final t = lengthSquared == 0
+          ? 0.0
+          : (((px - sx) * vx + (py - sy) * vy) / lengthSquared)
+                .clamp(0.0, 1.0);
+      final dx = px - (sx + t * vx);
+      final dy = py - (sy + t * vy);
+      final distance = math.sqrt(dx * dx + dy * dy);
+      if (distance > maxDistance) {
+        maxDistance = distance;
+        split = i;
+      }
+    }
+    if (maxDistance <= tolerance || split < 0) {
+      return [start, end];
+    }
+    final left = simplifyOpen(values.sublist(0, split + 1));
+    final right = simplifyOpen(values.sublist(split));
+    return [...left.take(left.length - 1), ...right];
+  }
+
+  final firstHalf = simplifyOpen(points.sublist(0, farthestIndex + 1));
+  final secondHalf = simplifyOpen([
+    ...points.sublist(farthestIndex),
+    points.first,
+  ]);
+  return List.unmodifiable([
+    ...firstHalf,
+    ...secondHalf.skip(1).take(secondHalf.length - 2),
+    points.first,
+  ]);
+}
+
 class _FeatureBounds {
   const _FeatureBounds({
     required this.south,
@@ -628,7 +703,15 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   late final List<BarangayFeature> _features;
   late final List<List<LatLng>> _internalBorders;
   late final List<LatLng> _cityRing;
+  late final List<LatLng> _cityMaskRing;
   late final Map<int, _FeatureBounds> _featureBounds;
+  late final Map<int, BarangayFeature> _featuresById;
+
+  // Pointer devices can emit many hover events between frames. Keep only the
+  // latest point and run polygon hit-testing once per rendered frame.
+  LatLng? _pendingHoverPoint;
+  bool _hoverUpdateScheduled = false;
+  bool _mapIsInteracting = false;
 
   /// Geodata names ("Zone 1 (Pob.)") → repository names ("Zone 1").
   late final Map<String, String> _canonicalNames;
@@ -667,10 +750,21 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   bool _firstFrameDone = false;
 
   void _syncScale(MapCamera camera) {
-    _scaleNotifier.value = mapScaleBarScale(
+    final next = mapScaleBarScale(
       zoom: camera.zoom,
       latitude: camera.center.latitude,
     );
+    final current = _scaleNotifier.value;
+
+    // Camera movement can change the exact width by fractions of a logical
+    // pixel on every frame. Rebuilding the scale-bar subtree for those
+    // sub-pixel differences adds work without a visible improvement. Publish
+    // only when its label changes or the drawn width moves by at least 3 px.
+    if (next.label == current.label &&
+        (next.width - current.width).abs() < 3) {
+      return;
+    }
+    _scaleNotifier.value = next;
   }
 
   @override
@@ -688,9 +782,13 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     _features = _barangayFeatures();
     _internalBorders = _internalBordersCache!;
     _cityRing = DigosGeoData.cityRing;
+    _cityMaskRing = _simplifyClosedRing(_cityRing, 0.00004);
     _featureBounds = {
       for (final feature in _features)
         feature.id: _FeatureBounds.fromRing(feature.ring),
+    };
+    _featuresById = {
+      for (final feature in _features) feature.id: feature,
     };
     _canonicalNames = {
       for (final feature in _features)
@@ -823,10 +921,12 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         switch (event) {
                           case MapEventMoveStart():
                           case MapEventFlingAnimationStart():
+                            _mapIsInteracting = true;
                             widget.onInteractionStart?.call();
                           case MapEventMoveEnd():
                           case MapEventFlingAnimationEnd():
                           case MapEventDoubleTapZoomEnd():
+                            _mapIsInteracting = false;
                             widget.onInteractionEnd?.call();
                           default:
                             break;
@@ -843,10 +943,22 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         widget.onMapTap?.call(point, canonical);
                       },
                       onPointerHover: (event, point) {
-                        if (event.kind != PointerDeviceKind.mouse) return;
-                        final feature = _featureAt(point);
-                        final id = feature?.id;
-                        if (id != _hoveredId.value) _hoveredId.value = id;
+                        if (event.kind != PointerDeviceKind.mouse ||
+                            _mapIsInteracting) {
+                          return;
+                        }
+                        _pendingHoverPoint = point;
+                        if (_hoverUpdateScheduled) return;
+                        _hoverUpdateScheduled = true;
+                        WidgetsBinding.instance.scheduleFrameCallback((_) {
+                          _hoverUpdateScheduled = false;
+                          if (!mounted || _mapIsInteracting) return;
+                          final latestPoint = _pendingHoverPoint;
+                          if (latestPoint == null) return;
+                          final feature = _featureAt(latestPoint);
+                          final id = feature?.id;
+                          if (id != _hoveredId.value) _hoveredId.value = id;
+                        });
                       },
                     ),
                     children: [
@@ -854,12 +966,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         // Keep the street-map imagery identical in both themes.
                         // Dark mode changes the surrounding canvas and vector
                         // overlays, not the familiar land, water and road tiles.
-                        RepaintBoundary(
-                          child: ColorFiltered(
-                            colorFilter: ColorFilter.matrix(
-                              DigosMapColors.lightTileFilter,
-                            ),
-                            child: TileLayer(
+                        TileLayer(
                             // OSM-France's world-wide style, served from the
                             // keyless mirror. Unlike the Bretagne mirror used
                             // before, it carries street and place labels outside
@@ -899,6 +1006,9 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // zoom 18. The tight tile buffers avoid fetching a
                             // second speculative ring around the visible pane.
                             tileProvider: _tileProvider,
+                            // Apply only the fractional offset needed for the
+                            // shifted tile grid. Avoid per-tile filters and
+                            // compositing layers on every pan/zoom frame.
                             tileBuilder: (context, tileWidget, tile) =>
                                 Transform.translate(
                                   offset: DigosVectorMap.baseMapResidualFor(
@@ -914,15 +1024,15 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             // local vector layers keep rendering over the paper background.
                             // No floating offline banner: it covered the legend on
                             // phones and said nothing the map itself did not.
-                            ),
-                          ),
                         ),
 
                       // Inverse mask: hide every tile outside Digos City and
                       // paint the surrounding canvas with the clean gradient.
                       // `PolygonLayer` only fills with a solid colour, so the
                       // inverse ring is drawn by a small custom map layer.
-                      _OutsideCityMask(cityRing: _cityRing, dark: dark),
+                      RepaintBoundary(
+                        child: _OutsideCityMask(cityRing: _cityMaskRing, dark: dark),
+                      ),
 
                       // Static barangay fills are painted independently of hover.
                       // Only the one hovered feature is rebuilt on pointer moves,
@@ -943,7 +1053,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                               return const SizedBox.shrink();
                             }
                             return PolygonLayer(
-                              simplificationTolerance: 0.8,
+                              simplificationTolerance: 1.35,
                               polygons: [
                                 _barangayPolygon(feature, dark, hoveredId),
                               ],
@@ -1056,7 +1166,20 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   }
 
   BarangayFeature? _featureAt(LatLng point) {
+    // Most pointer movement stays within the same barangay. Test that polygon
+    // first, avoiding a scan through all 26 feature bounds on every hover.
+    final hoveredId = _hoveredId.value;
+    if (hoveredId != null) {
+      final hovered = _featuresById[hoveredId];
+      if (hovered != null &&
+          _featureBounds[hoveredId]!.contains(point) &&
+          DigosGeoData.isPointInPolygon(point, hovered.ring)) {
+        return hovered;
+      }
+    }
+
     for (final feature in _features) {
+      if (feature.id == hoveredId) continue;
       if (!_featureBounds[feature.id]!.contains(point)) continue;
       if (DigosGeoData.isPointInPolygon(point, feature.ring)) return feature;
     }
@@ -1167,7 +1290,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
         ? null
         : Map<String, int>.unmodifiable(requestCounts);
     _baseBarangayLayerCache = PolygonLayer(
-      simplificationTolerance: 0.8,
+      simplificationTolerance: 1.15,
       polygons: List<Polygon>.unmodifiable(
         _features.map((feature) => _barangayPolygon(feature, dark, null)),
       ),
@@ -1205,7 +1328,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     // paint ordering as the former three-layer stack: all halos, all interior
     // strokes, then the city outline on top.
     _boundaryLayersCache = PolylineLayer(
-      simplificationTolerance: 0.8,
+      simplificationTolerance: 1.0,
       polylines: List<Polyline>.unmodifiable([
         for (final arc in _internalBorders)
           Polyline(

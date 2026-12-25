@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/models.dart';
@@ -140,7 +140,7 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
       if (!changed) throw StateError('The report was not updated.');
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
-          content: Text('Report marked ' + status.label.toLowerCase() + '.'),
+          content: Text('Report marked ${status.label.toLowerCase()}.'),
         ),
       );
       await _load();
@@ -148,7 +148,7 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
-          content: Text('Could not update this report: ' + error.toString()),
+          content: Text('Could not update this report: $error'),
         ),
       );
     } finally {
@@ -207,7 +207,7 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Project reports',
+                    'System Reports & Issues',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w800,
@@ -216,7 +216,7 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'Private feedback and issue reports submitted about TABANG.',
+                    'System problems, data corrections and feedback submitted to administrators.',
                     style: TextStyle(fontSize: 12, color: context.textMuted),
                   ),
                 ],
@@ -225,12 +225,12 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
                 spacing: TabangSpace.sm,
                 children: [
                   StatusPill(
-                    openCount.toString() + ' open',
+                    '$openCount open',
                     tone: Tone.warning,
                     dense: true,
                   ),
                   StatusPill(
-                    reviewingCount.toString() + ' reviewing',
+                    '$reviewingCount reviewing',
                     tone: Tone.info,
                     dense: true,
                   ),
@@ -316,10 +316,10 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
               ? EmptyState(
                   icon: Icons.inbox_outlined,
                   title: _items.isEmpty
-                      ? 'No project reports yet'
+                      ? 'No system reports yet'
                       : 'No matching reports',
                   message: _items.isEmpty
-                      ? 'Community feedback and project issues will appear here.'
+                      ? 'Community reports and system issues will appear here.'
                       : 'Choose another status filter to see more reports.',
                 )
               : RefreshIndicator(
@@ -390,7 +390,7 @@ class _ProjectReportsPageState extends State<ProjectReportsPage> {
           ),
           const SizedBox(height: 5),
           Text(
-            item.reporterAlias + ' · ' + _dateLabel(item.createdAt),
+            '${item.reporterHandle ?? item.reporterAlias} · ${_dateLabel(item.createdAt)}',
             style: TextStyle(fontSize: 11.5, color: context.textMuted),
           ),
           const SizedBox(height: TabangSpace.sm),

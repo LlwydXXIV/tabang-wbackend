@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
+import '../../core/operations_map_filter.dart';
+import '../../core/document_permissions.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -74,6 +76,15 @@ class OperationsMapPage extends StatefulWidget {
     this.onOpenMessages,
     this.embedded = false,
     this.refreshToken = 0,
+    this.liveRequests,
+    this.liveDonors,
+    this.liveDrives,
+    this.liveFacilityRows,
+    this.liveUsers,
+    this.liveResponsesByRequestId,
+    this.liveMapError,
+    this.liveMapLoading = false,
+    this.onRefresh,
   });
 
   final AppUser user;
@@ -91,8 +102,20 @@ class OperationsMapPage extends StatefulWidget {
   /// the map always fills its slot the way Find Donor does.
   final bool embedded;
 
-  /// Incremented by the parent Operations workspace to refresh map data.
+  /// Used by standalone hosts to explicitly refresh the map.
   final int refreshToken;
+
+  /// Shared live snapshot provided by [OperationsWorkspacePage], avoiding a
+  /// second set of reads for data the parent already loaded.
+  final List<BloodRequest>? liveRequests;
+  final List<AppUser>? liveDonors;
+  final List<BloodDrive>? liveDrives;
+  final List<Map<String, dynamic>>? liveFacilityRows;
+  final List<AppUser>? liveUsers;
+  final Map<String, List<RequestResponse>>? liveResponsesByRequestId;
+  final String? liveMapError;
+  final bool liveMapLoading;
+  final VoidCallback? onRefresh;
 
   @override
   State<OperationsMapPage> createState() => _OperationsMapPageState();
@@ -109,9 +132,28 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   List<BloodDrive> _liveDrives = const [];
   List<DigosFacilityPin> _liveFacilities = const [];
   List<AppUser> _liveUsers = const [];
-  List<RequestResponse> _liveResponses = const [];
+  Map<String, List<RequestResponse>> _liveResponsesByRequestId = const {};
   bool _liveLoadInFlight = false;
   bool _liveReloadQueued = false;
+
+  bool get _hasSharedLiveSnapshot =>
+      widget.liveRequests != null &&
+      widget.liveDonors != null &&
+      widget.liveDrives != null &&
+      widget.liveFacilityRows != null &&
+      widget.liveUsers != null &&
+      widget.liveResponsesByRequestId != null;
+
+  void _applySharedLiveSnapshot() {
+    _liveRequests = widget.liveRequests ?? const [];
+    _liveDonors = widget.liveDonors ?? const [];
+    _liveDrives = widget.liveDrives ?? const [];
+    _liveFacilities = _facilityPinsFromRows(widget.liveFacilityRows ?? const []);
+    _liveUsers = widget.liveUsers ?? const [];
+    _liveResponsesByRequestId = widget.liveResponsesByRequestId ?? const {};
+    _liveLoading = widget.liveMapLoading;
+    _liveError = widget.liveMapError;
+  }
 
   bool get _liveMode => AppRepository.isLive;
   List<BloodRequest> get _allRequests =>
@@ -130,14 +172,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   }
 
   List<RequestResponse> _responsesFor(String requestId) => _liveMode
-      ? _liveResponses
-            .where((response) => response.requestId == requestId)
-            .toList()
+      ? (_liveResponsesByRequestId[requestId] ?? const [])
       : _repo.responsesFor(requestId);
 
   String? _selected;
   BloodType? _bloodType;
-  String _query = '';
+  final ValueNotifier<String> _query = ValueNotifier<String>('');
   _OperationsMapMode _mapMode = _OperationsMapMode.half;
 
   /// Fraction of the phone's body height given to the map (0–1). Tapping the
@@ -164,7 +204,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   void initState() {
     super.initState();
     if (_liveMode) {
-      _loadLiveData();
+      if (_hasSharedLiveSnapshot) {
+        _applySharedLiveSnapshot();
+      } else {
+        _loadLiveData();
+      }
     } else {
       _repo.addListener(_refresh);
     }
@@ -203,6 +247,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         repository.getAllUsers(),
         repository.responses(),
       ]);
+      final responsesByRequestId = <String, List<RequestResponse>>{};
+      for (final response in values[5] as List<RequestResponse>) {
+        responsesByRequestId
+            .putIfAbsent(response.requestId, () => <RequestResponse>[])
+            .add(response);
+      }
       if (!mounted) return;
       setState(() {
         _liveRequests = values[0] as List<BloodRequest>;
@@ -212,7 +262,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           values[3] as List<Map<String, dynamic>>,
         );
         _liveUsers = values[4] as List<AppUser>;
-        _liveResponses = values[5] as List<RequestResponse>;
+        _liveResponsesByRequestId = responsesByRequestId;
         _liveLoading = false;
         _liveError = null;
       });
@@ -234,7 +284,21 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   @override
   void didUpdateWidget(OperationsMapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
+    if (_liveMode && _hasSharedLiveSnapshot) {
+      final changed =
+          !identical(widget.liveRequests, oldWidget.liveRequests) ||
+          !identical(widget.liveDonors, oldWidget.liveDonors) ||
+          !identical(widget.liveDrives, oldWidget.liveDrives) ||
+          !identical(widget.liveFacilityRows, oldWidget.liveFacilityRows) ||
+          !identical(widget.liveUsers, oldWidget.liveUsers) ||
+          !identical(
+            widget.liveResponsesByRequestId,
+            oldWidget.liveResponsesByRequestId,
+          ) ||
+          widget.liveMapError != oldWidget.liveMapError ||
+          widget.liveMapLoading != oldWidget.liveMapLoading;
+      if (changed) setState(_applySharedLiveSnapshot);
+    } else if (widget.refreshToken != oldWidget.refreshToken && _liveMode) {
       _loadLiveData();
     }
   }
@@ -248,6 +312,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   @override
   void dispose() {
     if (!_liveMode) _repo.removeListener(_refresh);
+    _query.dispose();
     _mapController.dispose();
     super.dispose();
   }
@@ -308,8 +373,8 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     return counts;
   }
 
-  List<BloodRequest> get _visibleRequests {
-    final q = _query.trim().toLowerCase();
+  List<BloodRequest> _visibleRequestsFor(String search) {
+    final q = search.trim().toLowerCase();
     final source = _liveMode
         ? _repo.prioritizedRequests(
             _allRequests.where(
@@ -336,17 +401,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// Staff oversight shows every registered donor, including unverified or
   /// temporarily ineligible accounts. Public donor matching remains restricted
   /// by [_eligibleDonorCounts] and is not changed by this staff-only list.
-  List<AppUser> get _visibleDonors {
-    final q = _query.trim().toLowerCase();
-    return _allDonors.where((donor) {
-      if (_selected != null && donor.barangay != _selected) return false;
-      if (_bloodType != null && donor.bloodType != _bloodType) return false;
-      if (q.isEmpty) return true;
-      return donor.mapHandle.toLowerCase().contains(q) ||
-          (donor.shareBarangay && donor.barangay.toLowerCase().contains(q)) ||
-          (donor.bloodType?.label.toLowerCase().contains(q) ?? false);
-    }).toList();
-  }
+  List<AppUser> get _visibleDonors => filterOperationsDonors(
+    donors: _allDonors,
+    bloodType: _bloodType,
+    barangay: _selected,
+  );
 
   // ------------------------------------------------------------------- build
 
@@ -383,7 +442,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     ),
                   ),
                   TextButton(
-                    onPressed: _loadLiveData,
+                    onPressed: widget.onRefresh ?? _loadLiveData,
                     child: const Text('Retry'),
                   ),
                 ],
@@ -667,6 +726,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   /// Donors tab donor density, so the legend switch and the tab cannot
   /// disagree. Both controls route through here.
   void _selectPaneTab(int tab) {
+    if (tab == 1) _query.value = '';
     setState(() {
       _paneTab = tab;
       // 0 = requests, 1 = donors.
@@ -782,44 +842,21 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     );
   }
 
-  /// Tab label with its own count, so the queue size reads on the tab instead
-  /// of floating beside the heading where it looked like a Collapse badge.
-  Widget _tabLabel(String label, int count) {
-    // scaleDown: the equal-width segments can be narrower than the label at
-    // the panel's 330 px cap (and in tests, whose font is much wider), so the
-    // label shrinks instead of overflowing.
+  /// Keeps the Requests/Donors tabs as simple navigation labels. The
+  /// changing queue count is shown once, beside the active panel heading.
+  Widget _tabLabel(String label) {
     return FittedBox(
       fit: BoxFit.scaleDown,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, softWrap: false),
-          const SizedBox(width: 6),
-          // A bare count, not a StatusPill: the pill's padding pushed
-          // "Registrations" past the edge of the 330 px side panel.
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: context.surfaceAlt,
-              borderRadius: BorderRadius.circular(TabangRadius.pill),
-            ),
-            child: Text(
-              '$count',
-              style: const TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: TabangColors.crimson,
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: Text(label, softWrap: false),
     );
   }
 
   Widget _buildPanel(BuildContext context, {required bool compact}) {
-    final requests = _visibleRequests;
-    final donors = _visibleDonors;
+    return ValueListenableBuilder<String>(
+      valueListenable: _query,
+      builder: (context, query, _) {
+        final requests = _visibleRequestsFor(query);
+        final donors = _visibleDonors;
     final heading = _paneTab == 0
         ? (_selected == null ? 'Open requests' : 'Requests in $_selected')
         : (_selected == null ? 'Donors' : 'Donors in $_selected');
@@ -898,11 +935,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                   segments: [
                     ButtonSegment(
                       value: 0,
-                      label: _tabLabel('Requests', requests.length),
+                      label: _tabLabel('Requests'),
                     ),
                     ButtonSegment(
                       value: 1,
-                      label: _tabLabel('Donors', donors.length),
+                      label: _tabLabel('Donors'),
                     ),
                   ],
                   selected: {_paneTab},
@@ -918,18 +955,18 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                       _selectPaneTab(selection.first),
                 ),
               ),
-              const SizedBox(height: TabangSpace.sm),
-              TextField(
-                onChanged: (value) => setState(() => _query = value),
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: _paneTab == 0
-                      ? 'Search request # or barangay'
-                      : 'Search donor or barangay',
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.search, size: 16),
+              if (_paneTab == 0) ...[
+                const SizedBox(height: TabangSpace.sm),
+                TextField(
+                  onChanged: (value) => _query.value = value,
+                  style: const TextStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    hintText: 'Search request # or barangay',
+                    isDense: true,
+                    prefixIcon: Icon(Icons.search, size: 16),
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -947,7 +984,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(TabangSpace.md),
                         itemCount: requests.length,
-                        separatorBuilder: (_, __) =>
+                        separatorBuilder: (_, _) =>
                             const SizedBox(height: TabangSpace.sm),
                         itemBuilder: (context, i) =>
                             _requestCard(context, requests[i]),
@@ -963,13 +1000,15 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     : ListView.separated(
                         padding: const EdgeInsets.all(TabangSpace.md),
                         itemCount: donors.length,
-                        separatorBuilder: (_, __) =>
+                        separatorBuilder: (_, _) =>
                             const SizedBox(height: TabangSpace.sm),
                         itemBuilder: (context, i) =>
                             _donorCard(context, donors[i]),
                       )),
         ),
       ],
+    );
+      },
     );
   }
 
@@ -985,11 +1024,19 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       commitmentId: _liveMode
           ? null
           : _repo.activeCommitmentFor(donor.id)?.id,
-      onTap: () => showUserRecordDialog(context, donor),
+      onTap: () => showUserRecordDialog(
+        context,
+        donor,
+        allowPdfExport: canPrintMemberDocuments(widget.user.role),
+      ),
       onTapHint: 'Open ${donor.mapHandle}\'s record',
       actions: [
         TextButton.icon(
-          onPressed: () => showUserRecordDialog(context, donor),
+          onPressed: () => showUserRecordDialog(
+            context,
+            donor,
+            allowPdfExport: canPrintMemberDocuments(widget.user.role),
+          ),
           style: TextButton.styleFrom(
             minimumSize: const Size(0, 30),
             padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -1158,7 +1205,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                RequestDocumentList(documents: request.documents, dense: true),
+                RequestDocumentList(
+                  documents: request.documents,
+                  currentUser: widget.user,
+                  dense: true,
+                ),
               ],
               if (request.assignedUnitIds.isNotEmpty)
                 Text('Held units: ${request.assignedUnitIds.join(', ')}'),
@@ -1209,7 +1260,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
             onPressed: () {
               final requester = _userById(request.requesterId);
               if (requester != null) {
-                showUserRecordDialog(dialogContext, requester);
+                showUserRecordDialog(
+                  dialogContext,
+                  requester,
+                  allowPdfExport: canPrintMemberDocuments(widget.user.role),
+                );
               }
             },
             child: const Text('Requester details'),
@@ -1267,7 +1322,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         actorId: widget.user.id,
       );
     }
-    if (!mounted) return;
+    if (!mounted || !context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       TabangSnackBar(
         content: Text(
@@ -1277,7 +1332,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                     request.staffFulfilmentNote ??
                     '${request.id} cannot be fulfilled in its current state.',
         ),
-        duration: const Duration(seconds: 6),
         action: ok && !_liveMode
             ? SnackBarAction(
                 label: 'Undo',

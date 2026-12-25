@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/session_persistence.dart';
@@ -197,7 +197,7 @@ class _AdminShellState extends State<AdminShell> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           TabangSnackBar(
-            content: Text('Could not open this conversation: ' + error.toString()),
+            content: Text('Could not open this conversation: $error'),
           ),
         );
       }

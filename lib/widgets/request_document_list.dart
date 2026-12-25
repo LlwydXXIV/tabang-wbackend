@@ -1,12 +1,16 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../core/app_repo.dart';
+import '../core/document_permissions.dart';
 import '../core/models.dart';
+import '../core/pdf_export.dart';
 import '../theme.dart';
+import 'common.dart';
 
 /// Whether a request document can be previewed as an image.
 bool isImageRequestDocument(RequestDocument document) {
@@ -20,6 +24,22 @@ bool isImageRequestDocument(RequestDocument document) {
 bool isPdfRequestDocument(RequestDocument document) =>
     document.fileName.toLowerCase().endsWith('.pdf');
 
+/// Request files contain private member information. Export is available only
+/// to authorized staff/admin accounts and only when an actual preview exists.
+bool canPrintRequestDocument(AppUser? user, RequestDocument document) =>
+    user != null &&
+    canPrintMemberDocuments(user.role) &&
+    document.hasPreview;
+
+/// A staff member must visually inspect the attachment and confirm it is
+/// complete before the print / save action becomes available.
+bool canPrintReviewedRequestDocument(
+  AppUser? user,
+  RequestDocument document, {
+  required bool confirmedComplete,
+}) =>
+    confirmedComplete && canPrintRequestDocument(user, document);
+
 /// Lists the files attached to a blood request.
 ///
 /// Staff used to see only ticked checklist labels, which could not prove the
@@ -31,10 +51,15 @@ class RequestDocumentList extends StatelessWidget {
   const RequestDocumentList({
     super.key,
     required this.documents,
+    this.currentUser,
     this.dense = false,
   });
 
   final List<RequestDocument> documents;
+
+  /// Null is preview-only. Staff may mark an attachment complete only after
+  /// visually reviewing it; printing then becomes available inside its preview.
+  final AppUser? currentUser;
   final bool dense;
 
   @override
@@ -51,7 +76,11 @@ class RequestDocumentList extends StatelessWidget {
         for (final document in documents)
           Padding(
             padding: EdgeInsets.only(bottom: dense ? 4 : 6),
-            child: RequestDocumentRow(document: document, dense: dense),
+            child: RequestDocumentRow(
+                document: document,
+                currentUser: currentUser,
+                dense: dense,
+              ),
           ),
       ],
     );
@@ -63,11 +92,15 @@ class RequestDocumentRow extends StatelessWidget {
   const RequestDocumentRow({
     super.key,
     required this.document,
+    this.currentUser,
     this.dense = false,
   });
 
   final RequestDocument document;
+  final AppUser? currentUser;
   final bool dense;
+
+  bool get _canPrint => canPrintRequestDocument(currentUser, document);
 
   @override
   Widget build(BuildContext context) {
@@ -184,7 +217,7 @@ class RequestDocumentRow extends StatelessWidget {
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const TabangSnackBar(
           content: Text('Failed to retrieve the attached document.'),
         ),
       );
@@ -192,28 +225,90 @@ class RequestDocumentRow extends StatelessWidget {
     }
   }
 
+  Future<void> _printDocument(
+    BuildContext context, {
+    required bool confirmedComplete,
+  }) async {
+    if (!canPrintReviewedRequestDocument(
+      currentUser,
+      document,
+      confirmedComplete: confirmedComplete,
+    )) {
+      return;
+    }
+
+    try {
+      Uint8List? bytes = document.bytes;
+      if (bytes == null && document.storagePath != null) {
+        final repository = AppRepository.supabase;
+        if (repository == null) {
+          throw StateError('The TABANG document service is unavailable.');
+        }
+        bytes = await repository.downloadRequestDocument(document.storagePath!);
+      }
+      if (bytes == null && document.previewAsset != null) {
+        final data = await rootBundle.load(document.previewAsset!);
+        bytes = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+      }
+      if (bytes == null) {
+        throw StateError('The original document is unavailable for printing.');
+      }
+
+      await printRequestDocumentPdf(
+        bytes: bytes,
+        fileName: document.fileName,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          TabangSnackBar(
+            content: Text('Could not print this document: $error'),
+          ),
+        );
+    }
+  }
+
   void _showPdfData(BuildContext context, List<int> bytes) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        var confirmedComplete = false;
         final size = MediaQuery.sizeOf(dialogContext);
-        return Dialog(
-          insetPadding: const EdgeInsets.all(12),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: math.min(size.width - 24, 1100.0).toDouble(),
-            height: math.min(size.height - 24, 900.0).toDouble(),
-            child: Column(
-              children: [
-                _viewerHeader(dialogContext, document.fileName),
-                Expanded(
-                  child: PdfViewer.data(
-                    bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
-                    sourceName:
-                        '${document.storagePath ?? document.fileName}-${document.sizeBytes}',
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => Dialog(
+            insetPadding: const EdgeInsets.all(12),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: math.min(size.width - 24, 1100.0).toDouble(),
+              height: math.min(size.height - 24, 900.0).toDouble(),
+              child: Column(
+                children: [
+                  _viewerHeader(
+                    dialogContext,
+                    document.fileName,
+                    confirmedComplete: confirmedComplete,
                   ),
-                ),
-              ],
+                  _documentReviewBar(
+                    dialogContext,
+                    confirmedComplete: confirmedComplete,
+                    onToggleComplete: () => setDialogState(
+                      () => confirmedComplete = !confirmedComplete,
+                    ),
+                  ),
+                  Expanded(
+                    child: PdfViewer.data(
+                      bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+                      sourceName:
+                          '${document.storagePath ?? document.fileName}-${document.sizeBytes}',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -226,7 +321,7 @@ class RequestDocumentRow extends StatelessWidget {
     final isImage = isImageRequestDocument(document);
     if (!isPdf && !isImage) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        const TabangSnackBar(
           content: Text('This file type cannot be previewed in TABANG.'),
         ),
       );
@@ -236,37 +331,56 @@ class RequestDocumentRow extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        var confirmedComplete = false;
         final size = MediaQuery.sizeOf(dialogContext);
-        return Dialog(
-          insetPadding: const EdgeInsets.all(12),
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: math.min(size.width - 24, 1100.0).toDouble(),
-            height: math.min(size.height - 24, 900.0).toDouble(),
-            child: Column(
-              children: [
-                _viewerHeader(dialogContext, document.fileName),
-                Expanded(
-                  child: isPdf
-                      ? PdfViewer.uri(Uri.parse(url))
-                      : InteractiveViewer(
-                          minScale: 0.5,
-                          maxScale: 5,
-                          child: Center(
-                            child: Image.network(
-                              url,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => const Padding(
-                                padding: EdgeInsets.all(TabangSpace.lg),
-                                child: Text(
-                                  'This attachment could not be previewed.',
+        final viewerWidth = math.min(size.width - 24, 1100.0).toDouble();
+        final viewerHeight = math.min(size.height - 24, 900.0).toDouble();
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => Dialog(
+            insetPadding: const EdgeInsets.all(12),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: viewerWidth,
+              height: viewerHeight,
+              child: Column(
+                children: [
+                  _viewerHeader(
+                    dialogContext,
+                    document.fileName,
+                    confirmedComplete: confirmedComplete,
+                  ),
+                  _documentReviewBar(
+                    dialogContext,
+                    confirmedComplete: confirmedComplete,
+                    onToggleComplete: () => setDialogState(
+                      () => confirmedComplete = !confirmedComplete,
+                    ),
+                  ),
+                  Expanded(
+                    child: isPdf
+                        ? PdfViewer.uri(Uri.parse(url))
+                        : InteractiveViewer(
+                            minScale: 0.5,
+                            maxScale: 5,
+                            boundaryMargin: const EdgeInsets.all(48),
+                            child: Center(
+                              child: Image.network(
+                                url,
+                                width: viewerWidth - 32,
+                                height: viewerHeight - 72,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => const Padding(
+                                  padding: EdgeInsets.all(TabangSpace.lg),
+                                  child: Text(
+                                    'This attachment could not be previewed.',
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -274,7 +388,11 @@ class RequestDocumentRow extends StatelessWidget {
     );
   }
 
-  Widget _viewerHeader(BuildContext context, String title) {
+  Widget _viewerHeader(
+    BuildContext context,
+    String title, {
+    required bool confirmedComplete,
+  }) {
     return Container(
       padding: const EdgeInsets.fromLTRB(
         TabangSpace.md,
@@ -301,6 +419,19 @@ class RequestDocumentRow extends StatelessWidget {
               ),
             ),
           ),
+          if (canPrintReviewedRequestDocument(
+            currentUser,
+            document,
+            confirmedComplete: confirmedComplete,
+          ))
+            IconButton(
+              tooltip: 'Print / Save as PDF',
+              onPressed: () => _printDocument(
+                context,
+                confirmedComplete: confirmedComplete,
+              ),
+              icon: const Icon(Icons.print_outlined, size: 18),
+            ),
           IconButton(
             tooltip: 'Close preview',
             onPressed: () => Navigator.pop(context),
@@ -311,36 +442,116 @@ class RequestDocumentRow extends StatelessWidget {
     );
   }
 
-  void _showPreview(BuildContext context, ImageProvider preview) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(
-          document.kind,
-          style: const TextStyle(fontSize: 15),
-          overflow: TextOverflow.ellipsis,
-        ),
-        content: SizedBox(
-          width: 560,
-          child: InteractiveViewer(
-            maxScale: 4,
-            child: Image(
-              image: preview,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const Padding(
-                padding: EdgeInsets.all(TabangSpace.lg),
-                child: Text('This attachment could not be previewed.'),
+  Widget _documentReviewBar(
+    BuildContext context, {
+    required bool confirmedComplete,
+    required VoidCallback onToggleComplete,
+  }) {
+    if (!_canPrint) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: TabangSpace.md,
+        vertical: TabangSpace.xs,
+      ),
+      decoration: BoxDecoration(
+        color: context.surface,
+        border: Border(bottom: BorderSide(color: context.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              confirmedComplete
+                  ? 'Marked complete. Print / save is enabled.'
+                  : 'Check all required details, signatures and dates first.',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.35,
+                color: context.textMuted,
               ),
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
+          Tooltip(
+            message:
+                'Only mark complete after confirming no required information is missing.',
+            child: TextButton.icon(
+              onPressed: onToggleComplete,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              icon: Icon(
+                confirmedComplete
+                    ? Icons.undo_outlined
+                    : Icons.fact_check_outlined,
+                size: 15,
+              ),
+              label: Text(confirmedComplete ? 'Undo' : 'Mark complete'),
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  void _showPreview(BuildContext context, ImageProvider preview) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        var confirmedComplete = false;
+        final size = MediaQuery.sizeOf(dialogContext);
+        final viewerWidth = math.min(size.width - 24, 1100.0).toDouble();
+        final viewerHeight = math.min(size.height - 24, 900.0).toDouble();
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => Dialog(
+            insetPadding: const EdgeInsets.all(12),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: viewerWidth,
+              height: viewerHeight,
+              child: Column(
+                children: [
+                  _viewerHeader(
+                    dialogContext,
+                    document.fileName,
+                    confirmedComplete: confirmedComplete,
+                  ),
+                  _documentReviewBar(
+                    dialogContext,
+                    confirmedComplete: confirmedComplete,
+                    onToggleComplete: () => setDialogState(
+                      () => confirmedComplete = !confirmedComplete,
+                    ),
+                  ),
+                  Expanded(
+                    child: InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 6,
+                      boundaryMargin: const EdgeInsets.all(48),
+                      child: Center(
+                        child: Image(
+                          image: preview,
+                          width: viewerWidth - 32,
+                          height: viewerHeight - 72,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Padding(
+                            padding: EdgeInsets.all(TabangSpace.lg),
+                            child: Text(
+                              'This attachment could not be previewed.',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

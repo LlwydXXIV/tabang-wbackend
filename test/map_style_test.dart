@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabang/widgets/digos_vector_map.dart';
 import 'package:tabang/theme.dart';
@@ -196,8 +196,8 @@ void main() {
       ];
 
       for (final color in colors) {
-        expect(color.red, color.green, reason: 'red/green differ for $color');
-        expect(color.green, color.blue, reason: 'green/blue differ for $color');
+        expect((color.r * 255).round(), (color.g * 255).round(), reason: 'red/green differ for $color');
+        expect((color.g * 255).round(), (color.b * 255).round(), reason: 'green/blue differ for $color');
       }
     });
   });

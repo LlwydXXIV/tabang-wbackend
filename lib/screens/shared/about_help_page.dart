@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/chat_workspace_filter.dart';
 import '../../core/eligibility.dart';
 import '../../core/image_credits.dart';
 import '../../core/models.dart';
@@ -84,7 +85,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         'Open Requests and tap New request. Start with a patient alias — never the real patient name.',
         'Choose the blood type, component, units, hospital, barangay and urgency. TABANG checks participating inventory as you type.',
         'If compatible stock exists, submit to the blood bank for staff processing. If stock is short, post to the donor network.',
-        'Donors respond with an offer. Review their alias, blood type and eligibility, then open a conversation.',
+        'Donors respond with an offer. Review their selected public label, blood type and eligibility, then open a conversation.',
         'Chat first. Selection is only enabled after both sides have exchanged a real message — a system notice does not count.',
         'After the donation, chapter staff verify and mark the request fulfilled. A request is never fulfilled automatically.',
       ],
@@ -96,11 +97,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     _Guide(
       title: 'Messaging safely',
       icon: Icons.forum_outlined,
-      summary: 'Alias-only chat, bilateral reveal, reporting and blocking.',
+      summary: 'Public-name controls, bilateral reveal, reporting and blocking.',
       steps: [
-        'Open Messages and choose a conversation. Other users only see your nickname, never your full name or address.',
-        'Ask about availability, hospital logistics and timing. Keep clinical details minimal until both sides agree to reveal identities.',
-        'Tap the identity control to request a reveal. Real names and contact details appear only after the other participant accepts.',
+        'Open Messages and choose a conversation. Your public label follows the privacy option in Settings: your unique account ID by default, or your real name only when you explicitly enable it. Your private contact details remain protected.',
+        'Ask about availability, hospital logistics and timing. Keep clinical details minimal and share private contact information only after both sides agree.',
+        'Use the identity control for a bilateral contact reveal. Public-name visibility is a separate preference; never assume that a public label reveals a phone number or other private contact details.',
         'Never solicit or offer payment. Paid blood donation is prohibited and messages demanding payment are flagged for moderation.',
         'Use the flag icon to report harassment, spam or paid-blood solicitation. Staff review reports in the admin console.',
         'If a conversation becomes unsafe, block the user. Blocking stops messaging for both sides and a 48-hour cooldown applies before re-blocking.',
@@ -128,9 +129,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     _Guide(
       title: 'Profile & donor registration',
       icon: Icons.badge_outlined,
-      summary: 'Your alias identity, donor upgrade and availability controls.',
+      summary: 'Your real name, public ID, donor status and availability controls.',
       steps: [
-        'Open Profile to review your alias, barangay, blood type and account status. Your full name is never public.',
+        'Open Profile to review your real name, public ID, barangay, blood type and account status. Your own profile continues to show your real name even when other people see your unique account ID.',
         'New accounts start as community users. You can request blood and browse donors immediately.',
         'When you are ready to donate, open Donor Hub and choose Register as a donor. Enter your blood type, birth date and weight.',
         'Chapter staff verify your blood card before you appear in the donor directory. Until then your profile stays unverified.',
@@ -149,7 +150,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         'Open Settings from the account menu or the desktop rail. Light is the default; Dark applies immediately.',
         'Dark mode keeps secondary text readable instead of simply inverting the palette.',
         'Notification switches choose which updates appear in your Home summary.',
-        'Donors can hide from the directory and hide their barangay without changing their account status.',
+        'In Settings, choose whether public identity surfaces show your real name or your unique account ID (for example, user#A1B2C3D4E5F6). The default is the account ID. You can also hide from the donor directory or hide your barangay without changing account status.',
         'The app reserves system status-bar and gesture insets, so titles and the bottom bar never sit under the clock or home indicator.',
         'The map keeps a light base even in dark mode, with a separate map-style toggle for dimming streets and labels.',
       ],
@@ -166,12 +167,14 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       faqs: [
         _Faq(
           'How do I register as a blood donor on TABANG?',
-          'Create a community account with your first name, middle name '
-              '(optional), last name, an alias, email, contact number and '
-              'barangay. Your alias is what other users see. When you are '
-              'ready, open Donor Hub and choose Register as a donor to add your '
-              'blood type, birth date and weight. A chapter staff member '
-              'verifies your blood card before your profile is marked verified.',
+          'Create a community account with your name, public alias, email, '
+              'contact number and barangay. Other people see your unique account ID '
+              'by default. In Settings, you can explicitly allow your real name '
+              'on supported public identity surfaces. Your own profile always '
+              'shows your real name. When you are ready, open Donor Hub and '
+              'choose Register as a donor to add your blood type, birth date and '
+              'weight. Chapter staff verify your blood card before your profile '
+              'is marked verified.',
         ),
         _Faq(
           'Is TABANG free to use?',
@@ -180,12 +183,24 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               'and non-remunerated, in line with RA 7719.',
         ),
         _Faq(
-          'Why is my real name hidden?',
-          'Under RA 10173, health information is sensitive personal data. '
-              'TABANG shows aliases in the directory and in chat. A participant '
-              'can request an identity reveal; real names and contact details '
-              'appear only after the other participant accepts. Declining or '
-              'ignoring the request leaves both parties anonymous.',
+          'How do I choose what name other people see?',
+          'Open Settings and use “Show my real name publicly”. It is off by default, '
+              'so public directory and chat labels use your unique account ID, '
+              'such as user#A1B2C3D4E5F6. Your own '
+              'profile always keeps showing your real name. Enabling the setting '
+              'shows your real name on supported public identity surfaces. '
+              'Bilateral contact reveal remains a separate control. Staff see '
+              'the account ID on FAQ & Needs messages, and administrators see it on '
+              'System Reports & Issues.',
+        ),
+        _Faq(
+          'Where should I send a question or report a system problem?',
+          'Use About & Help → Contact staff for chapter operations, donor-registration '
+              'questions and assistance. That private conversation goes to the staff-only '
+              'FAQ & Needs inbox. Use Messages → Report to admin to report a system issue '
+              'or incorrect data directly to administrators. Staff also have an additional '
+              'Report a system issue action in About & Help. All system reports go to the '
+              'administrator-only System Reports & Issues inbox.',
         ),
       ],
     ),
@@ -247,10 +262,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         _Faq(
           'What happens after I respond to a request?',
           'Your response is an offer, not a fulfilled unit. The requester sees '
-              'your alias, optional message and eligibility, then must chat '
-              'with you before selecting a donor. Selection opens a private '
-              'coordination thread. Only chapter staff can mark the request '
-              'fulfilled after the donation is recorded.',
+              'your selected public label, optional message and eligibility, '
+              'then must chat with you before selecting a donor. Selection opens '
+              'a private coordination thread. Only chapter staff can mark the '
+              'request fulfilled after the donation is recorded.',
         ),
         _Faq(
           'What does "compatible donors available" mean?',
@@ -317,12 +332,12 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         ),
         _Faq(
           'Where do the photos in the app come from?',
-          'Every photograph is bundled with the app, so TABANG works offline '
-              'and never contacts a third-party image service at runtime. The '
-              'photos are public-domain or CC0 images from Wikimedia Commons, '
-              'cropped and graded for the interface. Each image carries its own '
-              'credit under the photo, on hover and in the About tab. Original '
-              'illustrations and avatars were generated for TABANG.',
+          'Editorial and story photographs are bundled with the app and do not '
+              'call a third-party image service at runtime. User profile photos '
+              'are uploaded to protected Supabase Storage and appear in permitted '
+              'donor-directory and chat surfaces. Bundled editorial images are '
+              'credited in the About tab; original illustrations and default '
+              'avatars were created for TABANG.',
         ),
         _Faq(
           'What is TABANG an acronym for?',
@@ -333,11 +348,15 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
         ),
         _Faq(
           'What is not implemented in this build?',
-          'External hospital, EHR and Philippine Red Cross integrations are not connected. '
-              'Browser/mobile push notifications, voice and video calls, and profile-photo '
-              'uploads are not available. Inventory is managed for the Davao del Sur '
-              'chapter rather than synchronized across independent facilities. '
-              'TABANG’s own authentication, database, messaging and request workflows are live.',
+          'External hospital EHRs, blood-bank instruments and Philippine Red '
+              'Cross systems are not connected. Native/browser push delivery and '
+              'voice or video calling are not integrated. Profile photos and request '
+              'documents upload to protected Supabase Storage. Public donor and chat '
+              'directories expose only approved identity fields, and authenticated '
+              'Realtime updates support messages and activity. TABANG also provides '
+              'live inventory, requests, blood drives, staff FAQ & Needs support, '
+              'and administrator System Reports & Issues. Inventory remains '
+              'chapter-scoped; it is not synchronized across independent facilities.',
         ),
       ],
     ),
@@ -769,6 +788,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
 
   Widget _buildFaqs(BuildContext context) {
     final categories = _filteredFaq;
+    final currentUser = _user;
     if (categories.isEmpty) {
       return const EmptyState(
         icon: Icons.search_off,
@@ -779,12 +799,14 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Straight to a human: the chapter support thread accepts system
-        // questions, data corrections and feedback. Admin-side users reply to
-        // that thread in Moderation, so they do not get a second send form
-        // addressed to themselves.
-        if (_user?.role.isAdminSide != true) ...[
+        // Community users contact chapter staff here. Staff and administrators
+        // use their separate Messages workspaces for their own duties.
+        if (currentUser != null && canContactChapterStaff(currentUser.role)) ...[
           _buildFeedbackCard(context),
+          const SizedBox(height: TabangSpace.lg),
+        ],
+        if (currentUser != null && canSubmitSystemIssueReport(currentUser.role)) ...[
+          _buildSystemIssueReportCard(context),
           const SizedBox(height: TabangSpace.lg),
         ],
         for (final category in categories) _buildCategory(context, category),
@@ -820,9 +842,10 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Ask a question, report a problem, or request a data correction. '
-            'Your message creates a private support conversation with chapter '
-            'staff and is not posted to the community.',
+            'Use this contact for chapter operations, donor-registration questions, '
+            'data corrections and help. It creates a private FAQ & Needs '
+            'conversation with active staff; it is separate from administrator '
+            'system reports in Messages.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
@@ -837,7 +860,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               FilledButton.icon(
                 onPressed: () => _showFeedbackDialog(context),
                 icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('Send feedback'),
+                label: const Text('Contact chapter staff'),
               ),
             ],
           ),
@@ -846,8 +869,77 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
     );
   }
 
-  Future<void> _showFeedbackDialog(BuildContext context) async {
-    final categories = <String>[
+  Widget _buildSystemIssueReportCard(BuildContext context) {
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.admin_panel_settings_outlined,
+                size: 19,
+                color: TabangColors.crimson,
+              ),
+              const SizedBox(width: TabangSpace.sm),
+              Expanded(
+                child: Text(
+                  'Report a system issue to administrators',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                    color: context.textColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'For active chapter staff only. Use this for platform faults, data corrections, '
+            'or technical problems that need administrator review. Community questions '
+            'and chapter assistance must use Contact chapter staff instead.',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: context.textMuted,
+            ),
+          ),
+          const SizedBox(height: TabangSpace.md),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: () => _showSystemIssueDialog(context),
+              icon: const Icon(Icons.report_problem_outlined, size: 16),
+              label: const Text('Report a system issue'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showSystemIssueDialog(BuildContext context) async {
+    if (!canSubmitSystemIssueReport(_user?.role ?? UserRole.user)) return;
+    if (!AppRepository.isLive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text('System reports require an active connection to TABANG.'),
+        ),
+      );
+      return;
+    }
+    if (!await showInternetRequiredDialog(
+      context,
+      action: 'send a system report to TABANG administrators',
+    )) {
+      return;
+    }
+
+    if (!context.mounted) return;
+
+    const categories = <String>[
       'System issue',
       'Data correction',
       'Feedback or suggestion',
@@ -861,11 +953,148 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Report a system issue'),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 460,
+              maxHeight: MediaQuery.of(dialogContext).size.height * 0.62,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'This private report is sent to the administrator-only '
+                    'System Reports & Issues inbox. It is separate from FAQ & Needs.',
+                    style: TextStyle(fontSize: 12.5, height: 1.5),
+                  ),
+                  const SizedBox(height: TabangSpace.md),
+                  TabangDropdown<String>(
+                    initialValue: category,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Report category',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final value in categories)
+                        DropdownMenuItem(value: value, child: Text(value)),
+                    ],
+                    onChanged: (value) =>
+                        setDialogState(() => category = value ?? category),
+                  ),
+                  const SizedBox(height: TabangSpace.md),
+                  TextField(
+                    controller: controller,
+                    minLines: 3,
+                    maxLines: 5,
+                    maxLength: 3900,
+                    decoration: const InputDecoration(
+                      labelText: 'Describe the system issue',
+                      hintText: 'Include what happened and which part of TABANG is affected.',
+                      isDense: true,
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: TabangSpace.sm),
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: TabangColors.danger,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                if (controller.text.trim().length < 5) {
+                  setDialogState(
+                    () => error = 'Please provide at least five characters.',
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              icon: const Icon(Icons.send_outlined, size: 16),
+              label: const Text('Send to administrators'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final message = controller.text.trim();
+    controller.dispose();
+    if (sent != true || !context.mounted) return;
+
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The TABANG backend is unavailable.');
+      }
+      await backend.submitProjectFeedback(category: category, message: message);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const TabangSnackBar(
+            content: Text('System report sent to TABANG administrators.'),
+          ),
+        );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          TabangSnackBar(
+            content: Text('System report was not sent: $error'),
+          ),
+        );
+    }
+  }
+
+  Future<void> _showFeedbackDialog(BuildContext context) async {
+    final currentUser = _user;
+    if (currentUser == null || !canContactChapterStaff(currentUser.role)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text('Contact chapter staff is available to community accounts.'),
+        ),
+      );
+      return;
+    }
+
+    final categories = <String>[
+      'Donor registration / eligibility',
+      'Blood request / appointment',
+      'Blood drive / chapter operations',
+      'Account or profile assistance',
+      'Other question or need',
+    ];
+    final controller = TextEditingController();
+    var category = categories.first;
+    String? error;
+
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           title: const Text('Message chapter staff'),
           content: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: 460,
-              maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.62,
+              maxHeight: MediaQuery.of(dialogContext).size.height * 0.62,
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -893,7 +1122,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   autofocus: true,
                   decoration: const InputDecoration(
                     labelText: 'Message',
-                    hintText: 'Describe it as plainly as you can',
+                    hintText: 'Describe the chapter question or assistance you need',
                     isDense: true,
                   ),
                 ),
@@ -1280,7 +1509,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                 'A centralized donor-management and blood-availability '
                 'platform for Digos City, Davao del Sur. TABANG connects '
                 'voluntary donors, recipient representatives and chapter staff '
-                'in one coordinated, alias-first network.',
+                'in one coordinated, role-ID-first network with user-controlled public names.',
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.65,
@@ -1295,7 +1524,7 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
                   _AboutChip('Voluntary & unpaid'),
                   _AboutChip('RA 7719 aligned'),
                   _AboutChip('RA 10173 privacy'),
-                  _AboutChip('Offline-first'),
+                  _AboutChip('Offline-capable'),
                 ],
               ),
             ],
@@ -1312,13 +1541,15 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
               Icons.verified_user_outlined,
               'Verified donor directory',
               'Chapter staff verify blood cards. Community users browse by '
-                  'barangay and blood type, and see only nicknames.',
+                  'barangay and blood type. They see each account’s selected public label: '
+                  'the unique account ID by default, or the real name after explicit opt-in.',
             ),
             const _Pillar(
               Icons.map_outlined,
               'Availability map',
               '26 Digos barangays, donor density, blood-drive pins, streets '
-                  'and landmarks. The map works offline.',
+                  'and landmarks. Barangay geometry and vector overlays are bundled locally; '
+                  'the street-map tile background requires an internet connection.',
             ),
             const _Pillar(
               Icons.forum_outlined,
@@ -1343,9 +1574,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
           [
             const _Pillar(
               Icons.lock_outline,
-              'Alias-only public identity',
-              'Real names and exact addresses stay private. Staff see identity '
-                  'only for care coordination; users need a bilateral reveal.',
+              'User-controlled public identity',
+              'The default public label is a unique account ID, such as user#A1B2C3D4E5F6. '
+                  'A user can explicitly opt in to showing their real name on '
+                  'supported public surfaces. Their own profile always keeps '
+                  'their real name; private contact details remain separately protected.',
             ),
             const _Pillar(
               Icons.health_and_safety_outlined,
@@ -1362,8 +1595,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.people_outline,
               'Human moderation',
-              'Reports, blocks, warnings and suspensions are stored and handled '
-                  'by chapter staff, not automated takedowns.',
+              'FAQ & Needs messages are routed to active staff. System Reports & Issues '
+                  'are routed to administrators. User reports, blocks, warnings '
+                  'and suspensions are stored for authorized human review.',
             ),
           ],
         ),
@@ -1414,10 +1648,20 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.cloud_done_outlined,
               'Live application backend',
-              'Supabase provides sign-in, profiles, database records, secure RPC '
-                  'workflows, realtime updates and request-document storage. '
-                  'Offline support queues selected existing-chat messages and '
-                  'whitelisted profile preferences; other server actions still '
+              'Supabase provides authentication, private profile records, PostgreSQL '
+                  'data, role-checked RPC workflows, realtime subscriptions and '
+                  'Storage. Request documents and profile photos upload to '
+                  'protected account storage. The system includes public donor '
+                  'and chat-directory projections, inventory history and '
+                  'separate staff FAQ & Needs and administrator System Reports & Issues '
+                  'workflows. Users control whether supported public surfaces '
+                  'show their real name or a stable account ID. Request and donor '
+                  'verification forms can be printed or saved as PDF through '
+                  'the device/browser print flow; generated PDFs are not '
+                  'automatically uploaded. The encrypted local outbox queues '
+                  'supported existing-chat messages and selected profile edits '
+                  'such as name, contact, barangay-sharing and notification '
+                  'preferences. Public-identity changes and other server actions '
                   'require a connection.',
             ),
             const _Pillar(
@@ -1431,9 +1675,11 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.notifications_outlined,
               'Device integrations',
-              'Push notifications, voice/video calls and profile-photo uploads '
-                  'are not available. In-app summaries and secure messaging are '
-                  'available when the account is signed in.',
+              'Profile-photo and request-document uploads are supported. Image/document '
+                  'previews support fit-to-window and zoom; PDFs can be printed '
+                  'or saved through the platform print dialog. In-app message '
+                  'and activity updates use authenticated Realtime subscriptions. '
+                  'Native push delivery and voice/video calling are not currently integrated.',
             ),
             const _Pillar(
               Icons.phone_iphone_outlined,
@@ -1452,10 +1698,9 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.android_outlined,
               'Android phone or tablet',
-              'Android 7.0 or newer (API 24). A 64-bit ARM device is the '
-                  'usual case; 32-bit ARM and x86_64 builds are also produced. '
-                  '2 GB of RAM and about 100 MB of free storage (the split APK '
-                  'is 27-31 MB, the universal one 67 MB).',
+              'Android 7.0 or newer (API 24). At least 2 GB of RAM and '
+                  '100 MB of free storage are required for installation, app '
+                  'data and working space.'
             ),
             const _Pillar(
               Icons.language_outlined,
@@ -1467,22 +1712,29 @@ class _AboutHelpPageState extends State<AboutHelpPage> {
             const _Pillar(
               Icons.wifi_outlined,
               'Connection',
-              'Internet is required for live account data, requests, drives, inventory, '
-                  'new conversations and uploads. Barangay geometry and the simplified '
-                  'offline map remain local. Existing chat messages and supported '
-                  'profile preferences can be queued securely for later sync; '
-                  'map base tiles require an internet connection.',
+              'An internet connection is required for authentication, live profiles, '
+                  'donor and request data, inventory, blood drives, new conversations, '
+                  'document/photo uploads, and server-side actions. Barangay geometry '
+                  'and vector overlays are bundled locally; base-map tiles require '
+                  'internet access. Existing-chat messages and selected name, contact, '
+                  'barangay-sharing and notification edits can be queued securely '
+                  'for later sync. Public-identity changes require a connection.',
             ),
             const _Pillar(
               Icons.storage_outlined,
               'Under the hood',
-              'The Flutter client uses Supabase Auth, PostgreSQL, authenticated RPCs, '
-                  'Realtime subscriptions and Storage for protected documents. '
+              'The Flutter client uses Supabase Auth, PostgreSQL with row-level '
+                  'security, role-checked database functions, Realtime and Storage. '
                   'A small encrypted local outbox supports selected offline '
-                  'message and profile updates. OpenStreetMap provides the map '
-                  'base tiles; TABANG’s barangay and donor layers are rendered '
-                  'by the app. External hospital and EHR connections are not '
-                  'part of this deployment.',
+                  'message and profile edits. Public-identity changes require an '
+                  'active connection. The Digos barangay '
+                  'geometry, heat layers, facility pins and drive overlays are '
+                  'rendered by the app; OpenStreetMap-based raster tiles supply '
+                  'the street background. Printable PDF forms use the platform print/save '
+                  'service and are generated from the form data already loaded '
+                  'in the app. Hospital EHRs, blood-bank instruments, external '
+                  'PRC systems and clinical-device integrations are not connected '
+                  'in this deployment.',
             ),
           ],
         ),
@@ -2018,7 +2270,7 @@ class _AuthorNameState extends State<_AuthorName>
           alignment: Alignment.centerLeft,
           children: [
             ...previousChildren,
-            if (currentChild != null) currentChild,
+            ?currentChild,
           ],
         ),
         transitionBuilder: (child, animation) =>

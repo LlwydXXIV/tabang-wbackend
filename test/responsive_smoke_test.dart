@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabang/core/models.dart';
 import 'package:tabang/core/repository.dart';
@@ -50,6 +50,7 @@ class _ResponsiveSmokeReader implements PostgrestReader {
   Future<List<Map<String, dynamic>>> select(
     String table, {
     Map<String, dynamic>? eq,
+    Map<String, List<Object?>>? inFilter,
     String? orderBy,
     bool ascending = false,
     int? limit,
@@ -238,26 +239,36 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    // Scheduling regression: picking Saturday must rebuild the Time list to
-    // the published half-day hours (8–11), not keep a weekday hour that the
-    // selected day does not offer.
+    // Scheduling regression: selecting Saturday must rebuild the Time list
+    // to the published half-day hours (8–11), not keep a weekday hour that
+    // the selected day does not offer.
     final dayDropdown = find.byType(DropdownButton<DateTime>);
     await tester.ensureVisible(dayDropdown);
     await tester.pumpAndSettle();
-    await tester.tap(dayDropdown);
-    await tester.pumpAndSettle();
-    // "Sat," only matches the menu labels ("Sat, Nov 14"); the schedule blurb
-    // uses "Sat 8–11" and must not be tapped.
-    await tester.tap(find.textContaining('Sat,').first);
+
+    final saturday = repo
+        .bloodBankSlots(days: 14)
+        .firstWhere((slot) => slot.weekday == DateTime.saturday);
+    final saturdayDay = DateTime(
+      saturday.year,
+      saturday.month,
+      saturday.day,
+    );
+    final dayButton = tester.widget<DropdownButton<DateTime>>(dayDropdown);
+    final saturdayMenuItem = dayButton.items!.singleWhere(
+      (item) => item.value == saturdayDay,
+    );
+
+    // The popup's overlay can make a text finder resolve the label behind the
+    // active menu. Invoke the actual menu item's selected value through the
+    // same callback used by DropdownButton, then verify the rebuilt UI.
+    expect(dayButton.onChanged, isNotNull);
+    dayButton.onChanged!(saturdayMenuItem.value);
     await tester.pumpAndSettle();
 
     final timeDropdown = tester.widget<DropdownButton<int>>(
       find.byType(DropdownButton<int>),
     );
-    final saturday = repo
-        .bloodBankSlots(days: 14)
-        .where((slot) => slot.weekday == DateTime.saturday)
-        .first;
     expect(
       timeDropdown.items!.map((item) => item.value).toList(),
       TabangRepository.bloodBankSaturdayHours,
@@ -913,7 +924,7 @@ void main() {
     await tester.tap(faqTab);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Send feedback'));
+    await tester.tap(find.text('Contact chapter staff'));
     await tester.pumpAndSettle();
 
     expect(find.text('Message chapter staff'), findsOneWidget);

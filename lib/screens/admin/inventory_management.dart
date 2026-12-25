@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/models.dart';
@@ -280,8 +280,18 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       }
     } catch (error) {
       if (!mounted) return;
+      final raw = error.toString();
+      final message = raw.contains('unit_expired')
+          ? 'Expired stock cannot be dispatched or returned to Available. Quarantined status remains available for review.'
+          : raw.contains('release_reservation_first')
+          ? 'Release this unit reservation before changing its status.'
+          : raw.contains('staff_only')
+          ? 'Your account does not have permission to change inventory.'
+          : raw.contains('unit_not_found')
+          ? 'This blood unit is no longer in stock. Refresh the inventory.'
+          : 'Could not update unit: $raw';
       ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(content: Text('Could not update unit: $error')),
+        TabangSnackBar(content: Text(message)),
       );
     }
   }
@@ -625,7 +635,9 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 s != effective &&
                 s != UnitStatus.reserved &&
                 s != UnitStatus.expired &&
-                !(s == UnitStatus.available && unit.isExpiredAt(now)),
+                !(s == UnitStatus.available && unit.isExpiredAt(now)) &&
+                !(s == UnitStatus.dispatched &&
+                    (effective == UnitStatus.expired || unit.isExpiredAt(now))),
           )
           .map(
             (s) => PopupMenuItem(
@@ -724,6 +736,18 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   ),
                 ),
               ],
+            ),
+          ],
+          if (unit.isExpiredAt(now)) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Expired stock cannot be dispatched or returned to Available. '
+              'Keep it out of allocation and follow chapter quarantine procedures.',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: context.textMuted,
+              ),
             ),
           ],
           const SizedBox(height: TabangSpace.sm),
@@ -1266,7 +1290,11 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                RequestDocumentList(documents: request.documents, dense: true),
+                RequestDocumentList(
+                  documents: request.documents,
+                  currentUser: widget.currentUser,
+                  dense: true,
+                ),
                 const SizedBox(height: TabangSpace.sm),
                 Text(
                   'Donor responses',
@@ -1474,7 +1502,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     'Request ${request.id} cannot be fulfilled in its current '
                         'state.',
         ),
-        duration: const Duration(seconds: 6),
+
         action: ok && !AppRepository.isLive
             ? SnackBarAction(
                 label: 'Undo',
@@ -1595,11 +1623,12 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                             color: context.textMuted,
                           ),
                         ),
-                        UserMention(
-                          userId: record.removedById,
-                          fallback: 'chapter staff',
+                        Text(
+                          _userById(record.removedById)?.stablePublicHandle ??
+                              'chapter staff',
                           style: TextStyle(
                             fontSize: 12,
+                            fontWeight: FontWeight.w700,
                             color: context.textMuted,
                           ),
                         ),
@@ -1612,10 +1641,11 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                         alignment: Alignment.centerLeft,
                         child: OutlinedButton.icon(
                           onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
                             try {
                               final ok = await _restoreUnit(record.unit.barcode);
                               if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              messenger.showSnackBar(
                                 TabangSnackBar(
                                   content: Text(
                                     ok
@@ -1627,7 +1657,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                               );
                             } catch (error) {
                               if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              messenger.showSnackBar(
                                 TabangSnackBar(
                                   content: Text('Could not restore unit: $error'),
                                 ),
@@ -1880,7 +1910,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               ? 'Request ${request.id} reopened — no longer fulfilled.'
               : 'Request ${request.id} could not be reopened.',
         ),
-        duration: const Duration(seconds: 6),
+
         action: ok
             ? SnackBarAction(
                 label: 'Undo',
@@ -2125,6 +2155,7 @@ class _AddUnitDialogState extends State<_AddUnitDialog> {
                       return;
                     }
                     widget.onAdded(unit);
+                    if (!context.mounted) return;
                     Navigator.pop(context);
                   } catch (error) {
                     if (!mounted) return;

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/app_repo.dart';
 import '../core/offline_sync_service.dart';
@@ -195,6 +195,7 @@ Future<bool> showInternetRequiredDialog(
   final offline = OfflineSyncService.instance;
   if (await offline.checkNow()) return true;
 
+  if (!context.mounted) return false;
   final retry = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(

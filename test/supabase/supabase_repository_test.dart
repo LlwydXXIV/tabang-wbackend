@@ -661,7 +661,10 @@ void main() {
           'approval': 'pending',
         };
 
-        await repo.approveDrive(driveId);
+        await repo.approveDrive(
+          driveId,
+          photoPath: 'blood-drive-thumbnails/$driveId/12345.jpg',
+        );
         await repo.rejectDriveProposal(driveId, reason: 'Venue unavailable');
         await repo.cancelBloodDrive(driveId, reason: 'Weather warning');
         await repo.undoDriveApproval(driveId);
@@ -670,7 +673,7 @@ void main() {
         await repo.withdrawDriveProposal(driveId);
 
         expect(rpc.calls.map((call) => call.fn).toList(), [
-          'decide_drive',
+          'approve_drive_with_thumbnail',
           'decide_drive',
           'decide_drive',
           'undo_drive',
@@ -679,8 +682,16 @@ void main() {
           'undo_drive',
         ]);
         expect(
-          rpc.calls.map((call) => call.params?['p_decision']).take(3).toList(),
-          ['approve', 'reject', 'cancel'],
+          rpc.calls[0].params?['p_photo_path'],
+          'blood-drive-thumbnails/$driveId/12345.jpg',
+        );
+        expect(
+          rpc.calls
+              .map((call) => call.params?['p_decision'])
+              .skip(1)
+              .take(2)
+              .toList(),
+          ['reject', 'cancel'],
         );
         expect(
           rpc.calls.map((call) => call.params?['p_action']).skip(3).toList(),
@@ -788,7 +799,7 @@ void main() {
       reader.tables['chat_directory_public'] = [
         {
           'user_id': '11111111-1111-4111-8111-111111111111',
-          'alias': 'Donor #001',
+          'alias': 'user#ABCDEF123456',
           'role': 'donor',
           'barangay': 'Zone 1',
         },
@@ -800,7 +811,7 @@ void main() {
       expect(reader.calls.single.orderBy, 'alias');
       expect(contacts, hasLength(1));
       expect(contacts.single.id, '11111111-1111-4111-8111-111111111111');
-      expect(contacts.single.alias, 'Donor #001');
+      expect(contacts.single.alias, 'user#ABCDEF123456');
       expect(contacts.single.role, UserRole.donor);
       expect(contacts.single.barangay, 'Zone 1');
     });
@@ -858,7 +869,7 @@ void main() {
         reader.tables['donor_directory'] = [
           {
             'user_id': 'USR-001',
-            'public_handle': 'Donor #001',
+            'public_handle': 'user#ABCDEF123456',
             'blood_type': 'O_POS',
             'barangay': 'Zone 1',
             'account_status': 'verified',

@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/drive_permissions.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../core/supabase/public_table_change_hub.dart';
@@ -161,8 +164,8 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     }
   }
 
-  /// Only an admin approves, rejects or cancels; staff can propose.
-  bool get _isAdmin => widget.currentUser.role.canManageStaff;
+  /// Only an admin approves, rejects, cancels or attaches a public thumbnail.
+  bool get _isAdmin => canManageBloodDriveThumbnails(widget.currentUser.role);
 
   /// Chapter staff and admins may propose; only admins decide.
   bool get _canPropose => widget.currentUser.role.isAdminSide;
@@ -505,19 +508,46 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   // ---------------------------------------------------------------- actions
 
   Future<void> _approve(BloodDrive drive) async {
-    final ok = await confirmAction(
-      context,
-      title: 'Approve this drive?',
-      message:
-          '${drive.title} will be published to donors on the Home page and the '
-          'map as soon as it is approved.',
-      confirmLabel: 'Approve',
+    if (!_isAdmin || _busyDriveIds.contains(drive.id)) return;
+    final approvalDraft = await showDialog<_DriveApprovalDraft>(
+      context: context,
+      builder: (_) => _ApproveDriveDialog(
+        drive: drive,
+        allowThumbnail: _liveMode,
+      ),
     );
-    if (!ok || !mounted) return;
+    if (approvalDraft == null || !mounted) return;
     final approved = await _runDriveAction(
       drive: drive,
       operation: 'approve this drive',
-      liveAction: (supabase) => supabase.approveDrive(drive.id),
+      liveAction: (supabase) async {
+        String? uploadedPhotoPath;
+        try {
+          if (approvalDraft.thumbnailBytes != null) {
+            uploadedPhotoPath = await supabase.uploadBloodDriveThumbnail(
+              driveId: drive.id,
+              bytes: approvalDraft.thumbnailBytes!,
+              extension: approvalDraft.thumbnailExtension!,
+            );
+          }
+          return await supabase.approveDrive(
+            drive.id,
+            photoPath: uploadedPhotoPath,
+          );
+        } catch (error) {
+          if (uploadedPhotoPath != null) {
+            try {
+              await supabase.removeBloodDriveThumbnail(uploadedPhotoPath);
+            } catch (cleanupError) {
+              debugPrint(
+                'Could not clean up an unapproved drive thumbnail: '
+                '$cleanupError',
+              );
+            }
+          }
+          rethrow;
+        }
+      },
       demoAction: () =>
           _repo.approveDrive(drive.id, actorId: widget.currentUser.id),
     );
@@ -796,7 +826,6 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     messenger.showSnackBar(
       TabangSnackBar(
         content: Text(message),
-        duration: const Duration(seconds: 6),
         action: undo == null
             ? null
             : SnackBarAction(
@@ -904,6 +933,232 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     } finally {
       if (mounted) setState(() => _submittingProposal = false);
     }
+  }
+}
+
+/// The optional image selected by an administrator while approving a drive.
+class _DriveApprovalDraft {
+  const _DriveApprovalDraft({
+    this.thumbnailBytes,
+    this.thumbnailExtension,
+  });
+
+  final Uint8List? thumbnailBytes;
+  final String? thumbnailExtension;
+}
+
+/// Admin approval dialog. Thumbnail selection is intentionally absent from the
+/// staff proposal form so only an administrator can add the public event image.
+class _ApproveDriveDialog extends StatefulWidget {
+  const _ApproveDriveDialog({
+    required this.drive,
+    required this.allowThumbnail,
+  });
+
+  final BloodDrive drive;
+  final bool allowThumbnail;
+
+  @override
+  State<_ApproveDriveDialog> createState() => _ApproveDriveDialogState();
+}
+
+class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
+  static const int _maxThumbnailBytes = 5 * 1024 * 1024;
+
+  Uint8List? _thumbnailBytes;
+  String? _thumbnailExtension;
+  String? _thumbnailName;
+  String? _selectionError;
+
+  Future<void> _pickThumbnail() async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+    );
+    if (file == null || !mounted) return;
+    final extension = (file.extension ??
+            (file.name.contains('.') ? file.name.split('.').last : ''))
+        .toLowerCase();
+    if (!const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)) {
+      setState(() {
+        _selectionError = 'Choose a JPG, PNG, or WebP image.';
+      });
+      return;
+    }
+
+    late final Uint8List bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _selectionError = 'The selected image could not be read. Try another file.';
+      });
+      return;
+    }
+    if (!mounted) return;
+    if (bytes.isEmpty) {
+      setState(() {
+        _selectionError = 'The selected image is empty. Choose another file.';
+      });
+      return;
+    }
+    if (bytes.length > _maxThumbnailBytes) {
+      setState(() {
+        _selectionError = 'The image must be 5 MB or smaller.';
+      });
+      return;
+    }
+
+    setState(() {
+      _thumbnailBytes = bytes;
+      _thumbnailExtension = extension;
+      _thumbnailName = file.name;
+      _selectionError = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Approve blood drive'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.drive.title,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: TabangSpace.xs),
+              Text(
+                'Approving publishes this drive to the donor Home page and map.',
+                style: TextStyle(fontSize: 12.5, color: context.textMuted),
+              ),
+              if (widget.allowThumbnail) ...[
+                const SizedBox(height: TabangSpace.lg),
+                Text(
+                  'Event thumbnail (optional)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: context.textColor,
+                  ),
+                ),
+                const SizedBox(height: TabangSpace.xs),
+                Text(
+                  'Only an administrator can add this image. JPG, PNG, or WebP · up to 5 MB.',
+                  style: TextStyle(fontSize: 11.5, color: context.textMuted),
+                ),
+                const SizedBox(height: TabangSpace.sm),
+                if (_thumbnailBytes != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(TabangRadius.md),
+                    child: Image.memory(
+                      _thumbnailBytes!,
+                      width: double.infinity,
+                      height: 150,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                else
+                  Container(
+                    height: 116,
+                    width: double.infinity,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: context.surfaceAlt,
+                      border: Border.all(color: context.border),
+                      borderRadius: BorderRadius.circular(TabangRadius.md),
+                    ),
+                    child: Icon(
+                      Icons.image_outlined,
+                      size: 34,
+                      color: context.textMuted,
+                    ),
+                  ),
+                const SizedBox(height: TabangSpace.sm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _thumbnailName ?? 'No thumbnail selected',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: context.textMuted,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _pickThumbnail,
+                      icon: Icon(
+                        _thumbnailBytes == null
+                            ? Icons.add_photo_alternate_outlined
+                            : Icons.change_circle_outlined,
+                        size: 16,
+                      ),
+                      label: Text(
+                        _thumbnailBytes == null ? 'Choose image' : 'Replace',
+                      ),
+                    ),
+                    if (_thumbnailBytes != null)
+                      IconButton(
+                        tooltip: 'Remove thumbnail',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() {
+                          _thumbnailBytes = null;
+                          _thumbnailExtension = null;
+                          _thumbnailName = null;
+                          _selectionError = null;
+                        }),
+                        icon: const Icon(Icons.close, size: 17),
+                      ),
+                  ],
+                ),
+                if (_selectionError != null) ...[
+                  const SizedBox(height: TabangSpace.xs),
+                  Text(
+                    _selectionError!,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ] else ...[
+                const SizedBox(height: TabangSpace.md),
+                Text(
+                  'Thumbnail uploads require the connected chapter storage.',
+                  style: TextStyle(fontSize: 11.5, color: context.textMuted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(
+            context,
+            _DriveApprovalDraft(
+              thumbnailBytes: _thumbnailBytes,
+              thumbnailExtension: _thumbnailExtension,
+            ),
+          ),
+          icon: const Icon(Icons.check, size: 16),
+          label: const Text('Approve drive'),
+        ),
+      ],
+    );
   }
 }
 

@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
 import '../../core/offline_sync_service.dart';
@@ -249,7 +248,7 @@ class _RequestsPageState extends State<RequestsPage> {
       await _loadLiveDonationData();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        TabangSnackBar(
           content: Text(
             joined
                 ? 'You are on the list for ${drive.title}.'
@@ -1729,6 +1728,7 @@ class _RequestsPageState extends State<RequestsPage> {
                   const SizedBox(height: 4),
                   RequestDocumentList(
                     documents: request.documents,
+                    currentUser: widget.user,
                     dense: true,
                   ),
                 ],

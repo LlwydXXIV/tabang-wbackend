@@ -1,14 +1,17 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/app_repo.dart';
 
 import '../core/models.dart';
+import '../core/pdf_export.dart';
 import '../core/repository.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'offline_status_banner.dart';
 import 'tabang_dropdown.dart';
+import 'request_document_list.dart';
+import 'tabang_pdf_preview_page.dart';
 
 /// Shared recipient request dialog.
 ///
@@ -54,6 +57,7 @@ Future<void> showBloodRequestDialog(
   }
 
   if (liveRepo == null) {
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const TabangSnackBar(
         content: Text('The live backend is not available. Please try again.'),
@@ -97,6 +101,7 @@ Future<void> showBloodRequestDialog(
   }
 
   if (facilityNames.isEmpty) {
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const TabangSnackBar(
         content: Text(
@@ -136,6 +141,7 @@ Future<void> showBloodRequestDialog(
   var checkingStock = false;
   var stockCheckError = false;
   var submitting = false;
+  var printingDraft = false;
   var stockCheckGeneration = 0;
 
   var postToDonors = true;
@@ -270,6 +276,96 @@ Future<void> showBloodRequestDialog(
                 ),
               ),
             );
+          }
+        }
+
+        List<TabangPdfField> draftPdfFields() {
+          final attachmentSummary = documents.entries
+              .map((entry) => '${entry.key}: ${entry.value.fileName}')
+              .join('\n');
+          return [
+            TabangPdfField('Requester', user.fullName),
+            TabangPdfField('Contact number', user.phone),
+            TabangPdfField('Patient reference', patientController.text),
+            TabangPdfField('Participating facility', hospital),
+            TabangPdfField('Barangay', barangay),
+            TabangPdfField('Blood type', bloodType.label),
+            TabangPdfField('Component', component.label),
+            TabangPdfField('Units requested', unitsController.text),
+            TabangPdfField('Urgency', urgency.name),
+            TabangPdfField(
+              'Booked slot',
+              scheduledFor == null ? '' : formatDateTime(scheduledFor!),
+            ),
+            TabangPdfField(
+              'Post to donor network',
+              postToDonors ? 'Yes' : 'No',
+            ),
+            TabangPdfField(
+              'Compatible units seen at print time',
+              '$availableUnits',
+            ),
+            TabangPdfField(
+              'Clinical note',
+              noteController.text,
+              requiredForExport: false,
+            ),
+            TabangPdfField('Attached documents', attachmentSummary),
+            for (final requiredDocument in RequestDocuments.required)
+              TabangPdfField(
+                requiredDocument,
+                documents[requiredDocument]?.hasPreview == true
+                    ? 'Attached: ${documents[requiredDocument]!.fileName}'
+                    : '',
+              ),
+          ];
+        }
+
+        final missingDraftFields =
+            missingRequiredTabangPdfFields(draftPdfFields());
+        final canExportDraftPdf = missingDraftFields.isEmpty;
+
+        Future<void> printDraft() async {
+          if (printingDraft) return;
+          setDialogState(() => printingDraft = true);
+          try {
+            final fields = draftPdfFields();
+            final missingFields = missingRequiredTabangPdfFields(fields);
+            if (missingFields.isNotEmpty) {
+              Navigator.of(dialogContext).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => TabangPdfPreviewPage(
+                    title: 'Blood request preview',
+                    buildBytes: () => buildTabangFormPdfBytes(
+                      title: 'Blood request form',
+                      subtitle:
+                          'Requester copy · Draft only · Not a confirmation of release',
+                      fields: fields,
+                    ),
+                  ),
+                ),
+              );
+              return;
+            }
+
+            await printTabangFormPdf(
+              title: 'Blood request form',
+              subtitle:
+                  'Requester copy · Draft only · Not a confirmation of release',
+              fileName: 'tabang-blood-request.pdf',
+              fields: fields,
+            );
+          } catch (error) {
+            if (!dialogContext.mounted) return;
+            ScaffoldMessenger.of(dialogContext).showSnackBar(
+              TabangSnackBar(
+                content: Text('Could not prepare the PDF: $error'),
+              ),
+            );
+          } finally {
+            if (dialogContext.mounted) {
+              setDialogState(() => printingDraft = false);
+            }
           }
         }
 
@@ -752,6 +848,27 @@ Future<void> showBloodRequestDialog(
               onPressed: submitting ? null : () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
             ),
+            Tooltip(
+              message: canExportDraftPdf
+                  ? 'All required request details and attachments are present.'
+                  : 'Missing information: ${missingDraftFields.join(', ')}. Preview only.',
+              child: TextButton.icon(
+                onPressed: submitting || printingDraft ? null : printDraft,
+                icon: Icon(
+                  canExportDraftPdf
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.visibility_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  printingDraft
+                      ? 'Preparing PDF…'
+                      : canExportDraftPdf
+                      ? 'Print / Save PDF'
+                      : 'Preview only',
+                ),
+              ),
+            ),
             ElevatedButton.icon(
               onPressed: canSubmit ? submit : null,
               icon: const Icon(Icons.fact_check_outlined, size: 16),
@@ -790,8 +907,6 @@ class _DocumentUploadTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final document = this.document;
     final attached = document?.hasFile ?? false;
-    final isImage = attached && _isImageName(document!.fileName);
-
     return Container(
       margin: const EdgeInsets.only(bottom: TabangSpace.xs),
       padding: const EdgeInsets.symmetric(
@@ -811,59 +926,47 @@ class _DocumentUploadTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (isImage)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Image.memory(
-                document.bytes!,
-                width: 34,
-                height: 34,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Icon(
-                  Icons.broken_image_outlined,
-                  size: 18,
-                  color: context.textMuted,
-                ),
+          if (attached)
+            Expanded(
+              child: RequestDocumentRow(
+                document: document!,
+                dense: true,
               ),
             )
-          else
+          else ...[
             Icon(
-              attached
-                  ? Icons.description_outlined
-                  : Icons.upload_file_outlined,
+              Icons.upload_file_outlined,
               size: 18,
-              color: attached ? TabangColors.success : context.textMuted,
+              color: context.textMuted,
             ),
-          const SizedBox(width: TabangSpace.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  kind,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+            const SizedBox(width: TabangSpace.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    kind,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  attached
-                      ? '${document!.fileName}'
-                            '${document.sizeLabel.isEmpty ? '' : ' · ${document.sizeLabel}'}'
-                      : required
-                      ? 'Required — attach a PDF or photo'
-                      : 'Optional — only when the hospital asks for it',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: attached ? TabangColors.success : context.textMuted,
+                  const SizedBox(height: 1),
+                  Text(
+                    required
+                        ? 'Required — attach a PDF or photo'
+                        : 'Optional — only when the hospital asks for it',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: context.textMuted,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
           if (attached)
             IconButton(
               tooltip: 'Remove attachment',
@@ -886,13 +989,6 @@ class _DocumentUploadTile extends StatelessWidget {
       ),
     );
   }
-}
-
-bool _isImageName(String fileName) {
-  final lower = fileName.toLowerCase();
-  return lower.endsWith('.jpg') ||
-      lower.endsWith('.jpeg') ||
-      lower.endsWith('.png');
 }
 
 String _formatSlotDay(DateTime day) {

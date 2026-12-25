@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 
 import '../theme.dart';
@@ -644,9 +644,9 @@ class DigosLegendPanel extends StatelessWidget {
                   color: context.textColor,
                 ),
               ),
-            if (header != null) header!,
+            ?header,
             for (final entry in entries) _swatch(context, entry, small: true),
-            if (footer != null) footer!,
+            ?footer,
           ],
         ),
       );

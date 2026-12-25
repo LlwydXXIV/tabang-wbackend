@@ -1,11 +1,13 @@
 import '../../core/app_repo.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/auth.dart';
 import '../../core/eligibility.dart';
+import '../../core/document_permissions.dart';
 import '../../core/models.dart';
+import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
@@ -15,11 +17,13 @@ import '../../widgets/photo.dart';
 import '../donor/chat_page.dart';
 import 'chat_moderation_page.dart';
 import '../../widgets/tabang_dropdown.dart';
+import '../../widgets/tabang_pdf_preview_page.dart';
 
 /// User management for chapter staff.
 ///
-/// Staff can verify blood cards, issue warnings, suspend and reinstate donor and
-/// recipient accounts, and record donations. Role authorization is enforced
+/// Staff can review and approve donor applications, issue warnings, suspend
+/// and reinstate accounts, and record donations. Verification is only available
+/// through an active donor application. Role authorization is enforced
 /// here as well as in the shell: staff cannot manage their own account or any
 /// staff/admin account. Only an admin can manage another staff member. Actions
 /// mutate the shared repository, so a suspension immediately removes that donor
@@ -60,38 +64,6 @@ class _UserManagementPageState extends State<UserManagementPage> {
   AccountStatus? _statusFilter;
   UserRole? _roleFilter;
   String _query = '';
-
-  Future<void> _verifyUser(AppUser user) async {
-    if (!AppRepository.isLive) {
-      _repo.verifyUser(user.id);
-      return;
-    }
-
-    try {
-      final changed = await AppRepository.supabase!.verifyDonorCard(user.id);
-      if (!mounted) return;
-
-      if (changed) {
-        await _loadUsers();
-      }
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        TabangSnackBar(
-          content: Text(
-            changed
-                ? '${user.alias} successfully verified.'
-                : 'Could not verify ${user.alias}.',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(TabangSnackBar(content: Text('Verification failed: $e')));
-    }
-  }
 
   @override
   void initState() {
@@ -386,9 +358,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       TextFormField(
                         controller: aliasController,
                         decoration: const InputDecoration(
-                          labelText: 'Nickname (public)',
+                          labelText: 'Account nickname',
                           helperText:
-                              'The only name other users see; must be unique',
+                              'Unique account nickname. Other users see the role ID by default; '
+                              'public real-name display is controlled in Settings.',
                         ),
                         validator: (v) {
                           final alias = v?.trim() ?? '';
@@ -848,7 +821,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               onChanged: (v) => setState(() => _query = v),
               style: const TextStyle(fontSize: 12.5),
               decoration: InputDecoration(
-                hintText: 'Name, alias, email, barangay',
+                hintText: 'Name, account nickname, email, barangay',
                 isDense: true,
                 prefixIcon: const Icon(Icons.search, size: 17),
                 suffixIcon: _query.isEmpty
@@ -865,7 +838,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
             trailing: const HelpTip(
               title: 'User filters',
               message:
-                  'Search matches the account name, public alias, email or '
+                  'Search matches the legal name, account nickname, email or '
                   'barangay.\n\n'
                   'Status separates unverified, verified, warned and suspended '
                   'accounts. Role separates community users, donors, recipients, '
@@ -979,9 +952,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'These users already have accounts; verifying the blood card is '
-            'what lets them donate and appear in the directory. Interview them '
-            'and complete the screening before verifying.',
+            'This queue includes recipients applying to become donors as well as '
+            'existing donors renewing a card. Only a pending application can be '
+            'verified; approval promotes an eligible recipient into the donor role. '
+            'Complete the in-person interview and screening first.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
@@ -1028,8 +1002,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       ),
                     ),
                     Text(
-                      '${user?.alias ?? ''} · form ${application.id} · '
-                      '${formatRelative(application.submittedAt)}',
+                      '${user?.alias ?? ''} · ${user?.role.label ?? 'Account'} applicant · '
+                      'form ${application.id} · ${formatRelative(application.submittedAt)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: context.textMuted),
@@ -1180,6 +1154,195 @@ class _UserManagementPageState extends State<UserManagementPage> {
     }
   }
 
+  List<TabangPdfField> _donorApplicationPdfFields(
+    DonorApplication application,
+    AppUser? user,
+  ) {
+    final requestedDocuments = application.requestedDocuments.isEmpty
+        ? 'None'
+        : application.requestedDocuments.join('\n');
+
+    return [
+      TabangPdfField('Applicant', user?.fullName ?? ''),
+      TabangPdfField(
+        'Public account ID',
+        user?.publicHandle ?? user?.mapHandle ?? '',
+      ),
+      TabangPdfField('Account nickname', user?.alias ?? ''),
+      TabangPdfField('Email', user?.email ?? ''),
+      TabangPdfField('Contact number', user?.phone ?? ''),
+      TabangPdfField('Barangay', user?.barangay ?? ''),
+      TabangPdfField('Blood type', user?.bloodType?.label ?? ''),
+      TabangPdfField(
+        'Date of birth',
+        user?.birthDate == null ? '' : formatDate(user!.birthDate!),
+      ),
+      TabangPdfField(
+        'Weight (kg)',
+        user?.weightKg == null ? '' : user!.weightKg!.toStringAsFixed(1),
+      ),
+      TabangPdfField(
+        'Existing PRC donor card',
+        application.hasExistingCard ? 'Yes' : 'No',
+      ),
+      TabangPdfField(
+        'Donor card number',
+        application.cardNumber ?? '',
+        requiredForExport: application.hasExistingCard,
+      ),
+      TabangPdfField(
+        'Preferred visit',
+        application.preferredVisit == null
+            ? ''
+            : formatDate(application.preferredVisit!),
+        requiredForExport: false,
+      ),
+      TabangPdfField('Submitted', formatDateTime(application.submittedAt)),
+      TabangPdfField('Current status', application.status.label),
+      TabangPdfField(
+        'Applicant note',
+        application.note ?? '',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Documents requested',
+        requestedDocuments,
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Staff note',
+        application.staffNote ?? '',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Card inspected in person',
+        'To be completed by authorized chapter staff',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Screening completed',
+        'To be completed by authorized chapter staff',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Verification decision',
+        'To be completed by authorized chapter staff',
+        requiredForExport: false,
+      ),
+      const TabangPdfField(
+        'Verified by / signature',
+        '',
+        requiredForExport: false,
+      ),
+      const TabangPdfField('Date and time', '', requiredForExport: false),
+    ];
+  }
+
+  void _previewDonorApplicationForm(
+    BuildContext context,
+    DonorApplication application,
+  ) {
+    final user = _userById(application.userId);
+    final fields = _donorApplicationPdfFields(application, user);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TabangPdfPreviewPage(
+          title: 'Donor registration preview',
+          buildBytes: () => buildTabangFormPdfBytes(
+            title: 'Donor registration verification',
+            subtitle: 'Staff copy · Application ${application.id}',
+            fields: fields,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _printDonorApplicationForm(
+    BuildContext dialogContext,
+    DonorApplication application,
+  ) async {
+    if (!canPrintMemberDocuments(widget.currentUser.role)) return;
+
+    final user = _userById(application.userId);
+    if (!canExportDonorApplicationPdf(
+      widget.currentUser.role,
+      user,
+      application,
+    )) {
+      _previewDonorApplicationForm(dialogContext, application);
+      return;
+    }
+
+    try {
+      await printTabangFormPdf(
+        title: 'Donor registration verification',
+        subtitle: 'Staff copy · Application ${application.id}',
+        fileName: 'tabang-donor-verification.pdf',
+        fields: _donorApplicationPdfFields(application, user),
+      );
+    } catch (error) {
+      if (!dialogContext.mounted) return;
+      ScaffoldMessenger.of(dialogContext).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not prepare the verification PDF: $error'),
+        ),
+      );
+    }
+  }
+
+  void _previewMemberProfile(BuildContext context, AppUser user) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TabangPdfPreviewPage(
+          title: 'Member document preview',
+          buildBytes: () => buildMemberProfilePdfBytes(user),
+        ),
+      ),
+    );
+  }
+
+  Widget _memberProfilePdfAction(
+    BuildContext context,
+    AppUser user, {
+    bool compact = false,
+  }) {
+    final canExport = canExportMemberProfileDocument(
+      widget.currentUser.role,
+      user,
+    );
+    final missing = missingMemberProfileInformation(user);
+    final label = canExport ? 'Print / Save PDF' : 'Preview only';
+    return Tooltip(
+      message: canExport
+          ? 'All required profile information is present.'
+          : 'Missing required information: ${missing.join(', ')}. '
+              'The document can only be previewed.',
+      child: OutlinedButton.icon(
+        onPressed: () {
+          if (canExport) {
+            _printMemberProfile(context, user);
+          } else {
+            _previewMemberProfile(context, user);
+          }
+        },
+        icon: Icon(
+          canExport ? Icons.picture_as_pdf_outlined : Icons.visibility_outlined,
+          size: compact ? 14 : 15,
+        ),
+        label: Text(label),
+        style: compact
+            ? OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TabangSpace.md,
+                  vertical: TabangSpace.sm,
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
   void _showApplicationDetails(
     BuildContext context,
     DonorApplication application,
@@ -1286,6 +1449,48 @@ class _UserManagementPageState extends State<UserManagementPage> {
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),
           ),
+          if (canPrintMemberDocuments(widget.currentUser.role))
+            Tooltip(
+              message: canExportDonorApplicationPdf(
+                widget.currentUser.role,
+                user,
+                application,
+              )
+                  ? 'All required applicant information is present.'
+                  : 'Missing information: ${missingDonorApplicationInformation(user, application).join(', ')}. Preview only.',
+              child: TextButton.icon(
+                onPressed: () {
+                  if (canExportDonorApplicationPdf(
+                    widget.currentUser.role,
+                    user,
+                    application,
+                  )) {
+                    _printDonorApplicationForm(dialogContext, application);
+                  } else {
+                    _previewDonorApplicationForm(dialogContext, application);
+                  }
+                },
+                icon: Icon(
+                  canExportDonorApplicationPdf(
+                    widget.currentUser.role,
+                    user,
+                    application,
+                  )
+                      ? Icons.picture_as_pdf_outlined
+                      : Icons.visibility_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  canExportDonorApplicationPdf(
+                    widget.currentUser.role,
+                    user,
+                    application,
+                  )
+                      ? 'Print / Save PDF'
+                      : 'Preview only',
+                ),
+              ),
+            ),
           TextButton(
             onPressed: () {
               Navigator.pop(dialogContext);
@@ -1469,6 +1674,21 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
+  Future<void> _printMemberProfile(BuildContext context, AppUser user) async {
+    if (!canPrintMemberDocuments(widget.currentUser.role)) return;
+    if (!canExportMemberProfileDocument(widget.currentUser.role, user)) {
+      _previewMemberProfile(context, user);
+      return;
+    }
+    try {
+      await printMemberProfilePdf(user);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not prepare the PDF: $error')),
+      );
+    }
+  }
   Widget _buildActions(BuildContext context, AppUser user) {
     if (user.id == widget.currentUser.id) {
       return const StatusPill('This is you', tone: Tone.neutral, dense: true);
@@ -1486,6 +1706,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
             widget.currentUser.role == UserRole.admin);
     final actions = <Widget>[
       _messageButton(context, user),
+      if (canPrintMemberDocuments(widget.currentUser.role))
+        _memberProfilePdfAction(context, user, compact: true),
       if (mayFlag)
         OutlinedButton.icon(
           onPressed: () => _showFlagUserDialog(context, user),
@@ -1540,17 +1762,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
         if (user.status == AccountStatus.unverified ||
             (user.role == UserRole.donor && !user.bloodCardVerified))
-          ElevatedButton.icon(
-            onPressed: () => _verifyUser(user),
-            icon: const Icon(Icons.verified_outlined, size: 14),
-            label: const Text('Verify'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: TabangColors.success,
-              padding: const EdgeInsets.symmetric(
-                horizontal: TabangSpace.md,
-                vertical: TabangSpace.sm,
-              ),
-            ),
+          StatusPill(
+            user.role == UserRole.donor
+                ? 'Review donor application'
+                : 'Donor application required',
+            tone: Tone.info,
+            dense: true,
           ),
         if (!user.role.isAdminSide &&
             user.status == AccountStatus.verified &&
@@ -1809,9 +2026,6 @@ class _UserManagementPageState extends State<UserManagementPage> {
               ? '${user.alias} returned to unverified review.'
               : 'Could not unverify ${user.alias}.',
         ),
-        action: changed
-            ? SnackBarAction(label: 'Undo', onPressed: () => _verifyUser(user))
-            : null,
       ),
     );
   }
@@ -2436,6 +2650,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
                         // the AlertDialog action bar: four buttons could not fit on
                         // one line at this width and the overflow bar stacked them
                         // right-aligned, which read as broken.
+                        if (canPrintMemberDocuments(widget.currentUser.role))
+                          _memberProfilePdfAction(dialogContext, user),
                         if (!other) ...[
                           const SizedBox(height: TabangSpace.md),
                           Wrap(
