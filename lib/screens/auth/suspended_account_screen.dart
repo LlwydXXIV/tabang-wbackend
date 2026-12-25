@@ -73,6 +73,12 @@ class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
         ? widget.user.firstName.trim()
         : widget.user.alias;
     final reason = widget.user.suspensionReason?.trim();
+    final reviewActionLabel = widget.user.role.isAdminSide
+        ? 'Notify administrators'
+        : 'Notify chapter staff/admins';
+    final reviewAudience = widget.user.role.isAdminSide
+        ? 'Administrators can review the suspension and decide whether to reinstate the account.'
+        : 'Chapter staff/admins can review the reports and suspension reason. Authorized staff can reinstate the account or escalate the case to an administrator.';
 
     return Scaffold(
       body: Center(
@@ -168,7 +174,7 @@ class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    'You can notify chapter staff/admins and ask them to review the account reports and suspension reason. Authorized staff can reinstate the account, or escalate the case to an administrator.',
+                    reviewAudience,
                     style: TextStyle(
                       color: context.textMuted,
                       fontSize: 12,
@@ -202,7 +208,7 @@ class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
                             ? 'Sending request…'
                             : _reviewRequested
                             ? 'Review request sent'
-                            : 'Notify chapter staff/admins',
+                            : reviewActionLabel,
                       ),
                     ),
                   ),
