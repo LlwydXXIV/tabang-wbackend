@@ -197,6 +197,29 @@ void main() {
         reviewedDocumentKinds: RequestDocuments.required.toSet(),
       );
       expect(missingRequiredTabangPdfFields(reviewed), isEmpty);
+
+      final unscheduled = BloodRequest(
+        id: request.id,
+        requesterId: request.requesterId,
+        patientAlias: request.patientAlias,
+        bloodType: request.bloodType,
+        component: request.component,
+        unitsNeeded: request.unitsNeeded,
+        hospital: request.hospital,
+        barangay: request.barangay,
+        urgency: request.urgency,
+        createdAt: request.createdAt,
+      );
+      final unscheduledPacket = bloodRequestReviewPacketFields(
+        unscheduled,
+        requester: requester,
+        documents: attachments,
+        reviewedDocumentKinds: RequestDocuments.required.toSet(),
+      );
+      expect(
+        missingRequiredTabangPdfFields(unscheduledPacket),
+        contains('Booked slot'),
+      );
     });
 
     test('blood unit PDF can be generated with its barcode', () async {
