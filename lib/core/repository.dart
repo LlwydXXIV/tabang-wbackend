@@ -1095,6 +1095,7 @@ class TabangRepository {
     double? lat,
     double? lng,
     String? note,
+    String? description,
   }) {
     final actor = userById(actorId);
     if (actor == null || !actor.role.isAdminSide) return null;
@@ -1118,6 +1119,7 @@ class TabangRepository {
       approval: DriveApproval.pending,
       proposedById: actorId,
       reviewNote: (note ?? '').trim().isEmpty ? null : note!.trim(),
+      description: (description ?? '').trim().isEmpty ? null : description!.trim(),
     );
     _nextDriveNumber++;
     _drives.add(drive);
@@ -1126,6 +1128,24 @@ class TabangRepository {
       'Proposed the drive "${drive.title}" at ${drive.venue}',
     );
     return drive;
+  }
+
+  bool updateBloodDriveDescription(
+    String driveId, {
+    required String actorId,
+    required String? description,
+  }) {
+    final actor = userById(actorId);
+    final index = _drives.indexWhere((drive) => drive.id == driveId);
+    if (actor == null || index < 0 || !actor.role.canManageStaff) return false;
+    final value = (description ?? '').trim();
+    if (value.length > 4000) return false;
+    _drives[index] = _drives[index].copyWith(
+      description: value,
+      clearDescription: value.isEmpty,
+    );
+    _logDrive(actorId, 'Updated the description for "${_drives[index].title}"');
+    return true;
   }
 
   /// Withdraws a proposal, and is also the Undo for [proposeBloodDrive].
