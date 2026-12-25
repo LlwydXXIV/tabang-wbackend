@@ -1961,7 +1961,8 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                 ],
                 const SizedBox(height: TabangSpace.sm),
                 TabangDropdown<String>(
-                  initialValue: _barangay,
+                  key: ValueKey<String?>(_barangay),
+                  value: _barangay,
                   isDense: true,
                   decoration: const InputDecoration(
                     labelText: 'Barangay',
