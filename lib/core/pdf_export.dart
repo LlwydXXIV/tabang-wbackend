@@ -450,6 +450,18 @@ Future<Uint8List> buildImageAttachmentPdfBytes({
   return document.save();
 }
 
+/// Sends an already-built PDF packet to the platform's print / Save as PDF sheet.
+Future<void> printTabangPdfBytes({
+  required Uint8List bytes,
+  required String fileName,
+}) async {
+  if (bytes.isEmpty) throw StateError('The PDF packet is empty.');
+  await Printing.layoutPdf(
+    name: fileName,
+    onLayout: (_) async => bytes,
+  );
+}
+
 /// Prints a private request attachment without altering an uploaded PDF.
 /// Uploaded images are placed on an A4 page for the same print / Save as PDF
 /// workflow used for native PDF attachments.
