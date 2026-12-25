@@ -2444,10 +2444,10 @@ class SupabaseRepository {
         'p_lat': lat,
         'p_lng': lng,
         'p_note': note,
-      'p_description': description,
+        'p_description': description,
       },
     );
-    return _bloodDriveFromRpcResult(result, 'propose_drive');
+    return _bloodDriveFromRpcResult(result, 'propose_drive_with_description');
   }
 
   Future<BloodDrive> updateBloodDriveDescription({
@@ -2775,6 +2775,43 @@ class SupabaseRepository {
 
       rethrow;
     }
+  }
+
+  /// Updates an owned request before chapter review. The server keeps
+  /// uploaded documents and derives the source from current compatible stock.
+  Future<bool> updateRequesterBloodRequest({
+    required String requestId,
+    required String patientAlias,
+    required BloodType bloodType,
+    required BloodComponent component,
+    required int unitsNeeded,
+    required String hospital,
+    required String barangay,
+    required RequestUrgency urgency,
+    required DateTime scheduledFor,
+    required bool postToDonorNetwork,
+    String? note,
+  }) async {
+    if (auth.currentUser?.id == null) {
+      throw StateError('Sign in before editing your request.');
+    }
+    final result = await rpc.call(
+      'requester_update_request',
+      params: {
+        'p_request_id': requestId,
+        'p_patient_alias': patientAlias.trim(),
+        'p_blood_type': EnumMaps.bloodTypeToDb[bloodType],
+        'p_component': EnumMaps.bloodComponentToDb[component],
+        'p_units_needed': unitsNeeded,
+        'p_hospital': hospital,
+        'p_barangay': barangay,
+        'p_urgency': EnumMaps.requestUrgencyToDb[urgency],
+        'p_scheduled_for': scheduledFor.toUtc().toIso8601String(),
+        'p_note': note?.trim().isEmpty ?? true ? null : note!.trim(),
+        'p_post_to_donor_network': postToDonorNetwork,
+      },
+    );
+    return result == true;
   }
 
   String _newRequestUuid() {
