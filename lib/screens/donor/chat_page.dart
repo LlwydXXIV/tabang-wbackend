@@ -2648,7 +2648,7 @@ class _ChatPageState extends State<ChatPage> {
                 RadioGroup<String>(
                   groupValue: reason,
                   onChanged: (value) {
-                    if (submitting) return;
+                    if (submitting || value == null) return;
                     setDialogState(() => reason = value);
                   },
                   child: Column(
@@ -2657,6 +2657,7 @@ class _ChatPageState extends State<ChatPage> {
                       for (final item in reasons)
                         RadioListTile<String>(
                           value: item,
+                          enabled: !submitting,
                           title: Text(
                             item,
                             style: const TextStyle(fontSize: 12.5),
