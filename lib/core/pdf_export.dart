@@ -19,11 +19,16 @@ Future<pw.ThemeData> _buildTabangPdfTheme() async {
     final fonts = await Future.wait([
       PdfGoogleFonts.notoSansRegular(),
       PdfGoogleFonts.notoSansBold(),
+      PdfGoogleFonts.notoSansSymbols2Regular(),
     ]);
-    return pw.ThemeData.withFont(base: fonts[0], bold: fonts[1]);
+    return pw.ThemeData.withFont(
+      base: fonts[0],
+      bold: fonts[1],
+      fontFallback: [fonts[2], fonts[0]],
+    );
   } catch (_) {
-    // Keep PDF generation available offline; the embedded Noto Sans fonts are
-    // used whenever the Google Fonts fetch succeeds.
+    // Keep PDF generation available offline; the downloaded Noto fonts are
+    // embedded in each PDF when the Google Fonts fetch succeeds.
     return pw.ThemeData.base();
   }
 }
