@@ -3,44 +3,30 @@ import 'dart:js_interop';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:web/web.dart' as web;
 
-/// Matches Supabase's default key for the TABANG hosted project.
-/// Unlike localStorage, sessionStorage survives reloads but is cleared when
-/// the browser tab/session is closed.
+/// Remove the previous SDK-managed session key when transitioning to
+/// tab-local in-memory auth.
 const _supabaseSessionKey = 'sb-wjmjicuoeazjpjjkrnmt-auth-token';
+const _tabAuthRefreshTokenKey = 'tabang.auth-refresh-token.v1';
 const _tabSessionMarker = 'tabang-authenticated-tab-v1';
 const _navigationPrefix = 'tabang.navigation.';
 const _accountPreferencePrefix = 'tabang.account-preferences.';
 
-class _BrowserSessionLocalStorage extends LocalStorage {
-  @override
-  Future<void> initialize() async {}
+/// Disable Supabase's cross-tab BroadcastChannel. The refresh token is saved
+/// separately in this tab's sessionStorage and restored by main.dart.
+FlutterAuthClientOptions get tabangWebAuthOptions =>
+    FlutterAuthClientOptions(persistSession: false);
 
-  @override
-  Future<String?> accessToken() async =>
-      web.window.sessionStorage.getItem(_supabaseSessionKey);
+String? readTabAuthRefreshToken() =>
+    web.window.sessionStorage.getItem(_tabAuthRefreshTokenKey);
 
-  @override
-  Future<bool> hasAccessToken() async =>
-      web.window.sessionStorage.getItem(_supabaseSessionKey) != null;
-
-  @override
-  Future<void> persistSession(String persistSessionString) async {
-    web.window.sessionStorage.setItem(
-      _supabaseSessionKey,
-      persistSessionString,
-    );
-  }
-
-  @override
-  Future<void> removePersistedSession() async {
-    web.window.sessionStorage.removeItem(_supabaseSessionKey);
+void writeTabAuthRefreshToken(String? refreshToken) {
+  final storage = web.window.sessionStorage;
+  if (refreshToken == null || refreshToken.isEmpty) {
+    storage.removeItem(_tabAuthRefreshTokenKey);
+  } else {
+    storage.setItem(_tabAuthRefreshTokenKey, refreshToken);
   }
 }
-
-/// Web sessions survive a refresh in the same tab, but a new tab starts at
-/// Login instead of inheriting an old localStorage-authenticated session.
-FlutterAuthClientOptions get tabangWebAuthOptions =>
-    FlutterAuthClientOptions(localStorage: _BrowserSessionLocalStorage());
 
 String _navigationKey(String key) => '$_navigationPrefix$key';
 
@@ -93,17 +79,21 @@ void prepareAppSessionForLaunch(Uri uri) {
   final isExistingTab = web.window.name == _tabSessionMarker;
   if (!isExistingTab) {
     web.window.name = _tabSessionMarker;
-    if (hasAuthCallback) return;
-    web.window.sessionStorage.removeItem(_supabaseSessionKey);
+    // A duplicated tab may inherit sessionStorage, but must never inherit
+    // another browser tab's authenticated session.
+    web.window.sessionStorage
+      ..removeItem(_supabaseSessionKey)
+      ..removeItem(_tabAuthRefreshTokenKey);
     clearAppShellNavigationState();
     return;
   }
 
   if (hasAuthCallback || _isBrowserReload()) return;
 
-  // A fresh navigation in this tab starts at Login and Home. A true reload
-  // retains the current session and selected tab.
-  web.window.sessionStorage.removeItem(_supabaseSessionKey);
+  // A fresh navigation starts at Login; a reload retains this tab's token.
+  web.window.sessionStorage
+    ..removeItem(_supabaseSessionKey)
+    ..removeItem(_tabAuthRefreshTokenKey);
   clearAppShellNavigationState();
 }
 
