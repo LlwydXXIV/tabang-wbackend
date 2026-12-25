@@ -2125,6 +2125,20 @@ class _UserManagementPageState extends State<UserManagementPage> {
     return null;
   }
 
+  List<String> _missingProfileFields(AppUser user) {
+    final missing = <String>[];
+    if (user.fullName.trim().isEmpty) missing.add('full name');
+    if (user.email.trim().isEmpty) missing.add('email');
+    if (user.phone.trim().isEmpty) missing.add('contact number');
+    if (user.barangay.trim().isEmpty) missing.add('barangay');
+    if (user.role == UserRole.donor) {
+      if (user.bloodType == null) missing.add('blood type');
+      if (user.birthDate == null) missing.add('date of birth');
+      if (user.weightKg == null) missing.add('weight');
+    }
+    return missing;
+  }
+
   Widget _buildUserCard(BuildContext context, AppUser user) {
     final eligibility = EligibilityEngine.evaluate(user);
     final isDonor = user.role == UserRole.donor;
@@ -2180,6 +2194,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
                           tone: Tone.neutral,
                           dense: true,
                         ),
+                        if (_missingProfileFields(user).isNotEmpty)
+                          StatusPill(
+                            'Profile incomplete',
+                            tone: Tone.warning,
+                            dense: true,
+                          ),
                         if (user.warningCount > 0)
                           StatusPill(
                             '${user.warningCount} warning'
@@ -2194,6 +2214,17 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       '${user.alias} · ${user.email} · ${user.barangay}',
                       style: TextStyle(fontSize: 12, color: context.textMuted),
                     ),
+                    if (_missingProfileFields(user).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          'Missing: ${_missingProfileFields(user).join(', ')}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: TabangColors.danger,
+                          ),
+                        ),
+                      ),
                     if (isDonor) ...[
                       const SizedBox(height: 3),
                       Wrap(
