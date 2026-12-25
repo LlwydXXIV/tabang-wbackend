@@ -737,9 +737,9 @@ class RequestDocument {
 
   /// Whether the row can open a first-page preview.
   bool get hasPreview =>
-      bytes != null ||
-      previewAsset != null ||
-      (storagePath?.isNotEmpty ?? false);
+      (bytes?.isNotEmpty ?? false) ||
+      (previewAsset?.trim().isNotEmpty ?? false) ||
+      (storagePath?.trim().isNotEmpty ?? false);
 
   String get sizeLabel {
     if (sizeBytes <= 0) return '';
