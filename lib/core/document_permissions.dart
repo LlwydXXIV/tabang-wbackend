@@ -32,7 +32,6 @@ List<String> missingDonorApplicationInformation(
     if (applicant.email.trim().isEmpty) 'Email',
     if (applicant.phone.trim().isEmpty) 'Contact number',
     if (applicant.barangay.trim().isEmpty) 'Barangay',
-    if (applicant.bloodType == null) 'Blood type',
     if (applicant.birthDate == null) 'Date of birth',
     if (applicant.weightKg == null) 'Weight (kg)',
     if (application.hasExistingCard &&
