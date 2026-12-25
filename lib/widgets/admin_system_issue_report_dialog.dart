@@ -44,7 +44,7 @@ Future<void> showAdminSystemIssueReportDialog({
   var category = categories.first;
   String? error;
 
-  final submitted = await showDialog<bool>(
+  final submitted = await showDialogAndWaitForTransition<bool>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) => AlertDialog(
