@@ -115,7 +115,9 @@ BEGIN
   -- When the member edits and resends their appeal within the cooldown,
   -- update the existing alert for each eligible reviewer.
   UPDATE public.notifications AS notification
-  SET body = v_body
+  SET body = v_body,
+      read_at = NULL,
+      created_at = now()
   WHERE notification.entity_table = 'profiles'
     AND notification.entity_id = v_user.id
     AND notification.title = 'Suspension review requested'
