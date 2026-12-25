@@ -7,6 +7,31 @@ import 'illustrations.dart';
 import 'layout.dart';
 import 'photo.dart';
 
+/// Opens a dialog and waits until its reverse transition has removed the
+/// route overlay before returning. Callers that own text controllers can then
+/// safely dispose them without racing a still-mounted TextField.
+Future<T?> showDialogAndWaitForTransition<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+  bool useSafeArea = true,
+}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<T>(
+    context: context,
+    builder: builder,
+    barrierDismissible: barrierDismissible,
+    barrierColor: DialogTheme.of(context).barrierColor ?? Colors.black54,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    useSafeArea: useSafeArea,
+    themes: InheritedTheme.capture(from: context, to: navigator.context),
+  );
+
+  final result = await navigator.push<T>(route);
+  await route.completed;
+  return result;
+}
+
 /// Small, reusable building blocks shared by both dashboards.
 ///
 /// The previous build re-implemented a stat card, a status pill and a section
