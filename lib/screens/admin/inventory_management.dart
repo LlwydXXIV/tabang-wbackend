@@ -280,7 +280,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final message = records.isEmpty
         ? 'There are no records to export.'
         : missing.isEmpty
-        ? 'All required information is present.'
+        ? 'All required information is present. Filters do not limit this export.'
         : 'Print / Save PDF is disabled. Missing: ${missing.join(', ')}.';
     return Align(
       alignment: Alignment.centerRight,
@@ -561,6 +561,9 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   Widget _buildUnitsTab(BuildContext context) {
     final units = _units;
+    final allUnits = AppRepository.isLive
+        ? (widget.liveUnits ?? const <BloodUnit>[])
+        : _repo.units;
     final now = DateTime.now();
 
     return Column(
@@ -570,7 +573,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           context,
           title: 'Blood unit inventory',
           fileName: 'tabang-blood-unit-inventory.pdf',
-          records: units.map(bloodUnitPdfFields).toList(growable: false),
+          records: allUnits.map(bloodUnitPdfFields).toList(growable: false),
         ),
         const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
@@ -1070,7 +1073,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           context,
           title: 'Blood request register',
           fileName: 'tabang-blood-requests.pdf',
-          records: requests.map(bloodRequestPdfFields).toList(growable: false),
+          records: all.map(bloodRequestPdfFields).toList(growable: false),
         ),
         const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
@@ -1793,7 +1796,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           context,
           title: 'Booked blood-bank slots',
           fileName: 'tabang-booked-slots.pdf',
-          records: requests.map(bookedSlotPdfFields).toList(growable: false),
+          records: all.map(bookedSlotPdfFields).toList(growable: false),
         ),
         const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
