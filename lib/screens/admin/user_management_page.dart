@@ -120,14 +120,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
       if (mounted) {
         setState(() {
           _liveUsers = users;
+          // Keep the complete registration history visible. Staff/admin
+          // must be able to correct verified and rejected applications too.
           _liveApplications = applications
-              .where(
-                (application) =>
-                    !application.isCancelled &&
-                    (application.status == DonorApplicationStatus.pending ||
-                        application.status ==
-                            DonorApplicationStatus.documentsRequested),
-              )
+              .where((application) => !application.isCancelled)
               .toList(growable: false);
           _loadError = null;
           _loading = false;
@@ -936,7 +932,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               const SizedBox(width: TabangSpace.sm),
               Expanded(
                 child: Text(
-                  'Donor registrations awaiting staff',
+                  'Donor registrations',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -954,10 +950,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'This queue includes recipients applying to become donors as well as '
-            'existing donors renewing a card. Only a pending application can be '
-            'verified; approval promotes an eligible recipient into the donor role. '
-            'Complete the in-person interview and screening first.',
+            'This list includes pending, document-requested, verified and rejected '
+            'registrations. Staff/admin can still correct the submitted details '
+            'and uploaded documents after a decision. Only pending applications '
+            'can be verified; complete the in-person screening first.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
@@ -1015,11 +1011,13 @@ class _UserManagementPageState extends State<UserManagementPage> {
               ),
               StatusPill(
                 application.status.label,
-                tone:
-                    application.status ==
-                        DonorApplicationStatus.documentsRequested
-                    ? Tone.info
-                    : Tone.warning,
+                tone: switch (application.status) {
+                  DonorApplicationStatus.pending => Tone.warning,
+                  DonorApplicationStatus.documentsRequested => Tone.info,
+                  DonorApplicationStatus.verified => Tone.success,
+                  DonorApplicationStatus.rejected => Tone.danger,
+                  DonorApplicationStatus.cancelled => Tone.neutral,
+                },
                 dense: true,
               ),
             ],
@@ -1064,38 +1062,45 @@ class _UserManagementPageState extends State<UserManagementPage> {
             spacing: TabangSpace.sm,
             runSpacing: TabangSpace.sm,
             children: [
-              FilledButton.icon(
-                onPressed: () => _decideApplication(
-                  context,
-                  application,
-                  DonorApplicationStatus.verified,
-                  note: 'Verified at the chapter.',
-                ),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TabangSpace.md,
+              if (application.status == DonorApplicationStatus.pending) ...[
+                FilledButton.icon(
+                  onPressed: () => _decideApplication(
+                    context,
+                    application,
+                    DonorApplicationStatus.verified,
+                    note: 'Verified at the chapter.',
                   ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TabangSpace.md,
+                    ),
+                  ),
+                  icon: const Icon(Icons.verified_outlined, size: 16),
+                  label: const Text('Verify donor'),
                 ),
-                icon: const Icon(Icons.verified_outlined, size: 16),
-                label: const Text('Verify donor'),
-              ),
+                OutlinedButton.icon(
+                  onPressed: () => _decideApplication(
+                    context,
+                    application,
+                    DonorApplicationStatus.documentsRequested,
+                    note: 'Please present your ID and complete the screening.',
+                    requestedDocuments: kDonorRequirements,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TabangSpace.md,
+                    ),
+                  ),
+                  icon: const Icon(Icons.request_page_outlined, size: 16),
+                  label: const Text('Request documents'),
+                ),
+              ],
               OutlinedButton.icon(
-                onPressed: () => _decideApplication(
-                  context,
-                  application,
-                  DonorApplicationStatus.documentsRequested,
-                  note: 'Please present your ID and complete the screening.',
-                  requestedDocuments: kDonorRequirements,
-                ),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TabangSpace.md,
-                  ),
-                ),
-                icon: const Icon(Icons.request_page_outlined, size: 16),
-                label: const Text('Request documents'),
+                onPressed: () => _editDonorApplication(context, application),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit registration'),
               ),
               TextButton.icon(
                 onPressed: () => _showApplicationDetails(context, application),
