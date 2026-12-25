@@ -73,6 +73,8 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   DateTime? _birthDate;
   DateTime? _preferredVisit;
   bool _submitting = false;
+  bool _statusIsError = true;
+  String _busyLabel = 'Saving…';
   String? _error;
   final Map<String, _DonorRegistrationAttachment> _selectedDocuments = {};
   List<DonorRegistrationDocument> _savedDocuments = const [];
@@ -196,6 +198,8 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           uploaded,
         ];
         _selectedDocuments.remove(entry.key);
+        _statusIsError = false;
+        _error = '${uploaded.kind} uploaded successfully.';
       });
     }
   }
@@ -279,10 +283,13 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     }
     setState(() {
       _submitting = true;
+      _busyLabel = 'Uploading documents…';
+      _statusIsError = false;
       _error = null;
     });
     try {
       await _uploadSelectedDocuments();
+      if (mounted) setState(() => _busyLabel = 'Saving draft…');
       final saved = await backend.saveDonorRegistrationDraft({
         'hasExistingCard': _hasCard,
         'cardNumber': _cardNumber.text.trim(),
@@ -296,6 +303,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       if (!mounted) return false;
       setState(() {
         _submitting = false;
+        _statusIsError = false;
         _error = 'Draft saved securely. You can continue later without submitting.';
       });
       return true;
@@ -303,6 +311,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       if (!mounted) return false;
       setState(() {
         _submitting = false;
+        _statusIsError = true;
         _error = 'Could not save your draft: $error';
       });
       return false;
@@ -362,6 +371,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       final saved = await _saveDraft();
       if (!mounted) return;
       setState(() {
+        _statusIsError = !saved;
         _error = saved
             ? 'Registration was not submitted. Your progress was saved as a draft. '
                 'Complete: ${missing.join('; ')}.'
@@ -403,6 +413,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     }
     setState(() {
       _submitting = true;
+      _busyLabel = _selectedDocuments.isEmpty
+          ? 'Sending to chapter…'
+          : 'Uploading documents…';
+      _statusIsError = false;
       _error = null;
     });
 
@@ -410,6 +424,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     if (liveRepository != null) {
       try {
         await _uploadSelectedDocuments();
+        if (mounted) setState(() => _busyLabel = 'Sending to chapter…');
         await liveRepository.submitDonorApplicationLive(
           hasExistingCard: _hasCard!,
           cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
@@ -421,11 +436,12 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           preferredVisit: _preferredVisit,
           note: _note.text.trim().isEmpty ? null : _note.text.trim(),
         );
-      } catch (_) {
+      } catch (error) {
         if (!mounted) return;
         setState(() {
           _submitting = false;
-          _error = 'Registration could not be submitted. Check your connection and try again.';
+          _statusIsError = true;
+          _error = 'Registration could not be submitted: $error';
         });
         return;
       }
@@ -463,6 +479,11 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       }
     }
     if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const TabangSnackBar(
+        content: Text('Donor registration sent to the chapter for review.'),
+      ),
+    );
     Navigator.of(context).pop(true);
   }
 
@@ -710,13 +731,28 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: TabangSpace.md),
-                Text(
-                  _error!,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: TabangColors.danger,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    StatusPill(
+                      _statusIsError ? 'Needs attention' : 'Saved',
+                      tone: _statusIsError ? Tone.danger : Tone.success,
+                      dense: true,
+                    ),
+                    const SizedBox(width: TabangSpace.sm),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _statusIsError
+                              ? TabangColors.danger
+                              : TabangColors.success,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ],
@@ -747,7 +783,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
                   ),
                 )
               : const Icon(Icons.send_outlined, size: 17),
-          label: Text(_submitting ? 'Saving…' : 'Send to chapter'),
+          label: Text(_submitting ? _busyLabel : 'Send to chapter'),
         ),
       ],
     );
