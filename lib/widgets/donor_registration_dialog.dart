@@ -233,6 +233,73 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     }
   }
 
+  Future<void> _removeDocument(String kind) async {
+    final selected = _selectedDocuments[kind];
+    if (selected != null) {
+      setState(() {
+        _selectedDocuments.remove(kind);
+        _error = '${kind == 'government_id' ? 'Government/school ID' : 'PRC donor card'} removed from this draft.';
+        _statusIsError = false;
+      });
+      return;
+    }
+
+    final matching = _savedDocuments.where((document) => document.kind == kind);
+    if (matching.isEmpty) return;
+    final document = matching.first;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove uploaded document?'),
+        content: Text('Remove "${document.fileName}" from your donor registration? You can upload a replacement later.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep document'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove document'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) {
+      setState(() {
+        _statusIsError = true;
+        _error = 'The document service is unavailable.';
+      });
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _busyLabel = 'Removing document…';
+      _statusIsError = false;
+      _error = null;
+    });
+    try {
+      await backend.deleteDonorRegistrationDocument(document);
+      if (!mounted) return;
+      setState(() {
+        _savedDocuments = _savedDocuments
+            .where((item) => item.id != document.id)
+            .toList(growable: false);
+        _submitting = false;
+        _statusIsError = false;
+        _error = '${document.fileName} removed. Upload a replacement if it is still required.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _statusIsError = true;
+        _error = 'Could not remove ${document.fileName}: $error';
+      });
+    }
+  }
+
   Future<void> _previewDocument(String kind) async {
     try {
       Uint8List? bytes;
@@ -913,12 +980,19 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
               ],
             ),
           ),
-          if (attached)
+          if (attached) ...[
             IconButton(
               tooltip: 'Preview $title',
               onPressed: _submitting ? null : () => _previewDocument(kind),
               icon: const Icon(Icons.visibility_outlined, size: 17),
             ),
+            if (widget.application?.status != DonorApplicationStatus.verified)
+              IconButton(
+                tooltip: 'Remove $title',
+                onPressed: _submitting ? null : () => _removeDocument(kind),
+                icon: const Icon(Icons.delete_outline, size: 17),
+              ),
+          ],
           TextButton.icon(
             onPressed: _submitting ? null : () => _pickDocument(kind),
             icon: const Icon(Icons.attach_file, size: 16),
