@@ -981,9 +981,18 @@ class SupabaseRepository {
         .from('donor_registration_documents')
         .delete()
         .eq('id', document.id);
-    await supabaseClient.storage
-        .from('donor-registration-documents')
-        .remove([document.storagePath]);
+    try {
+      await supabaseClient.storage
+          .from('donor-registration-documents')
+          .remove([document.storagePath]);
+    } catch (error) {
+      // The metadata row is already gone, so the document is no longer visible
+      // or downloadable in TABANG. A storage cleanup failure must not report
+      // the completed removal as a failed action or leave the preview open.
+      debugPrint(
+        'Donor registration document metadata removed; storage cleanup failed: $error',
+      );
+    }
   }
 
   Future<DonorApplication> adminCreateDonorApplication({
