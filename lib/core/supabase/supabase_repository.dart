@@ -1571,6 +1571,9 @@ class SupabaseRepository {
     return requests;
   }
 
+  bool get publicIsStaff =>
+      currentUserRole == UserRole.staff || currentUserRole == UserRole.admin;
+
   Future<List<RequestDocument>> requestDocuments(String requestId) async {
     final rows = await _resolvedReader.select(
       'request_documents',
@@ -1649,6 +1652,86 @@ class SupabaseRepository {
     return supabaseClient.storage
         .from('request-documents')
         .download(storagePath);
+  }
+
+  Future<RequestDocument> replaceRequestDocument({
+    required BloodRequest request,
+    required String documentKind,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  }) async {
+    if (!publicIsStaff) {
+      throw StateError('Only chapter staff can update request documents.');
+    }
+    if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+      throw ArgumentError('Choose a non-empty file no larger than 8 MB.');
+    }
+    if (!const {'application/pdf', 'image/jpeg', 'image/png'}.contains(mimeType)) {
+      throw ArgumentError('Choose a PDF, JPG, or PNG document.');
+    }
+    final kind = EnumMaps.documentKindToDb[documentKind];
+    if (kind == null) throw ArgumentError('Unsupported request document type.');
+
+    final supabaseClient = client;
+    final uid = auth.currentUser?.id;
+    if (supabaseClient == null || uid == null) {
+      throw StateError('Sign in to update request documents.');
+    }
+    final existing = await requestDocuments(request.id);
+    final old = existing.where((document) => document.kind == documentKind);
+    final oldPath = old.isEmpty ? null : old.first.storagePath;
+    final extension = switch (mimeType) {
+      'application/pdf' => 'pdf',
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      _ => 'bin',
+    };
+    final safeStem = documentKind
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
+    final path = '${request.requesterId}/${request.id}/'
+        '${safeStem}_${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final storage = supabaseClient.storage.from('request-documents');
+
+    await storage.uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: mimeType, upsert: false),
+    );
+    try {
+      await rpc.call(
+        'staff_replace_request_document',
+        params: {
+          'p_request_id': request.id,
+          'p_kind': kind,
+          'p_file_name': fileName,
+          'p_storage_path': path,
+          'p_mime_type': mimeType,
+          'p_size_bytes': bytes.length,
+        },
+      );
+      final refreshed = await requestDocuments(request.id);
+      final updated = refreshed.where((document) => document.kind == documentKind);
+      if (updated.isEmpty) {
+        throw StateError('The request document record was not returned.');
+      }
+      if (oldPath != null && oldPath != path) {
+        try {
+          await storage.remove([oldPath]);
+        } catch (cleanupError) {
+          debugPrint('Could not clean up replaced request document: $cleanupError');
+        }
+      }
+      return updated.first;
+    } catch (_) {
+      try {
+        await storage.remove([path]);
+      } catch (cleanupError) {
+        debugPrint('Could not clean up failed request document upload: $cleanupError');
+      }
+      rethrow;
+    }
   }
 
   Future<List<BloodUnit>> getAllUnits() async {
