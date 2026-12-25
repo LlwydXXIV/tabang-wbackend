@@ -154,6 +154,51 @@ void main() {
       expect(complete.any((field) => field.label == 'Requester email'), isTrue);
     });
 
+    test('request packet keeps required document fields blank until reviewed', () {
+      final requester = AppUser(
+        id: 'requester-pdf-1',
+        firstName: 'Jordan',
+        lastName: 'Requester',
+        alias: 'jordan.requester',
+        email: 'jordan@example.test',
+        phone: '09171234567',
+        barangay: 'Zone 1',
+        role: UserRole.recipient,
+        registeredOn: DateTime(2026, 1, 1),
+      );
+      final attachments = RequestDocuments.required
+          .map(
+            (kind) => RequestDocument(
+              kind: kind,
+              fileName: '${kind.hashCode}.pdf',
+              bytes: Uint8List.fromList([1, 2, 3]),
+            ),
+          )
+          .toList(growable: false);
+
+      final awaitingReview = bloodRequestReviewPacketFields(
+        request,
+        requester: requester,
+        documents: attachments,
+      );
+      expect(
+        missingRequiredTabangPdfFields(awaitingReview),
+        containsAll(
+          RequestDocuments.required.map(
+            (kind) => 'Required document: $kind',
+          ),
+        ),
+      );
+
+      final reviewed = bloodRequestReviewPacketFields(
+        request,
+        requester: requester,
+        documents: attachments,
+        reviewedDocumentKinds: RequestDocuments.required.toSet(),
+      );
+      expect(missingRequiredTabangPdfFields(reviewed), isEmpty);
+    });
+
     test('blood unit PDF can be generated with its barcode', () async {
       final unit = BloodUnit(
         barcode: 'TAB-UNIT-000123',
