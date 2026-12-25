@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabang/core/pdf_export.dart';
 import 'package:tabang/core/models.dart';
@@ -109,6 +111,61 @@ void main() {
         missingRequiredTabangPdfFields(bloodRequestPdfFields(incomplete)),
         contains('Hospital'),
       );
+    });
+
+    test('request detail packet requires all three mandatory attachments', () {
+      final requester = AppUser(
+        id: 'member-1',
+        firstName: 'Sample',
+        lastName: 'Requester',
+        alias: 'sample.requester',
+        email: 'sample@example.test',
+        phone: '09171234567',
+        barangay: 'Zone 1',
+        role: UserRole.recipient,
+        registeredOn: DateTime(2026, 1, 1),
+      );
+      final incomplete = bloodRequestDetailPdfFields(
+        request,
+        requester: requester,
+        documents: const [],
+      );
+      expect(
+        missingRequiredTabangPdfFields(incomplete),
+        containsAll(RequestDocuments.required.map(
+          (kind) => 'Required document: $kind',
+        )),
+      );
+
+      final attachments = RequestDocuments.required
+          .map((kind) => RequestDocument(
+                kind: kind,
+                fileName: '${kind.hashCode}.pdf',
+                bytes: Uint8List.fromList([1, 2, 3]),
+              ))
+          .toList(growable: false);
+      final complete = bloodRequestDetailPdfFields(
+        request,
+        requester: requester,
+        documents: attachments,
+      );
+      expect(missingRequiredTabangPdfFields(complete), isEmpty);
+      expect(complete.any((field) => field.label == 'Requester email'), isTrue);
+    });
+
+    test('blood unit PDF can be generated with its barcode', () async {
+      final unit = BloodUnit(
+        barcode: 'TAB-UNIT-000123',
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: 'A-01',
+        status: UnitStatus.available,
+        collectedOn: DateTime(2026, 12, 1),
+        expiresOn: DateTime(2027, 1, 1),
+      );
+      final bytes = await buildBloodUnitPdfBytes(unit);
+      expect(bytes, isNotEmpty);
+      expect(String.fromCharCodes(bytes.take(4)), '%PDF');
     });
 
     test('booked-slot export requires a scheduled date and time', () {
