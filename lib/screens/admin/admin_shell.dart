@@ -86,11 +86,16 @@ class _AdminShellState extends State<AdminShell> {
     _notificationLoadInFlight = true;
     final userId = widget.user.id;
     try {
-      final items = await backend.notificationsForUser(userId);
+      final results = await Future.wait<Object>([
+        backend.unreadNotificationCount(),
+        backend.notificationsForUser(userId, limit: 3),
+      ]);
       if (!mounted || widget.user.id != userId) return;
+      final unreadCount = results[0] as int;
+      final items = results[1] as List<AppNotification>;
       setState(() {
-        _unreadNotificationCount = items.where((item) => !item.isRead).length;
-        _recentNotifications = items.take(3).toList(growable: false);
+        _unreadNotificationCount = unreadCount;
+        _recentNotifications = items;
       });
     } catch (error) {
       debugPrint('Could not refresh notification badge: $error');
