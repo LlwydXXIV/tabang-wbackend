@@ -574,7 +574,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
   Future<void> _reject(BloodDrive drive) async {
     final reason = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialogAndWaitForTransition<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Reject this drive?'),
@@ -650,7 +650,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
   Future<void> _cancel(BloodDrive drive) async {
     final reason = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialogAndWaitForTransition<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Cancel this drive?'),
