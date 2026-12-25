@@ -2044,7 +2044,9 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Send for approval'),
+              : Text(
+                  widget.adminPublishing ? 'Upload to Home page' : 'Send for approval',
+                ),
         ),
       ],
     );
