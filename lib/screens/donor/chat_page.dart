@@ -1303,7 +1303,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!widget.staffRoomOnly ||
         !widget.user.role.isAdminSide ||
         message.sentAsChapter) {
-      return _senderLabel(message);
+      return message.senderAlias;
     }
     if (message.senderId == widget.user.id) return widget.user.alias;
     final contact = _liveContactsById[message.senderId];
@@ -1313,7 +1313,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     final localUser = _repo.userById(message.senderId);
     if (localUser?.role.isAdminSide == true) return localUser!.alias;
-    return _senderLabel(message);
+    return message.senderAlias;
   }
 
   String? _staffRoleLabel(UserRole? role) {
