@@ -1175,7 +1175,11 @@ class _UserManagementPageState extends State<UserManagementPage> {
       TabangPdfField('Email', user?.email ?? ''),
       TabangPdfField('Contact number', user?.phone ?? ''),
       TabangPdfField('Barangay', user?.barangay ?? ''),
-      TabangPdfField('Blood type', user?.bloodType?.label ?? ''),
+      TabangPdfField(
+        'Blood type',
+        user?.bloodType?.label ?? 'Not known yet — chapter screening',
+        requiredForExport: false,
+      ),
       TabangPdfField('Date of birth', user?.birthDate == null ? '' : formatDate(user!.birthDate!)),
       TabangPdfField('Weight (kg)', user?.weightKg == null ? '' : user!.weightKg!.toStringAsFixed(1)),
       TabangPdfField('Existing PRC donor card', application.hasExistingCard ? 'Yes' : 'No'),
