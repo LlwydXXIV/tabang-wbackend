@@ -1523,9 +1523,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
     final governmentId = documentOfKind('government_id');
     final prcCard = documentOfKind('prc_donor_card');
     final requiresPrcCard = application?.hasExistingCard == true;
-    final documentsComplete = governmentId != null &&
-        (!requiresPrcCard || prcCard != null) &&
-        documentLoadError == null;
+    final requiredDocumentsPresent = application != null &&
+        governmentId != null &&
+        (!requiresPrcCard || prcCard != null);
 
     final attachmentPdfs = <Uint8List>[];
     final attachmentErrors = <String>[];
@@ -1552,6 +1552,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
       }
     }
 
+    final documentsComplete = requiredDocumentsPresent &&
+        documentLoadError == null &&
+        attachmentErrors.isEmpty;
     final fields = [
       ...memberProfilePdfFields(user),
       TabangPdfField(
