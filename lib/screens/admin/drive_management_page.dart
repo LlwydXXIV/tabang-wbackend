@@ -878,11 +878,25 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       }
       final oldPath = drive.photoAsset!;
       final cleared = await backend.clearBloodDriveThumbnail(drive.id);
-      if (!cleared) throw StateError('The thumbnail was not changed.');
+      if (!cleared) {
+        // Realtime can refresh the card just before the user confirms the
+        // removal. Treat an already-cleared row as success instead of showing
+        // a Postgres-style "not changed" error from a stale card.
+        await _loadLiveDrives(showLoading: false);
+        final stillAttached = _allDrives.any(
+          (item) => item.id == drive.id && item.photoAsset != null,
+        );
+        if (stillAttached) {
+          throw StateError('The thumbnail is still attached. Refresh and retry.');
+        }
+      }
       try {
         await backend.removeBloodDriveThumbnail(oldPath);
       } catch (cleanupError) {
-        debugPrint('Could not remove the old drive image from storage: $cleanupError');
+        debugPrint(
+          'Drive thumbnail metadata was cleared, but storage cleanup failed: '
+          '$cleanupError',
+        );
       }
       await _loadLiveDrives(showLoading: false);
       if (!mounted) return;
