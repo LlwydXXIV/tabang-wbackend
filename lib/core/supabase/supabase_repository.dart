@@ -2182,6 +2182,21 @@ class SupabaseRepository {
     return 'blood-drive-thumbnails/$objectPath';
   }
 
+  /// Persists a staff/admin-selected thumbnail on an existing drive.
+  Future<BloodDrive> setBloodDriveThumbnail({
+    required String driveId,
+    required String photoPath,
+  }) async {
+    final result = await rpc.call(
+      'set_blood_drive_thumbnail',
+      params: {
+        'p_drive_id': driveId,
+        'p_photo_path': photoPath,
+      },
+    );
+    return _bloodDriveFromRpcResult(result, 'set_blood_drive_thumbnail');
+  }
+
   /// Removes an upload when the subsequent approval RPC fails.
   Future<void> removeBloodDriveThumbnail(String photoPath) async {
     final supabaseClient = client;
