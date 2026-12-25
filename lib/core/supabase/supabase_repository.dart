@@ -2486,7 +2486,22 @@ class SupabaseRepository {
     return _bloodDriveFromRpcResult(result, 'set_blood_drive_thumbnail');
   }
 
-  /// Removes an upload when the subsequent approval RPC fails.
+  /// Public URL for a drive thumbnail stored in the public chapter bucket.
+  String? bloodDriveThumbnailUrl(String? photoPath) {
+    final path = photoPath?.trim();
+    if (path == null || path.isEmpty) return null;
+    if (path.startsWith('https://') || path.startsWith('http://')) return path;
+    const prefix = 'blood-drive-thumbnails/';
+    if (!path.startsWith(prefix)) return null;
+    final supabaseClient = client;
+    if (supabaseClient == null) return null;
+    return supabaseClient.storage
+        .from('blood-drive-thumbnails')
+        .getPublicUrl(path.substring(prefix.length));
+  }
+
+  /// Removes an upload when the subsequent approval RPC fails or a thumbnail
+  /// has been successfully replaced/cleared.
   Future<void> removeBloodDriveThumbnail(String photoPath) async {
     final supabaseClient = client;
     if (supabaseClient == null) {
@@ -2499,6 +2514,14 @@ class SupabaseRepository {
     await supabaseClient.storage
         .from('blood-drive-thumbnails')
         .remove([photoPath.substring(prefix.length)]);
+  }
+
+  Future<bool> clearBloodDriveThumbnail(String driveId) async {
+    final result = await rpc.call(
+      'clear_blood_drive_thumbnail',
+      params: {'p_drive_id': driveId},
+    );
+    return result == true;
   }
 
   Future<BloodDrive> approveDrive(
