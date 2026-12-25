@@ -1,6 +1,6 @@
-import '../../core/app_repo.dart';
-
 import 'dart:typed_data';
+
+import '../../core/app_repo.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
