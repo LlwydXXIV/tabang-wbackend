@@ -4,9 +4,9 @@ import 'package:tabang/core/models.dart';
 
 void main() {
   group('blood-drive thumbnail permissions', () {
-    test('only system administrators may attach event thumbnails', () {
+    test('staff and system administrators may attach event thumbnails', () {
       expect(canManageBloodDriveThumbnails(UserRole.admin), isTrue);
-      expect(canManageBloodDriveThumbnails(UserRole.staff), isFalse);
+      expect(canManageBloodDriveThumbnails(UserRole.staff), isTrue);
     });
 
     test('community roles cannot attach event thumbnails', () {
