@@ -245,7 +245,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final source = AppRepository.isLive
         ? (widget.liveRequests ?? const <BloodRequest>[])
               .where((request) => request.scheduledFor != null)
-        : _repo.scheduledRequests;
+        : _repo.allScheduledRequests;
     return source.where((r) {
       if (type != null && r.bloodType != type) return false;
       return _matchesSlotFilter(r, state);
@@ -486,7 +486,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
             context,
             2,
             'Booked slots',
-            AppRepository.isLive ? liveSlots : _repo.scheduledRequests.length,
+            AppRepository.isLive ? liveSlots : _repo.allScheduledRequests.length,
           ),
           const SizedBox(width: TabangSpace.sm),
           _tabButton(
@@ -1776,7 +1776,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         ? (widget.liveRequests ?? const <BloodRequest>[])
               .where((request) => request.scheduledFor != null)
               .toList(growable: false)
-        : _repo.scheduledRequests;
+        : _repo.allScheduledRequests;
     final requests = all
         .where((r) {
           if (_slotTypeFilter != null && r.bloodType != _slotTypeFilter) {
