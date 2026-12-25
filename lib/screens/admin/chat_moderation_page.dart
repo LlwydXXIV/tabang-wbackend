@@ -55,6 +55,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   bool _liveOnlyFlagged = true;
   final Set<String> _liveBusyIds = {};
   Future<void> Function()? _detachLiveModeration;
+  Future<void> Function()? _detachSuspensionReviewNotifications;
   bool _liveModerationLoadInFlight = false;
   bool _liveModerationReloadQueued = false;
 
@@ -73,6 +74,19 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         } catch (error) {
           debugPrint('Could not subscribe to moderation updates: $error');
         }
+        try {
+          _detachSuspensionReviewNotifications =
+              backend.listenToNotifications(
+            userId: widget.currentUser.id,
+            channelKey:
+                'moderation-appeals:${widget.currentUser.id}:${identityHashCode(this)}',
+            onChange: _queueLiveModerationReload,
+          );
+        } catch (error) {
+          debugPrint(
+            'Could not subscribe to suspension review messages: $error',
+          );
+        }
       }
       _loadLiveModeration();
     }
@@ -84,6 +98,9 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     final detach = _detachLiveModeration;
     _detachLiveModeration = null;
     if (detach != null) unawaited(detach());
+    final detachAppeals = _detachSuspensionReviewNotifications;
+    _detachSuspensionReviewNotifications = null;
+    if (detachAppeals != null) unawaited(detachAppeals());
     _reply.dispose();
     _peopleSearch.dispose();
     super.dispose();
