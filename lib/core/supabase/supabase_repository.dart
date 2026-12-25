@@ -838,6 +838,28 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  Future<Map<String, dynamic>?> getDonorRegistrationDraft() async {
+    final result = await rpc.call('get_donor_registration_draft');
+    if (result is Map<String, dynamic>) return result;
+    if (result is Map) return Map<String, dynamic>.from(result);
+    return null;
+  }
+
+  Future<bool> saveDonorRegistrationDraft(
+    Map<String, dynamic> formData,
+  ) async {
+    final result = await rpc.call(
+      'save_donor_registration_draft',
+      params: {'p_form_data': formData},
+    );
+    return result == true;
+  }
+
+  Future<bool> deleteDonorRegistrationDraft() async {
+    final result = await rpc.call('delete_donor_registration_draft');
+    return result == true;
+  }
+
   Future<bool> cancelDonorApplication(String applicationId) async {
     final result = await rpc.call(
       'cancel_donor_application',
