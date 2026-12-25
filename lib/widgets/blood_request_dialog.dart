@@ -884,6 +884,334 @@ Future<void> showBloodRequestDialog(
   noteController.dispose();
 }
 
+/// Lets the owner correct request details while the request is awaiting
+/// chapter review. Existing uploaded medical documents remain attached.
+Future<bool> showEditBloodRequestDialog(
+  BuildContext context,
+  AppUser user,
+  BloodRequest request,
+) async {
+  if (!AppRepository.isLive ||
+      request.requesterId != user.id ||
+      request.status != RequestStatus.pendingReview) {
+    return false;
+  }
+
+  final backend = AppRepository.supabase;
+  if (backend == null) return false;
+  if (!await showInternetRequiredDialog(
+    context,
+    action: 'edit your pending blood request',
+  )) {
+    return false;
+  }
+
+  List<String> facilities;
+  try {
+    final rows = await backend.facilities();
+    facilities = rows
+        .map((row) => (row['name'] as String?)?.trim() ?? '')
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .toList(growable: false)
+      ..sort();
+  } catch (error) {
+    if (!context.mounted) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      TabangSnackBar(content: Text('Could not load facilities: $error')),
+    );
+    return false;
+  }
+  if (!context.mounted || facilities.isEmpty) return false;
+
+  final repo = TabangRepository.instance;
+  final slots = repo.bloodBankSlots(days: 14)
+      .where((slot) => slot.isAfter(DateTime.now()))
+      .toList(growable: false);
+  if (slots.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const TabangSnackBar(
+        content: Text('No future blood-bank slots are currently available.'),
+      ),
+    );
+    return false;
+  }
+
+  final patientController = TextEditingController(text: request.patientAlias);
+  final unitsController = TextEditingController(
+    text: request.unitsNeeded.toString(),
+  );
+  final noteController = TextEditingController(text: request.note ?? '');
+  final formKey = GlobalKey<FormState>();
+
+  var hospital = facilities.contains(request.hospital)
+      ? request.hospital
+      : facilities.first;
+  final barangays = DigosBarangays.all;
+  var barangay = barangays.contains(request.barangay)
+      ? request.barangay
+      : barangays.first;
+  var bloodType = request.bloodType;
+  var component = request.component;
+  var urgency = request.urgency;
+  var scheduledFor = slots.firstWhere(
+    (slot) =>
+        request.scheduledFor != null &&
+        slot.year == request.scheduledFor!.toLocal().year &&
+        slot.month == request.scheduledFor!.toLocal().month &&
+        slot.day == request.scheduledFor!.toLocal().day &&
+        slot.hour == request.scheduledFor!.toLocal().hour,
+    orElse: () => slots.first,
+  );
+  var postToDonors = request.postToDonorNetwork;
+  var saving = false;
+
+  try {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Edit blood request'),
+          content: SizedBox(
+            width: 480,
+            child: Form(
+              key: formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'You can edit this request while it is awaiting review. Uploaded documents remain attached. Once staff review the request, editing is locked.',
+                      style: TextStyle(fontSize: 12, height: 1.45),
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TextFormField(
+                      controller: patientController,
+                      decoration: const InputDecoration(
+                        labelText: 'Patient reference',
+                      ),
+                      validator: (value) =>
+                          value == null || value.trim().length < 2
+                              ? 'Enter at least 2 characters'
+                              : value.trim().length > 80
+                                  ? 'Use at most 80 characters'
+                                  : null,
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TabangDropdown<String>(
+                      initialValue: hospital,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Participating facility',
+                      ),
+                      items: facilities
+                          .map((name) => DropdownMenuItem(
+                                value: name,
+                                child: Text(name, overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => hospital = value ?? hospital),
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TabangDropdown<String>(
+                      initialValue: barangay,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Barangay'),
+                      items: barangays
+                          .map((name) => DropdownMenuItem(
+                                value: name,
+                                child: Text(name),
+                              ))
+                          .toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => barangay = value ?? barangay),
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TabangDropdown<BloodType>(
+                            initialValue: bloodType,
+                            isExpanded: true,
+                            decoration: const InputDecoration(labelText: 'Blood type'),
+                            items: BloodType.values
+                                .map((type) => DropdownMenuItem(
+                                      value: type,
+                                      child: Text(type.label),
+                                    ))
+                                .toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                setDialogState(() => bloodType = value);
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: TabangSpace.sm),
+                        Expanded(
+                          child: TabangDropdown<BloodComponent>(
+                            initialValue: component,
+                            isExpanded: true,
+                            decoration: const InputDecoration(labelText: 'Component'),
+                            items: BloodComponent.values
+                                .map((value) => DropdownMenuItem(
+                                      value: value,
+                                      child: Text(value.label),
+                                    ))
+                                .toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                setDialogState(() => component = value);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: unitsController,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Units'),
+                            validator: (value) {
+                              final units = int.tryParse(value ?? '');
+                              if (units == null || units < 1 || units > 20) {
+                                return 'Enter 1–20';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: TabangSpace.sm),
+                        Expanded(
+                          child: TabangDropdown<RequestUrgency>(
+                            initialValue: urgency,
+                            isExpanded: true,
+                            decoration: const InputDecoration(labelText: 'Urgency'),
+                            items: RequestUrgency.values
+                                .map((value) => DropdownMenuItem(
+                                      value: value,
+                                      child: Text(value.label),
+                                    ))
+                                .toList(),
+                            onChanged: (value) {
+                              if (value != null) {
+                                setDialogState(() => urgency = value);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TabangDropdown<DateTime>(
+                      initialValue: scheduledFor,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Booked slot'),
+                      items: slots
+                          .map((slot) => DropdownMenuItem(
+                                value: slot,
+                                child: Text(formatDateTime(slot)),
+                              ))
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => scheduledFor = value);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: TabangSpace.md),
+                    TextFormField(
+                      controller: noteController,
+                      maxLines: 3,
+                      maxLength: 1000,
+                      decoration: const InputDecoration(
+                        labelText: 'Clinical note (optional)',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: postToDonors,
+                      onChanged: (value) =>
+                          setDialogState(() => postToDonors = value ?? false),
+                      title: const Text('Allow donor-network posting'),
+                      subtitle: const Text(
+                        'Required when compatible blood-bank stock cannot cover the request.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() => saving = true);
+                      try {
+                        final updated = await backend.updateRequesterBloodRequest(
+                          requestId: request.id,
+                          patientAlias: patientController.text.trim(),
+                          bloodType: bloodType,
+                          component: component,
+                          unitsNeeded: int.parse(unitsController.text.trim()),
+                          hospital: hospital,
+                          barangay: barangay,
+                          urgency: urgency,
+                          scheduledFor: scheduledFor,
+                          note: noteController.text,
+                          postToDonorNetwork: postToDonors,
+                        );
+                        if (!dialogContext.mounted) return;
+                        if (!updated) {
+                          throw StateError('No request details changed.');
+                        }
+                        Navigator.pop(dialogContext, true);
+                      } catch (error) {
+                        if (!dialogContext.mounted) return;
+                        setDialogState(() => saving = false);
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                          TabangSnackBar(
+                            content: Text('Could not update request: $error'),
+                          ),
+                        );
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2)
+                    )
+                  : const Icon(Icons.save_outlined, size: 17),
+              label: Text(saving ? 'Saving…' : 'Save changes'),
+            ),
+          ],
+        ),
+      ),
+    );
+    return saved == true;
+  } finally {
+    patientController.dispose();
+    unitsController.dispose();
+    noteController.dispose();
+  }
+}
+
 /// One attachment row in the request dialog.
 ///
 /// Shows the file actually chosen, not a checkbox: the requester can attach,
