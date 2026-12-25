@@ -424,6 +424,10 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     final openReports = _liveUserReports
         .where((report) => report.status == ReportStatus.open)
         .length;
+    final reportsByUser = <String, List<UserReport>>{};
+    for (final report in _liveUserReports) {
+      reportsByUser.putIfAbsent(report.reportedUserId, () => []).add(report);
+    }
     final flaggedCount = _liveModerationThreads.fold<int>(
       0,
       (count, thread) => count + thread.flaggedCount,
@@ -637,8 +641,8 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                           style: TextStyle(color: context.textMuted),
                         )
                       else
-                        for (final report in _liveUserReports)
-                          _liveReportCard(report),
+                        for (final reports in reportsByUser.values)
+                          _liveReportCard(reports),
                     ],
                   ),
                 ),
@@ -837,14 +841,13 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     );
   }
 
-  Widget _liveReportCard(UserReport report) {
+  Widget _liveReportCard(List<UserReport> reports) {
+    if (reports.isEmpty) return const SizedBox.shrink();
+    final report = reports.first;
     final reported = _liveUserById(report.reportedUserId);
-    final reporterTarget = _liveUserById(report.reporterId);
-    final openFlagCount = _liveUserReports
-        .where((item) =>
-            item.reportedUserId == report.reportedUserId &&
-            item.status == ReportStatus.open)
-        .length;
+    final openReports = reports
+        .where((item) => item.status == ReportStatus.open)
+        .toList(growable: false);
     final reportedName = reported == null || reported.fullName.trim().isEmpty
         ? report.reportedAlias
         : reported.fullName;
@@ -855,7 +858,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         reported.id != widget.currentUser.id &&
         (!reported.role.isAdminSide ||
             widget.currentUser.role == UserRole.admin);
-    final busy = _liveBusyIds.contains(report.id);
+    final busy = reports.any((item) => _liveBusyIds.contains(item.id));
 
     return Padding(
       padding: const EdgeInsets.only(bottom: TabangSpace.sm),
@@ -870,102 +873,165 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${report.reporterAlias} reported ${report.reportedAlias}',
+                  reportedName,
                   style: TextStyle(
                     color: context.textColor,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
                 StatusPill(
-                  report.status.label,
-                  tone: report.status == ReportStatus.open
-                      ? Tone.warning
-                      : Tone.neutral,
+                  '@$reportedUsername',
+                  tone: Tone.info,
                   dense: true,
                 ),
+                StatusPill(
+                  '${openReports.length} open flag${openReports.length == 1 ? '' : 's'}',
+                  tone: openReports.length >= 3 ? Tone.danger : Tone.warning,
+                  dense: true,
+                ),
+                if (reported?.status == AccountStatus.suspended)
+                  const StatusPill('Suspended', tone: Tone.danger, dense: true),
               ],
             ),
-            const SizedBox(height: TabangSpace.xs),
-            Text(
-              'Flagged account: $reportedName · @$reportedUsername',
-              style: TextStyle(
-                color: context.textColor,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
             if (reported != null)
-              Text(
-                '${reported.stablePublicHandle} · ${reported.role.label} · ${reported.status.label}',
-                style: TextStyle(color: context.textMuted, fontSize: 11.5),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${reported.stablePublicHandle} · ${reported.role.label} · ${reported.status.label}',
+                  style: TextStyle(color: context.textMuted, fontSize: 11.5),
+                ),
               ),
-            Text(
-              '$openFlagCount open flag${openFlagCount == 1 ? '' : 's'} for this account'
-              '${openFlagCount >= 3 ? ' · suspension threshold reached' : ''}',
-              style: TextStyle(
-                color: openFlagCount >= 3 ? TabangColors.danger : context.textMuted,
-                fontSize: 11.5,
-                fontWeight: openFlagCount >= 3 ? FontWeight.w700 : FontWeight.w400,
-              ),
-            ),
-            const SizedBox(height: TabangSpace.xs),
-            Text(
-              report.reason,
-              style: TextStyle(color: context.textColor, fontSize: 12.5),
-            ),
-            if (report.details != null && report.details!.isNotEmpty)
+            if (openReports.length >= 3)
               Padding(
                 padding: const EdgeInsets.only(top: TabangSpace.xs),
                 child: Text(
-                  report.details!,
-                  style: TextStyle(
-                    color: context.textMuted,
-                    fontSize: 12,
-                    height: 1.4,
+                  'Suspension threshold reached. The account should be suspended while the open flags are reviewed.',
+                  style: const TextStyle(
+                    color: TabangColors.danger,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-            if (report.status == ReportStatus.open) ...[
-              const SizedBox(height: TabangSpace.sm),
+            const SizedBox(height: TabangSpace.sm),
+            Text(
+              'Reports and flags',
+              style: TextStyle(
+                color: context.textColor,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: TabangSpace.xs),
+            for (final item in reports) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: TabangSpace.xs),
+                padding: const EdgeInsets.all(TabangSpace.sm),
+                decoration: BoxDecoration(
+                  color: context.surfaceAlt,
+                  borderRadius: BorderRadius.circular(TabangRadius.sm),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: TabangSpace.sm,
+                      runSpacing: 2,
+                      children: [
+                        Text(
+                          'Reported by ${item.reporterAlias}',
+                          style: TextStyle(
+                            color: context.textColor,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        StatusPill(
+                          item.status.label,
+                          tone: item.status == ReportStatus.open
+                              ? Tone.warning
+                              : Tone.neutral,
+                          dense: true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      item.reason,
+                      style: TextStyle(color: context.textColor, fontSize: 12),
+                    ),
+                    if (item.details != null && item.details!.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          item.details!,
+                          style: TextStyle(
+                            color: context.textMuted,
+                            fontSize: 11.5,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    if (item.status == ReportStatus.open)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: TabangSpace.xs,
+                          children: [
+                            TextButton(
+                              onPressed: _liveBusyIds.contains(item.id)
+                                  ? null
+                                  : () => _liveResolveReport(
+                                        item,
+                                        ReportStatus.resolved,
+                                      ),
+                              child: const Text('Resolve'),
+                            ),
+                            TextButton(
+                              onPressed: _liveBusyIds.contains(item.id)
+                                  ? null
+                                  : () => _liveResolveReport(
+                                        item,
+                                        ReportStatus.dismissed,
+                                      ),
+                              child: const Text('Dismiss'),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            if (canAct) ...[
+              const SizedBox(height: TabangSpace.xs),
               Wrap(
                 spacing: TabangSpace.sm,
                 runSpacing: TabangSpace.xs,
                 children: [
-                  OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () => _liveResolveReport(
-                            report,
-                            ReportStatus.resolved,
-                          ),
-                    child: const Text('Resolve'),
-                  ),
-                  OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () => _liveResolveReport(
-                            report,
-                            ReportStatus.dismissed,
-                          ),
-                    child: const Text('Dismiss'),
-                  ),
-                  if (canAct)
-                    TextButton.icon(
-                      onPressed: () => _liveWarnUser(
-                        reported,
-                        initialReason: 'A community member reported your account: ${report.reason}',
-                      ),
-                      icon: const Icon(Icons.warning_amber_outlined, size: 15),
-                      label: const Text('Issue warning'),
+                  TextButton.icon(
+                    onPressed: () => _liveWarnUser(
+                      reported,
+                      initialReason: 'A community member submitted a report about your account.',
                     ),
-                  if (canAct && reported.status != AccountStatus.suspended)
-                    TextButton.icon(
-                      onPressed: () => _liveToggleSuspension(reported),
-                      icon: const Icon(Icons.block_outlined, size: 15),
-                      label: const Text('Suspend'),
+                    icon: const Icon(Icons.warning_amber_outlined, size: 15),
+                    label: const Text('Issue warning'),
+                  ),
+                  TextButton.icon(
+                    onPressed: busy ? null : () => _liveToggleSuspension(reported),
+                    icon: Icon(
+                      reported.status == AccountStatus.suspended
+                          ? Icons.lock_open_outlined
+                          : Icons.block_outlined,
+                      size: 15,
                     ),
-                  if (reporterTarget == null)
-                    const StatusPill('Reporter account unavailable', dense: true),
+                    label: Text(
+                      reported.status == AccountStatus.suspended
+                          ? 'Reinstate account'
+                          : 'Suspend account',
+                    ),
+                  ),
                 ],
               ),
             ],
