@@ -29,6 +29,8 @@ bool isPdfRequestDocument(RequestDocument document) =>
 bool canPrintRequestDocument(AppUser? user, RequestDocument document) =>
     user != null &&
     canPrintMemberDocuments(user.role) &&
+    document.kind.trim().isNotEmpty &&
+    document.fileName.trim().isNotEmpty &&
     document.hasPreview;
 
 /// A staff member must visually inspect the attachment and confirm it is
@@ -464,8 +466,8 @@ class RequestDocumentRow extends StatelessWidget {
           Expanded(
             child: Text(
               confirmedComplete
-                  ? 'Marked complete. Print / save is enabled.'
-                  : 'Check all required details, signatures and dates first.',
+                  ? 'Information confirmed. Print / save is enabled.'
+                  : 'Preview the file and confirm all required details, signatures and dates are present.',
               style: TextStyle(
                 fontSize: 11,
                 height: 1.35,
@@ -475,7 +477,7 @@ class RequestDocumentRow extends StatelessWidget {
           ),
           Tooltip(
             message:
-                'Only mark complete after confirming no required information is missing.',
+                'Only confirm after checking the document itself and verifying all required information is present.',
             child: TextButton.icon(
               onPressed: onToggleComplete,
               style: TextButton.styleFrom(
@@ -488,7 +490,7 @@ class RequestDocumentRow extends StatelessWidget {
                     : Icons.fact_check_outlined,
                 size: 15,
               ),
-              label: Text(confirmedComplete ? 'Undo' : 'Mark complete'),
+              label: Text(confirmedComplete ? 'Undo' : 'Confirm info present'),
             ),
           ),
         ],
