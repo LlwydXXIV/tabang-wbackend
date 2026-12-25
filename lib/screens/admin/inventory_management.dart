@@ -1625,6 +1625,15 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           ),
         ),
         actions: [
+          if (canPrintMemberDocuments(widget.currentUser.role))
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _editRequestInformation(context, request);
+              },
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Edit information'),
+            ),
           OutlinedButton.icon(
             onPressed: () async {
               try {
@@ -1714,6 +1723,280 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         },
       ),
     );
+  }
+
+  Future<void> _editRequestInformation(
+    BuildContext context,
+    BloodRequest request,
+  ) async {
+    final patientAlias = TextEditingController(text: request.patientAlias);
+    final hospital = TextEditingController(text: request.hospital);
+    final barangay = TextEditingController(text: request.barangay);
+    final note = TextEditingController(text: request.note ?? '');
+    final units = TextEditingController(text: request.unitsNeeded.toString());
+    var bloodType = request.bloodType;
+    var component = request.component;
+    var urgency = request.urgency;
+    var scheduledFor = request.scheduledFor?.toLocal();
+    var postToDonorNetwork = request.postToDonorNetwork;
+    var saving = false;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Edit blood request information'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: patientAlias,
+                      maxLength: 80,
+                      decoration: const InputDecoration(
+                        labelText: 'Patient reference / alias',
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    DropdownButtonFormField<BloodType>(
+                      value: bloodType,
+                      decoration: const InputDecoration(labelText: 'Blood type'),
+                      items: BloodType.values
+                          .map((value) => DropdownMenuItem(
+                                value: value,
+                                child: Text(value.label),
+                              ))
+                          .toList(growable: false),
+                      onChanged: saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setDialogState(() => bloodType = value);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    DropdownButtonFormField<BloodComponent>(
+                      value: component,
+                      decoration: const InputDecoration(labelText: 'Blood component'),
+                      items: BloodComponent.values
+                          .map((value) => DropdownMenuItem(
+                                value: value,
+                                child: Text(value.label),
+                              ))
+                          .toList(growable: false),
+                      onChanged: saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setDialogState(() => component = value);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    TextField(
+                      controller: units,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Units needed',
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    TextField(
+                      controller: hospital,
+                      maxLength: 160,
+                      decoration: const InputDecoration(labelText: 'Hospital'),
+                    ),
+                    TextField(
+                      controller: barangay,
+                      maxLength: 120,
+                      decoration: const InputDecoration(labelText: 'Barangay'),
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    DropdownButtonFormField<RequestUrgency>(
+                      value: urgency,
+                      decoration: const InputDecoration(labelText: 'Urgency'),
+                      items: RequestUrgency.values
+                          .map((value) => DropdownMenuItem(
+                                value: value,
+                                child: Text(value.label),
+                              ))
+                          .toList(growable: false),
+                      onChanged: saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setDialogState(() => urgency = value);
+                              }
+                            },
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: TabangSpace.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    final initial = scheduledFor ?? DateTime.now();
+                                    final date = await showDatePicker(
+                                      context: dialogContext,
+                                      initialDate: initial,
+                                      firstDate: DateTime(2000),
+                                      lastDate: DateTime.now().add(
+                                        const Duration(days: 3650),
+                                      ),
+                                    );
+                                    if (date == null || !dialogContext.mounted) return;
+                                    final time = await showTimePicker(
+                                      context: dialogContext,
+                                      initialTime: scheduledFor == null
+                                          ? const TimeOfDay(hour: 8, minute: 0)
+                                          : TimeOfDay.fromDateTime(scheduledFor!),
+                                    );
+                                    if (time == null || !dialogContext.mounted) return;
+                                    setDialogState(() {
+                                      scheduledFor = DateTime(
+                                        date.year,
+                                        date.month,
+                                        date.day,
+                                        time.hour,
+                                        time.minute,
+                                      );
+                                    });
+                                  },
+                            icon: const Icon(Icons.event_outlined, size: 16),
+                            label: Text(
+                              scheduledFor == null
+                                  ? 'Set booked time'
+                                  : formatDateTime(scheduledFor!),
+                            ),
+                          ),
+                          if (scheduledFor != null)
+                            TextButton(
+                              onPressed: saving
+                                  ? null
+                                  : () => setDialogState(() => scheduledFor = null),
+                              child: const Text('Clear'),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    TextField(
+                      controller: note,
+                      maxLines: 3,
+                      maxLength: 1000,
+                      decoration: const InputDecoration(labelText: 'Request note'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: postToDonorNetwork,
+                      onChanged: saving
+                          ? null
+                          : (value) => setDialogState(
+                                () => postToDonorNetwork = value,
+                              ),
+                      title: const Text('Post to donor network'),
+                      subtitle: const Text(
+                        'Only verified/open requests can be shown to eligible donors.',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final parsedUnits = int.tryParse(units.text.trim());
+                        if (patientAlias.text.trim().length < 2 ||
+                            hospital.text.trim().length < 2 ||
+                            barangay.text.trim().length < 2 ||
+                            parsedUnits == null ||
+                            parsedUnits < 1 ||
+                            parsedUnits > 100) {
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            const TabangSnackBar(
+                              content: Text('Complete the required fields. Units must be 1–100.'),
+                            ),
+                          );
+                          return;
+                        }
+                        setDialogState(() => saving = true);
+                        try {
+                          final backend = AppRepository.supabase;
+                          if (backend == null) {
+                            throw StateError('The live request service is unavailable.');
+                          }
+                          final updated = await backend.adminUpdateRequest(
+                            request: request,
+                            patientAlias: patientAlias.text,
+                            bloodType: bloodType,
+                            component: component,
+                            unitsNeeded: parsedUnits,
+                            hospital: hospital.text,
+                            barangay: barangay.text,
+                            urgency: urgency,
+                            scheduledFor: scheduledFor,
+                            note: note.text,
+                            postToDonorNetwork: postToDonorNetwork,
+                          );
+                          if (!dialogContext.mounted) return;
+                          if (!updated) {
+                            ScaffoldMessenger.of(dialogContext).showSnackBar(
+                              const TabangSnackBar(
+                                content: Text('No request information was changed.'),
+                              ),
+                            );
+                            Navigator.pop(dialogContext);
+                            return;
+                          }
+                          Navigator.pop(dialogContext);
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const TabangSnackBar(
+                              content: Text('Request updated. The requester was notified.'),
+                            ),
+                          );
+                          await widget.onRequestChanged?.call();
+                        } catch (error) {
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() => saving = false);
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            TabangSnackBar(
+                              content: Text('Could not update request: $error'),
+                            ),
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.save_outlined, size: 16),
+                label: const Text('Save changes'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      patientAlias.dispose();
+      hospital.dispose();
+      barangay.dispose();
+      note.dispose();
+      units.dispose();
+    }
   }
 
   Future<RequestDocument?> _replaceRequestDocument(
