@@ -464,16 +464,12 @@ class TabangRepository {
 
   /// Requests with a booked blood-bank slot, soonest first.
   ///
-  /// This replaces the old separate "appointment with blood" queue: the slot is
-  /// part of the request, so staff confirm it when they verify the request.
+  /// Every booked slot stays visible to staff, including rejected and
+  /// cancelled records, so its final state remains explicit in the queue.
+  /// Only verified/open requests are considered confirmed by the UI.
   List<BloodRequest> get scheduledRequests =>
       _requests
-          .where(
-            (request) =>
-                request.scheduledFor != null &&
-                request.status != RequestStatus.cancelled &&
-                request.status != RequestStatus.rejected,
-          )
+          .where((request) => request.scheduledFor != null)
           .toList(growable: false)
         ..sort((a, b) => a.scheduledFor!.compareTo(b.scheduledFor!));
 
