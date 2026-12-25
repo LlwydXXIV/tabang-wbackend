@@ -768,13 +768,21 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                       spacing: TabangSpace.sm,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          message.senderAlias,
-                          style: TextStyle(
-                            color: context.textColor,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 11.5,
-                          ),
+                        Builder(
+                          builder: (context) {
+                            final sender = _liveUserById(message.senderId);
+                            final displayName = sender == null || sender.fullName.trim().isEmpty
+                                ? message.senderAlias
+                                : sender.fullName;
+                            return Text(
+                              '$displayName · @${sender?.alias ?? message.senderAlias}',
+                              style: TextStyle(
+                                color: context.textColor,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 11.5,
+                              ),
+                            );
+                          },
                         ),
                         StatusPill(
                           message.flag.label,
@@ -832,6 +840,19 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   Widget _liveReportCard(UserReport report) {
     final reported = _liveUserById(report.reportedUserId);
     final reporterTarget = _liveUserById(report.reporterId);
+    final reporterCount = _liveUserReports
+        .where((item) =>
+            item.reportedUserId == report.reportedUserId &&
+            item.reporterId != report.reportedUserId)
+        .map((item) => item.reporterId)
+        .toSet()
+        .length;
+    final reportedName = reported == null || reported.fullName.trim().isEmpty
+        ? report.reportedAlias
+        : reported.fullName;
+    final reportedUsername = reported?.alias.trim().isNotEmpty == true
+        ? reported!.alias
+        : report.reportedAlias;
     final canAct = reported != null &&
         reported.id != widget.currentUser.id &&
         (!reported.role.isAdminSide ||
@@ -865,6 +886,29 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                   dense: true,
                 ),
               ],
+            ),
+            const SizedBox(height: TabangSpace.xs),
+            Text(
+              'Flagged account: $reportedName · @$reportedUsername',
+              style: TextStyle(
+                color: context.textColor,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (reported != null)
+              Text(
+                '${reported.stablePublicHandle} · ${reported.role.label} · ${reported.status.label}',
+                style: TextStyle(color: context.textMuted, fontSize: 11.5),
+              ),
+            Text(
+              '$reporterCount distinct report${reporterCount == 1 ? '' : 's'} for this account'
+              '${reporterCount >= 3 ? ' · suspension threshold reached' : ''}',
+              style: TextStyle(
+                color: reporterCount >= 3 ? TabangColors.danger : context.textMuted,
+                fontSize: 11.5,
+                fontWeight: reporterCount >= 3 ? FontWeight.w700 : FontWeight.w400,
+              ),
             ),
             const SizedBox(height: TabangSpace.xs),
             Text(
