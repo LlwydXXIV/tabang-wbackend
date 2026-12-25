@@ -264,10 +264,19 @@ List<TabangPdfField> bloodUnitPdfFields(BloodUnit unit) => [
 
 /// Blood-unit PDF with a standards-compliant Code 128 barcode image.
 Future<Uint8List> buildBloodUnitPdfBytes(BloodUnit unit) {
+  final fields = bloodUnitPdfFields(unit);
+  final missing = missingRequiredTabangPdfFields(fields);
   return buildTabangFormPdfBytes(
     title: 'TABANG Blood Unit Record',
     subtitle: 'Individual inventory record · confidential staff document',
-    fields: bloodUnitPdfFields(unit),
+    fields: [
+      ...fields,
+      TabangPdfField(
+        'Missing requirements / follow-up',
+        missing.isEmpty ? 'None' : missing.join('; '),
+        requiredForExport: false,
+      ),
+    ],
     barcodeData: unit.barcode,
   );
 }
