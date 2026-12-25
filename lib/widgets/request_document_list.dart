@@ -57,6 +57,7 @@ class RequestDocumentList extends StatelessWidget {
     this.dense = false,
     this.onReviewChanged,
     this.isDocumentReviewed,
+    this.onReplace,
   });
 
   final List<RequestDocument> documents;
@@ -67,6 +68,7 @@ class RequestDocumentList extends StatelessWidget {
   final bool dense;
   final void Function(RequestDocument document, bool reviewed)? onReviewChanged;
   final bool Function(RequestDocument document)? isDocumentReviewed;
+  final Future<void> Function(RequestDocument document)? onReplace;
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +90,7 @@ class RequestDocumentList extends StatelessWidget {
                 dense: dense,
                 onReviewChanged: onReviewChanged,
                 isDocumentReviewed: isDocumentReviewed,
+                onReplace: onReplace,
               ),
           ),
       ],
@@ -104,6 +107,7 @@ class RequestDocumentRow extends StatelessWidget {
     this.dense = false,
     this.onReviewChanged,
     this.isDocumentReviewed,
+    this.onReplace,
   });
 
   final RequestDocument document;
@@ -111,6 +115,7 @@ class RequestDocumentRow extends StatelessWidget {
   final bool dense;
   final void Function(RequestDocument document, bool reviewed)? onReviewChanged;
   final bool Function(RequestDocument document)? isDocumentReviewed;
+  final Future<void> Function(RequestDocument document)? onReplace;
 
   bool get _canPrint => canPrintRequestDocument(currentUser, document);
 
@@ -139,6 +144,15 @@ class RequestDocumentRow extends StatelessWidget {
           )
         else
           _icon(context),
+        if (onReplace != null && canPrintMemberDocuments(currentUser?.role ?? UserRole.user))
+          TextButton(
+            onPressed: () => onReplace!(document),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            ),
+            child: const Text('Replace', style: TextStyle(fontSize: 11)),
+          ),
         const SizedBox(width: TabangSpace.sm),
         Expanded(
           child: Column(
