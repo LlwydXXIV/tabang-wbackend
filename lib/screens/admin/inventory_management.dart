@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
-import '../../core/pdf_export.dart';
 import '../../core/models.dart';
+import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
@@ -18,8 +18,8 @@ import '../../widgets/request_review_dialogs.dart';
 import '../../widgets/user_record_dialog.dart';
 import '../../widgets/tabang_dropdown.dart';
 
-/// Booked-slot states staff can filter by. Fulfilled slots are kept in the
-/// list so the donation history is visible and can be reversed.
+/// Booked-slot states staff can filter by. Closed and fulfilled slots remain
+/// visible so the complete appointment history is explicit.
 enum _SlotFilter {
   all('All slots'),
   awaiting('Awaiting verification'),
