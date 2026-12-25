@@ -935,12 +935,18 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       onTap: (tapPosition, point) {
                         widget.onInteractionStart?.call();
                         widget.onInteractionEnd?.call();
-                        final feature = _featureAt(point);
+                        // The OSM tap is in the unshifted map frame, while
+                        // barangay polygons are traced against the locally
+                        // corrected vector frame. Convert exactly once before
+                        // hit testing and return that same point to venue
+                        // pickers, which convert it back when saving.
+                        final mapFramePoint = DigosVectorMap.toMapFrame(point);
+                        final feature = _featureAt(mapFramePoint);
                         final canonical = feature == null
                             ? null
                             : _canonicalNames[feature.name];
                         widget.onSelectBarangay(canonical);
-                        widget.onMapTap?.call(point, canonical);
+                        widget.onMapTap?.call(mapFramePoint, canonical);
                       },
                       onPointerHover: (event, point) {
                         if (event.kind != PointerDeviceKind.mouse ||
@@ -955,7 +961,9 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                           if (!mounted || _mapIsInteracting) return;
                           final latestPoint = _pendingHoverPoint;
                           if (latestPoint == null) return;
-                          final feature = _featureAt(latestPoint);
+                          final feature = _featureAt(
+                            DigosVectorMap.toMapFrame(latestPoint),
+                          );
                           final id = feature?.id;
                           if (id != _hoveredId.value) _hoveredId.value = id;
                         });
