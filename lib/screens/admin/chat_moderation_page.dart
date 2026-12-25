@@ -1845,7 +1845,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     var flag = ModerationFlag.spam;
     final controller = TextEditingController();
     unawaited(
-        showDialogAndWaitForTransition<void>(
+      showDialogAndWaitForTransition<void>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (dialogContext, setDialogState) {
