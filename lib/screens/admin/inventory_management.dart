@@ -625,7 +625,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   Widget _buildUnitCard(BuildContext context, BloodUnit unit, DateTime now) {
     final days = unit.daysUntilExpiry(now);
     final effective = unit.effectiveStatus(now);
-    final expiring = days >= 0 && days <= 5 && unit.isUsableAt(now);
+    final expired = unit.isExpiredAt(now);
+    final expiring = !expired && days >= 0 && days <= 5 && unit.isUsableAt(now);
     final holder = unit.reservedBy == null
         ? null
         : _userById(unit.reservedBy);
@@ -639,7 +640,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         ? const Tooltip(
             message: 'Expired units are locked and cannot be edited',
             child: Icon(
-              Icons.lock_outline,
+              Icons.event_busy_outlined,
               size: 18,
               color: TabangColors.danger,
             ),
@@ -736,7 +737,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 context,
                 Icons.schedule,
                 unit.timeLeft(now),
-                color: expiring ? TabangColors.danger : null,
+                color: expired || expiring ? TabangColors.danger : null,
               ),
             ],
           ),
@@ -777,7 +778,9 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           ProportionBar(
             value: remainingFraction,
             max: 1,
-            color: expiring ? TabangColors.danger : TabangColors.success,
+            color: expired || expiring
+                ? TabangColors.danger
+                : TabangColors.success,
           ),
         ],
       ),
