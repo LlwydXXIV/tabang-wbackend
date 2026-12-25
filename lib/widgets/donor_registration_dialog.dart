@@ -282,7 +282,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     });
     try {
       await backend.deleteDonorRegistrationDocument(document);
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _savedDocuments = _savedDocuments
             .where((item) => item.id != document.id)
@@ -293,7 +293,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       });
       return true;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _submitting = false;
         _statusIsError = true;
