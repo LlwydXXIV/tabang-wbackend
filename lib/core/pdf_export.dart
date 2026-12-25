@@ -219,6 +219,62 @@ Future<void> printTabangFormPdf({
   );
 }
 
+
+/// Required inventory fields for a blood-unit register export.
+List<TabangPdfField> bloodUnitPdfFields(BloodUnit unit) => [
+  TabangPdfField('Barcode', unit.barcode),
+  TabangPdfField('Blood type', unit.bloodType.label),
+  TabangPdfField('Component', unit.component.label),
+  TabangPdfField('Storage location', unit.storageBay),
+  TabangPdfField('Inventory status', unit.status.label),
+  TabangPdfField('Collected on', unit.collectedOn.toLocal().toString()),
+  TabangPdfField('Expires on', unit.expiresOn.toLocal().toString()),
+  TabangPdfField(
+    'Reservation note',
+    unit.reservationNote ?? '',
+    requiredForExport: false,
+  ),
+];
+
+/// Required request fields for a staff request-register export.
+List<TabangPdfField> bloodRequestPdfFields(BloodRequest request) => [
+  TabangPdfField('Request ID', request.id),
+  TabangPdfField('Patient reference', request.patientAlias),
+  TabangPdfField('Blood type', request.bloodType.label),
+  TabangPdfField('Component', request.component.label),
+  TabangPdfField('Units needed', request.unitsNeeded.toString()),
+  TabangPdfField('Hospital', request.hospital),
+  TabangPdfField('Barangay', request.barangay),
+  TabangPdfField('Urgency', request.urgency.label),
+  TabangPdfField('Request status', request.status.label),
+  TabangPdfField('Request source', request.source.label),
+  TabangPdfField('Submitted on', request.createdAt.toLocal().toString()),
+  TabangPdfField(
+    'Booked slot',
+    request.scheduledFor?.toLocal().toString() ?? '',
+    requiredForExport: false,
+  ),
+  TabangPdfField(
+    'Review note',
+    request.reviewNote ?? '',
+    requiredForExport: false,
+  ),
+  TabangPdfField(
+    'Attached documents',
+    request.documents.map((document) => '${document.kind}: ${document.fileName}').join('; '),
+    requiredForExport: false,
+  ),
+];
+
+/// A booked-slot export requires all request details plus an actual slot time.
+List<TabangPdfField> bookedSlotPdfFields(BloodRequest request) => [
+  ...bloodRequestPdfFields(request).where((field) => field.label != 'Booked slot'),
+  TabangPdfField(
+    'Booked slot',
+    request.scheduledFor?.toLocal().toString() ?? '',
+  ),
+];
+
 /// Required and optional fields that appear in a member-profile PDF.
 List<TabangPdfField> memberProfilePdfFields(AppUser user) => [
   TabangPdfField(
