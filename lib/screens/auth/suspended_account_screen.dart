@@ -17,9 +17,45 @@ class SuspendedAccountScreen extends StatefulWidget {
 }
 
 class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
+  final TextEditingController _appealMessage = TextEditingController();
+  List<Map<String, dynamic>> _suspensionContext = const [];
+  bool _contextLoading = true;
+  String? _contextError;
   bool _sendingReview = false;
   bool _reviewRequested = false;
   bool _signingOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSuspensionContext();
+  }
+
+  @override
+  void dispose() {
+    _appealMessage.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSuspensionContext() async {
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) throw StateError('Suspension review service unavailable.');
+      final rows = await backend.suspensionContextForCurrentUser();
+      if (!mounted) return;
+      setState(() {
+        _suspensionContext = rows;
+        _contextLoading = false;
+        _contextError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _contextLoading = false;
+        _contextError = error.toString();
+      });
+    }
+  }
 
   Future<void> _requestReview() async {
     if (_sendingReview || _reviewRequested) return;
@@ -29,9 +65,11 @@ class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
       if (backend == null) {
         throw StateError('The account review service is unavailable.');
       }
-      final sent = await backend.requestSuspensionReview(
-        message: 'Please review my suspended account and advise what is needed for reinstatement.',
-      );
+      final message = _appealMessage.text.trim();
+      if (message.length < 10) {
+        throw ArgumentError('Please explain your request in at least 10 characters.');
+      }
+      final sent = await backend.requestSuspensionReview(message: message);
       if (!mounted) return;
       if (!sent) {
         throw StateError('No active chapter staff/admin account could be notified.');
@@ -74,8 +112,8 @@ class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
         : widget.user.alias;
     final reason = widget.user.suspensionReason?.trim();
     final reviewActionLabel = widget.user.role.isAdminSide
-        ? 'Notify administrators'
-        : 'Notify chapter staff/admins';
+        ? 'Send appeal to administrators'
+        : 'Send appeal to chapter staff/admins';
     final reviewAudience = widget.user.role.isAdminSide
         ? 'Administrators can review the suspension and decide whether to reinstate the account.'
         : 'Chapter staff/admins can review the reports and suspension reason. Authorized staff can reinstate the account or escalate the case to an administrator.';
@@ -163,6 +201,63 @@ class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: TabangSpace.sm),
+                  if (_contextLoading)
+                    const LinearProgressIndicator()
+                  else if (_contextError != null)
+                    Text(
+                      'Additional report details could not be loaded. The summary reason above is still available.',
+                      style: TextStyle(color: context.textMuted, fontSize: 11.5),
+                    )
+                  else if (_suspensionContext.isNotEmpty) ...[
+                    Text(
+                      'Related warnings and reports',
+                      style: TextStyle(
+                        color: context.textColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.xs),
+                    for (final item in _suspensionContext)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: TabangSpace.xs),
+                        padding: const EdgeInsets.all(TabangSpace.sm),
+                        decoration: BoxDecoration(
+                          color: context.surfaceAlt,
+                          borderRadius: BorderRadius.circular(TabangRadius.sm),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item['type'] == 'warning'
+                                  ? 'Account warning ${item['level'] ?? ''}'
+                                  : 'Community report · ${item['status'] ?? 'open'}',
+                              style: TextStyle(
+                                color: context.textColor,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              (item['reason'] ?? 'No reason supplied').toString(),
+                              style: TextStyle(color: context.textColor, fontSize: 12),
+                            ),
+                            if ((item['details'] ?? '').toString().trim().isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  item['details'].toString(),
+                                  style: TextStyle(color: context.textMuted, fontSize: 11.5, height: 1.4),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
                   const SizedBox(height: TabangSpace.lg),
                   Text(
                     'What happens next?',
@@ -182,6 +277,19 @@ class _SuspendedAccountScreenState extends State<SuspendedAccountScreen> {
                     ),
                   ),
                   const SizedBox(height: TabangSpace.lg),
+                  TextField(
+                    controller: _appealMessage,
+                    minLines: 3,
+                    maxLines: 6,
+                    maxLength: 1000,
+                    decoration: const InputDecoration(
+                      labelText: 'Your explanation / appeal',
+                      hintText: 'Explain why you believe the suspension should be reviewed and include any relevant context.',
+                      alignLabelWithHint: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: TabangSpace.sm),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
