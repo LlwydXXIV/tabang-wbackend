@@ -284,20 +284,39 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         : 'Print / Save PDF is disabled. Missing: ${missing.join(', ')}.';
     return Align(
       alignment: Alignment.centerRight,
-      child: Tooltip(
-        message: message,
-        child: OutlinedButton.icon(
-          onPressed: canExport
-              ? () => _printInventoryRecords(
-                    context,
-                    title: title,
-                    fileName: fileName,
-                    records: records,
-                  )
-              : null,
-          icon: const Icon(Icons.print_outlined, size: 16),
-          label: const Text('Print / Save PDF'),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Tooltip(
+            message: message,
+            child: OutlinedButton.icon(
+              onPressed: canExport
+                  ? () => _printInventoryRecords(
+                        context,
+                        title: title,
+                        fileName: fileName,
+                        records: records,
+                      )
+                  : null,
+              icon: const Icon(Icons.print_outlined, size: 16),
+              label: const Text('Print / Save PDF'),
+            ),
+          ),
+          if (!canExport)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                records.isEmpty
+                    ? 'No records to export.'
+                    : 'PDF unavailable. Missing: ${missing.take(4).join(', ')}'
+                          '${missing.length > 4 ? '…' : '.'}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: TextStyle(fontSize: 11, color: context.textMuted),
+              ),
+            ),
+        ],
       ),
     );
   }
