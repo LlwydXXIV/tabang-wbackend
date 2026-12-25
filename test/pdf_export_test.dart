@@ -59,6 +59,22 @@ void main() {
       expect(missingRequiredTabangPdfFields(bloodUnitPdfFields(unit)), isEmpty);
     });
 
+    test('expired units export as Expired even if stored status is Available', () {
+      final expiredUnit = BloodUnit(
+        barcode: 'TAB-EXPIRED',
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: 'A-01',
+        status: UnitStatus.available,
+        collectedOn: DateTime(2025, 1, 1),
+        expiresOn: DateTime(2025, 1, 2),
+      );
+      final statusField = bloodUnitPdfFields(expiredUnit).firstWhere(
+        (field) => field.label == 'Inventory status',
+      );
+      expect(statusField.value, 'Expired');
+    });
+
     test('request export includes required request information', () {
       expect(missingRequiredTabangPdfFields(bloodRequestPdfFields(request)), isEmpty);
       final incomplete = BloodRequest(
