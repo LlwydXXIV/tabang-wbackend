@@ -1845,118 +1845,119 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     var flag = ModerationFlag.spam;
     final controller = TextEditingController();
     unawaited(
-      showDialogAndWaitForTransition<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) {
-          final keywords =
-              TabangRepository.moderationKeywords[flag] ?? const [];
-          return AlertDialog(
-            title: const Text('Flag keywords'),
-            content: SizedBox(
-              width: 460,
-              height: 420,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: TabangSpace.sm,
-                    children: [
-                      for (final option in [
-                        ModerationFlag.spam,
-                        ModerationFlag.inappropriate,
-                      ])
-                        ChoiceChip(
-                          label: Text(option.label),
-                          selected: flag == option,
-                          onSelected: (_) =>
-                              setDialogState(() => flag = option),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: TabangSpace.sm),
-                  Text(
-                    'New messages are flagged when they contain one of these '
-                    'phrases (case-insensitive). The matched phrase is shown '
-                    'beside the message so you can check it in context.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.45,
-                      color: dialogContext.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: TabangSpace.sm),
-                  Expanded(
-                    child: ListView(
+        showDialogAndWaitForTransition<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final keywords =
+                TabangRepository.moderationKeywords[flag] ?? const [];
+            return AlertDialog(
+              title: const Text('Flag keywords'),
+              content: SizedBox(
+                width: 460,
+                height: 420,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: TabangSpace.sm,
                       children: [
-                        for (final keyword in keywords)
-                          ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              keyword,
-                              style: const TextStyle(fontSize: 12.5),
-                            ),
-                            trailing: IconButton(
-                              tooltip: 'Remove keyword',
-                              icon: const Icon(Icons.close, size: 16),
-                              onPressed: () {
-                                TabangRepository.instance
-                                    .removeModerationKeyword(flag, keyword);
-                                setDialogState(() {});
-                              },
-                            ),
+                        for (final option in [
+                          ModerationFlag.spam,
+                          ModerationFlag.inappropriate,
+                        ])
+                          ChoiceChip(
+                            label: Text(option.label),
+                            selected: flag == option,
+                            onSelected: (_) =>
+                                setDialogState(() => flag = option),
                           ),
                       ],
                     ),
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: controller,
-                          decoration: const InputDecoration(
-                            labelText: 'Add a phrase',
-                            isDense: true,
+                    const SizedBox(height: TabangSpace.sm),
+                    Text(
+                      'New messages are flagged when they contain one of these '
+                      'phrases (case-insensitive). The matched phrase is shown '
+                      'beside the message so you can check it in context.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.45,
+                        color: dialogContext.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    Expanded(
+                      child: ListView(
+                        children: [
+                          for (final keyword in keywords)
+                            ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                keyword,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                              trailing: IconButton(
+                                tooltip: 'Remove keyword',
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () {
+                                  TabangRepository.instance
+                                      .removeModerationKeyword(flag, keyword);
+                                  setDialogState(() {});
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            decoration: const InputDecoration(
+                              labelText: 'Add a phrase',
+                              isDense: true,
+                            ),
+                            onSubmitted: (value) {
+                              TabangRepository.instance.addModerationKeyword(
+                                flag,
+                                value,
+                              );
+                              controller.clear();
+                              setDialogState(() {});
+                            },
                           ),
-                          onSubmitted: (value) {
+                        ),
+                        const SizedBox(width: TabangSpace.sm),
+                        FilledButton(
+                          onPressed: () {
                             TabangRepository.instance.addModerationKeyword(
                               flag,
-                              value,
+                              controller.text,
                             );
                             controller.clear();
                             setDialogState(() {});
                           },
+                          child: const Text('Add'),
                         ),
-                      ),
-                      const SizedBox(width: TabangSpace.sm),
-                      FilledButton(
-                        onPressed: () {
-                          TabangRepository.instance.addModerationKeyword(
-                            flag,
-                            controller.text,
-                          );
-                          controller.clear();
-                          setDialogState(() {});
-                        },
-                        child: const Text('Add'),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'),
-              ),
-            ],
-          );
-        },
-      ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        ),
       ).whenComplete(controller.dispose),
-    );  }
+    );
+  }
 
   void _showReportsDialog(BuildContext context) {
     showDialog<void>(
@@ -2237,102 +2238,103 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     String? error;
 
     unawaited(
-      showDialogAndWaitForTransition<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
-          title: const Text('Escalate to warning'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  message.senderId == 'system'
-                      ? 'System notices cannot be warned. Clear the flag '
-                            'instead.'
-                      : _repo.isChapterAccount(message.senderId)
-                      ? 'The official chapter account cannot be warned.'
-                      : sender == null
-                      ? 'This message was sent by an account that no longer '
-                            'exists.'
-                      : 'The account holder sees this message at their next '
-                            'sign-in and in Profile > Account standing. Three '
-                            'warnings suspend the account automatically.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.5,
-                    color: dialogContext.textMuted,
-                  ),
-                ),
-                if (!protectedSender) ...[
-                  const SizedBox(height: TabangSpace.md),
-                  TextField(
-                    controller: reason,
-                    autofocus: true,
-                    maxLines: 4,
-                    onChanged: (_) {
-                      if (error != null) setDialogState(() => error = null);
-                    },
-                    decoration: InputDecoration(
-                      labelText: 'Warning message',
-                      helperText:
-                          'Prefilled from the flagged message — edit it if '
-                          'needed.',
-                      errorText: error,
-                      isDense: true,
+        showDialogAndWaitForTransition<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Escalate to warning'),
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    message.senderId == 'system'
+                        ? 'System notices cannot be warned. Clear the flag '
+                              'instead.'
+                        : _repo.isChapterAccount(message.senderId)
+                        ? 'The official chapter account cannot be warned.'
+                        : sender == null
+                        ? 'This message was sent by an account that no longer '
+                              'exists.'
+                        : 'The account holder sees this message at their next '
+                              'sign-in and in Profile > Account standing. Three '
+                              'warnings suspend the account automatically.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.5,
+                      color: dialogContext.textMuted,
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            if (!protectedSender)
-              FilledButton(
-                onPressed: () {
-                  if (reason.text.trim().isEmpty) {
-                    setDialogState(
-                      () => error =
-                          'Enter the specific message the user will see.',
-                    );
-                    return;
-                  }
-                  _repo.warnUser(
-                    sender.id,
-                    reason: reason.text,
-                    actorId: widget.currentUser.id,
-                  );
-                  _repo.flagMessage(
-                    thread.id,
-                    message.id,
-                    ModerationFlag.inappropriate,
-                  );
-                  Navigator.pop(dialogContext);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    TabangSnackBar(
-                      content: Text('Warning recorded for ${sender.alias}.'),
-              
-                      action: SnackBarAction(
-                        label: 'Undo',
-                        onPressed: () => _repo.revokeWarning(
-                          sender.id,
-                          actorId: widget.currentUser.id,
-                        ),
+                  if (!protectedSender) ...[
+                    const SizedBox(height: TabangSpace.md),
+                    TextField(
+                      controller: reason,
+                      autofocus: true,
+                      maxLines: 4,
+                      onChanged: (_) {
+                        if (error != null) setDialogState(() => error = null);
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Warning message',
+                        helperText:
+                            'Prefilled from the flagged message — edit it if '
+                            'needed.',
+                        errorText: error,
+                        isDense: true,
                       ),
                     ),
-                  );
-                },
-                child: const Text('Issue warning'),
+                  ],
+                ],
               ),
-          ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              if (!protectedSender)
+                FilledButton(
+                  onPressed: () {
+                    if (reason.text.trim().isEmpty) {
+                      setDialogState(
+                        () => error =
+                            'Enter the specific message the user will see.',
+                      );
+                      return;
+                    }
+                    _repo.warnUser(
+                      sender.id,
+                      reason: reason.text,
+                      actorId: widget.currentUser.id,
+                    );
+                    _repo.flagMessage(
+                      thread.id,
+                      message.id,
+                      ModerationFlag.inappropriate,
+                    );
+                    Navigator.pop(dialogContext);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      TabangSnackBar(
+                        content: Text('Warning recorded for ${sender.alias}.'),
+                
+                        action: SnackBarAction(
+                          label: 'Undo',
+                          onPressed: () => _repo.revokeWarning(
+                            sender.id,
+                            actorId: widget.currentUser.id,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Issue warning'),
+                ),
+            ],
+          ),
         ),
-      ),
       ).whenComplete(reason.dispose),
-    );  }
+    );
+  }
 }
