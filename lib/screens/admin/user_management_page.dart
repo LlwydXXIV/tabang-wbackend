@@ -1305,7 +1305,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
-  Future<void> _previewDonorRegistrationDocument(
+  Future<bool> _previewDonorRegistrationDocument(
     BuildContext context,
     DonorRegistrationDocument document,
   ) async {
@@ -1325,11 +1325,13 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
         ),
       );
+      return true;
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(content: Text('Could not preview document: $error')),
       );
+      return false;
     }
   }
 
@@ -1706,11 +1708,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                 IconButton(
                                   tooltip: 'Preview ${document.fileName}',
                                   onPressed: () async {
-                                    await _previewDonorRegistrationDocument(
+                                    final didPreview =
+                                        await _previewDonorRegistrationDocument(
                                       dialogContext,
                                       document!,
                                     );
-                                    if (dialogContext.mounted) {
+                                    if (didPreview && dialogContext.mounted) {
                                       setDialogState(
                                         () => previewedDocumentIds.add(document!.id),
                                       );
