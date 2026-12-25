@@ -2783,8 +2783,16 @@ class SupabaseRepository {
     throw FormatException('Supabase returned an invalid $operation response.');
   }
 
-  bool undoRejectRequest(String requestId, {required String actorId}) =>
-      _missing('undo_request_review');
+  Future<bool> undoRejectRequest(
+    String requestId, {
+    required String actorId,
+  }) async {
+    final result = await rpc(
+      'undo_reject_request',
+      params: {'p_request_id': requestId},
+    );
+    return result == true;
+  }
   bool revertRequestVerification(String requestId, {required String actorId}) =>
       _missing('undo_request_review');
   RequestResponse? commitmentForDonor(
