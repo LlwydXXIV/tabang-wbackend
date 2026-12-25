@@ -260,6 +260,14 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     final hasGovernmentId = _selectedDocuments.containsKey('government_id') ||
         _savedDocuments.any((document) => document.kind == 'government_id' && document.hasPreview);
     if (!hasGovernmentId) missing.add('Government or school ID upload');
+    if (_hasCard == true) {
+      final hasDonorCard = _selectedDocuments.containsKey('prc_donor_card') ||
+          _savedDocuments.any(
+            (document) => document.kind == 'prc_donor_card' && document.hasPreview,
+          );
+      if (!hasDonorCard) missing.add('PRC donor card copy');
+      if (_cardNumber.text.trim().isEmpty) missing.add('PRC donor card number');
+    }
     return missing;
   }
 
