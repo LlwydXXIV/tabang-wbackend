@@ -519,12 +519,12 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   }) {
     final path = drive.photoAsset?.trim();
     final hasImage = path != null && path.isNotEmpty;
-    final imageUrl = hasImage && !path.startsWith('assets/')
-        ? AppRepository.supabase?.bloodDriveThumbnailUrl(path)
-        : null;
+    final imageUrl = path == null || path.isEmpty || path.startsWith('assets/')
+        ? null
+        : AppRepository.supabase?.bloodDriveThumbnailUrl(path);
 
     Widget preview;
-    if (!hasImage) {
+    if (path == null || path.isEmpty) {
       preview = Container(
         width: double.infinity,
         height: 148,
@@ -1247,10 +1247,10 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
       var thumbnailWarning = false;
       if (_liveMode && _isAdmin) {
+        final backend = AppRepository.supabase;
+        if (backend == null) throw StateError('Supabase is unavailable.');
         String? uploadedPath;
         try {
-          final backend = AppRepository.supabase;
-          if (backend == null) throw StateError('Supabase is unavailable.');
           if (draft.thumbnailBytes != null) {
             uploadedPath = await backend.uploadBloodDriveThumbnail(
               driveId: submittedDrive.id,
