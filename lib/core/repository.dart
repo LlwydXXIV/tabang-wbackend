@@ -464,14 +464,23 @@ class TabangRepository {
 
   /// Requests with a booked blood-bank slot, soonest first.
   ///
-  /// Every booked slot stays visible to staff, including rejected and
-  /// cancelled records, so its final state remains explicit in the queue.
-  /// Only verified/open requests are considered confirmed by the UI.
-  List<BloodRequest> get scheduledRequests =>
+  /// Every scheduled request, including rejected and cancelled slots.
+  /// Staff use this to review the complete appointment history.
+  List<BloodRequest> get allScheduledRequests =>
       _requests
           .where((request) => request.scheduledFor != null)
           .toList(growable: false)
         ..sort((a, b) => a.scheduledFor!.compareTo(b.scheduledFor!));
+
+  /// Active scheduled requests only; closed slots remain available through
+  /// [allScheduledRequests] for staff history and reporting.
+  List<BloodRequest> get scheduledRequests => allScheduledRequests
+      .where(
+        (request) =>
+            request.status != RequestStatus.cancelled &&
+            request.status != RequestStatus.rejected,
+      )
+      .toList(growable: false);
 
   /// Slots still awaiting chapter verification.
   List<BloodRequest> get pendingScheduledRequests => scheduledRequests
