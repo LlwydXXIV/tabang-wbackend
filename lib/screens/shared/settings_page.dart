@@ -38,7 +38,7 @@ class SettingsPage extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
-  /// Slim rails preference, owned by the root app so both shells share it.
+  /// Slim-rail preference owned by the root app and scoped to this account.
   final bool compactNav;
   final ValueChanged<bool>? onCompactNavChanged;
 
@@ -250,7 +250,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: 'About these settings',
                 message:
                     'Notification and privacy preferences save to your TABANG account. '
-                    'Appearance and navigation choices last for this browser session. '
+                    'Appearance and navigation choices are saved separately for each TABANG account in this browser session. '
                     'Guides, FAQs and image credits are available under About & Help.',
               ),
             ],
@@ -260,9 +260,9 @@ class _SettingsPageState extends State<SettingsPage> {
           _section(
             context,
             'Appearance',
-            'Choose how TABANG displays on this device.',
+            'Choose how TABANG displays for this account on this device.',
             help:
-                'Light is the default. Dark applies to this session. '
+                'Light is the default. Dark applies to this account for this browser session. '
                 'The map follows the selected appearance automatically.',
             children: [
               _themeOption(
