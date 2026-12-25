@@ -447,6 +447,7 @@ Future<void> showRejectRequestDialog(
                   controller: reasonController,
                   autofocus: true,
                   maxLines: 3,
+                  maxLength: 1000,
                   enabled: !busy,
                   decoration: const InputDecoration(
                     labelText: 'Reason for rejection',
