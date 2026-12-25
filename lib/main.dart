@@ -68,14 +68,6 @@ class _TabangAppState extends State<TabangApp> {
   void initState() {
     super.initState();
 
-    _themeMode = switch (readAppSessionInt('app.themeMode')) {
-      0 => ThemeMode.system,
-      2 => ThemeMode.dark,
-      _ => ThemeMode.light,
-    };
-    _compactNav = readAppSessionInt('app.compactNav') == 1;
-    _railPinned = (readAppSessionInt('app.railPinned') ?? 1) == 1;
-
     final repository = AppRepository.supabase;
 
     if (repository == null) {
@@ -105,6 +97,7 @@ class _TabangAppState extends State<TabangApp> {
             await OfflineSyncService.instance.stop();
             if (!mounted || revision != _authStateRevision) return;
             setState(() {
+              _applyUserDisplayPreferences(null);
               _user = null;
               _sessionLoading = false;
               _sessionError = null;
@@ -129,6 +122,7 @@ class _TabangAppState extends State<TabangApp> {
               ),
             );
             setState(() {
+              _applyUserDisplayPreferences(cachedUser.id);
               _user = cachedUser;
               _sessionLoading = false;
               _sessionError = null;
@@ -143,6 +137,7 @@ class _TabangAppState extends State<TabangApp> {
                   return;
                 }
                 setState(() {
+                  _applyUserDisplayPreferences(refreshedUser.id);
                   _user = refreshedUser;
                   _sessionLoading = false;
                   _sessionError = null;
@@ -169,6 +164,7 @@ class _TabangAppState extends State<TabangApp> {
           if (!mounted || revision != _authStateRevision) return;
 
           setState(() {
+            _applyUserDisplayPreferences(user?.id);
             _user = user;
             _sessionLoading = false;
             _sessionError = null;
@@ -176,6 +172,7 @@ class _TabangAppState extends State<TabangApp> {
         } catch (e) {
           if (!mounted || revision != _authStateRevision) return;
           setState(() {
+            _applyUserDisplayPreferences(null);
             _user = null;
             _sessionLoading = false;
             _sessionError = e.toString();
@@ -188,12 +185,30 @@ class _TabangAppState extends State<TabangApp> {
         // the user on a startup error page with stale session state.
         _authenticatedThisLaunch = false;
         setState(() {
+          _applyUserDisplayPreferences(null);
           _user = null;
           _sessionLoading = false;
           _sessionError = null;
         });
       },
     );
+  }
+
+  void _applyUserDisplayPreferences(String? userId) {
+    if (userId == null || userId.isEmpty) {
+      _themeMode = ThemeMode.light;
+      _compactNav = false;
+      _railPinned = true;
+      return;
+    }
+
+    _themeMode = switch (readUserPreferenceInt(userId, 'themeMode')) {
+      0 => ThemeMode.system,
+      2 => ThemeMode.dark,
+      _ => ThemeMode.light,
+    };
+    _compactNav = readUserPreferenceInt(userId, 'compactNav') == 1;
+    _railPinned = (readUserPreferenceInt(userId, 'railPinned') ?? 1) == 1;
   }
 
   @override
@@ -209,7 +224,10 @@ class _TabangAppState extends State<TabangApp> {
       ThemeMode.light => 1,
       ThemeMode.dark => 2,
     };
-    writeAppSessionInt('app.themeMode', storedValue);
+    final userId = _user?.id;
+    if (userId != null) {
+      writeUserPreferenceInt(userId, 'themeMode', storedValue);
+    }
     setState(() => _themeMode = mode);
   }
 
@@ -219,12 +237,18 @@ class _TabangAppState extends State<TabangApp> {
   }
 
   void _setCompactNav(bool value) {
-    writeAppSessionInt('app.compactNav', value ? 1 : 0);
+    final userId = _user?.id;
+    if (userId != null) {
+      writeUserPreferenceInt(userId, 'compactNav', value ? 1 : 0);
+    }
     setState(() => _compactNav = value);
   }
 
   void _setRailPinned(bool value) {
-    writeAppSessionInt('app.railPinned', value ? 1 : 0);
+    final userId = _user?.id;
+    if (userId != null) {
+      writeUserPreferenceInt(userId, 'railPinned', value ? 1 : 0);
+    }
     setState(() => _railPinned = value);
   }
 
