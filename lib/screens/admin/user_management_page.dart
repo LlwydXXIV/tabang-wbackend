@@ -1550,6 +1550,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
   ) async {
     final user = _userById(application.userId);
     var documents = <DonorRegistrationDocument>[];
+    final reviewedDocumentIds = <String>{};
+    var informationConfirmed = false;
     String? documentsError;
     if (AppRepository.isLive) {
       try {
@@ -1564,13 +1566,35 @@ class _UserManagementPageState extends State<UserManagementPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
-          final missing = missingDonorApplicationInformation(user, application, documents: documents);
-          final canExport = canExportDonorApplicationPdf(
+          final missingInformation = missingDonorApplicationInformation(
+            user,
+            application,
+            documents: documents,
+          );
+          final reviewableDocuments = documents
+              .where((document) => document.hasPreview)
+              .toList(growable: false);
+          final unreviewedDocuments = reviewableDocuments
+              .where((document) => !reviewedDocumentIds.contains(document.id))
+              .toList(growable: false);
+          final missing = [
+            ...missingInformation,
+            ...unreviewedDocuments.map(
+              (document) => 'Review and confirm: ${document.fileName}',
+            ),
+            if (!informationConfirmed) 'Confirm applicant information review',
+            if (documentsError != null) 'Uploaded documents could not be loaded',
+          ];
+          final baseCanExport = canExportDonorApplicationPdf(
             widget.currentUser.role,
             user,
             application,
             documents: documents,
           );
+          final canExport = baseCanExport &&
+              unreviewedDocuments.isEmpty &&
+              informationConfirmed &&
+              documentsError == null;
           return AlertDialog(
             title: Text('Donor form ${application.id}'),
             content: SizedBox(
@@ -1580,7 +1604,26 @@ class _UserManagementPageState extends State<UserManagementPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _applicationDetail(dialogContext, 'Applicant', user?.fullName ?? application.userId),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (canExport) ...[
+                          const Icon(
+                            Icons.verified_rounded,
+                            color: TabangColors.success,
+                            size: 17,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: _applicationDetail(
+                            dialogContext,
+                            'Applicant',
+                            user?.fullName ?? application.userId,
+                          ),
+                        ),
+                      ],
+                    ),
                     _applicationDetail(dialogContext, 'Alias', user?.alias ?? '—'),
                     _applicationDetail(dialogContext, 'Email', user?.email ?? '—'),
                     _applicationDetail(dialogContext, 'Contact', user?.phone ?? '—'),
@@ -1650,12 +1693,28 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                   ],
                                 ),
                               ),
-                              if (document != null)
+                              if (document != null) ...[
                                 IconButton(
                                   tooltip: 'Preview ${document.fileName}',
                                   onPressed: () => _previewDonorRegistrationDocument(dialogContext, document!),
                                   icon: const Icon(Icons.visibility_outlined, size: 17),
                                 ),
+                                Tooltip(
+                                  message: reviewedDocumentIds.contains(document.id)
+                                      ? 'Document reviewed'
+                                      : 'Confirm this document was reviewed',
+                                  child: Checkbox(
+                                    value: reviewedDocumentIds.contains(document.id),
+                                    onChanged: (value) => setDialogState(() {
+                                      if (value == true) {
+                                        reviewedDocumentIds.add(document!.id);
+                                      } else {
+                                        reviewedDocumentIds.remove(document!.id);
+                                      }
+                                    }),
+                                  ),
+                                ),
+                              ],
                               if (AppRepository.isLive && canPrintMemberDocuments(widget.currentUser.role))
                                 TextButton(
                                   onPressed: () async {
@@ -1667,6 +1726,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                           updated,
                                         ];
                                         documentsError = null;
+                                        reviewedDocumentIds.removeWhere(
+                                          (id) => id == updated.id,
+                                        );
                                       });
                                     }
                                   },
@@ -1686,6 +1748,22 @@ class _UserManagementPageState extends State<UserManagementPage> {
                           child: Text('• $item', style: TextStyle(fontSize: 12, color: dialogContext.textMuted)),
                         ),
                     ],
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: informationConfirmed,
+                      onChanged: (value) => setDialogState(
+                        () => informationConfirmed = value ?? false,
+                      ),
+                      title: const Text(
+                        'I reviewed and confirmed all applicant information.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      subtitle: const Text(
+                        'Compare the profile and application details with the submitted documents before confirming.',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
@@ -1705,7 +1783,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  canExport ? 'All required information and documents are present.' : 'Preview only · Missing requirements',
+                                  canExport
+                                      ? 'All information and documents reviewed and confirmed.'
+                                      : 'Preview only · Missing or unconfirmed requirements',
                                   style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: dialogContext.textColor),
                                 ),
                               ),
