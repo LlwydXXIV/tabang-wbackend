@@ -2284,7 +2284,7 @@ class _RequestsPageState extends State<RequestsPage> {
     }
 
     unawaited(
-      showDialog<void>(
+      showDialogAndWaitForTransition<void>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => StatefulBuilder(
