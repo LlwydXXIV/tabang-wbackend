@@ -829,6 +829,11 @@ class BloodRequest {
 
   bool get isAwaitingReview => status == RequestStatus.pendingReview;
 
+  /// A booked slot is confirmed only after staff verify and open the request.
+  /// Rejected, cancelled and fulfilled requests retain their own distinct state.
+  bool get isBookedSlotConfirmed =>
+      status == RequestStatus.open || status == RequestStatus.matched;
+
   /// Whether chapter staff may close this request with a reason.
   bool get canBeRejected =>
       status == RequestStatus.pendingReview ||
