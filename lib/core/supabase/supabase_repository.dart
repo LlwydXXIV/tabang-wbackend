@@ -24,7 +24,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
         PostgresChangeFilterType,
         SupabaseClient;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'dart:math';
