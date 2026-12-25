@@ -1416,6 +1416,37 @@ class DonorApplication {
   }
 }
 
+/// A private identity attachment submitted for donor registration.
+class DonorRegistrationDocument {
+  const DonorRegistrationDocument({
+    required this.id,
+    required this.userId,
+    required this.kind,
+    required this.fileName,
+    required this.storagePath,
+    required this.mimeType,
+    required this.sizeBytes,
+    required this.uploadedBy,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String userId;
+  final String kind;
+  final String fileName;
+  final String storagePath;
+  final String mimeType;
+  final int sizeBytes;
+  final String uploadedBy;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  bool get hasPreview => storagePath.trim().isNotEmpty &&
+      fileName.trim().isNotEmpty &&
+      sizeBytes > 0;
+}
+
 /// A blood drive / donation event.
 /// Where a chapter blood drive sits in the approval flow.
 ///
