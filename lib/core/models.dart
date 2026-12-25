@@ -1481,12 +1481,14 @@ class BloodDrive {
     this.proposedById,
     this.reviewedById,
     this.reviewNote,
+    this.description,
   });
 
   final String id;
   final String title;
   final String venue;
   final String barangay;
+  final String? description;
   final DateTime startsAt;
   final DateTime endsAt;
   final int expectedDonors;
@@ -1531,6 +1533,8 @@ class BloodDrive {
     String? reviewedById,
     String? reviewNote,
     bool clearReviewNote = false,
+    String? description,
+    bool clearDescription = false,
   }) {
     return BloodDrive(
       id: id,
@@ -1549,6 +1553,7 @@ class BloodDrive {
       proposedById: proposedById ?? this.proposedById,
       reviewedById: reviewedById ?? this.reviewedById,
       reviewNote: clearReviewNote ? null : (reviewNote ?? this.reviewNote),
+      description: clearDescription ? null : (description ?? this.description),
     );
   }
 
