@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
-
 import 'dart:async';
+
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:material_ui/material_ui.dart';
 
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
@@ -87,7 +88,12 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         _weight.text = draft['weightKg'] as String? ?? _weight.text;
         final bloodTypeName = draft['bloodType'] as String?;
         if (bloodTypeName != null) {
-          _bloodType = BloodType.values.where((value) => value.name == bloodTypeName).firstOrNull;
+          for (final value in BloodType.values) {
+            if (value.name == bloodTypeName) {
+              _bloodType = value;
+              break;
+            }
+          }
         }
         final birthDate = DateTime.tryParse(draft['birthDate'] as String? ?? '');
         final preferredVisit = DateTime.tryParse(draft['preferredVisit'] as String? ?? '');
