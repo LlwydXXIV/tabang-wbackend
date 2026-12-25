@@ -1337,6 +1337,34 @@ class _UserManagementPageState extends State<UserManagementPage> {
     }
   }
 
+  Future<bool> _removeDonorRegistrationDocument(
+    BuildContext context,
+    DonorRegistrationDocument document,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove uploaded document?'),
+        content: Text('Remove "${document.fileName}" from this donor registration?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return false;
+    final backend = AppRepository.supabase;
+    if (backend == null) throw StateError('The document service is unavailable.');
+    await backend.deleteDonorRegistrationDocument(document);
+    return true;
+  }
+
   Future<DonorRegistrationDocument?> _replaceDonorRegistrationDocument(
     BuildContext context,
     DonorApplication application,
@@ -1866,6 +1894,37 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                   },
                                   icon: const Icon(Icons.visibility_outlined, size: 17),
                                 ),
+                                if (AppRepository.isLive &&
+                                    canPrintMemberDocuments(widget.currentUser.role))
+                                  IconButton(
+                                    tooltip: 'Remove ${document.fileName}',
+                                    onPressed: () async {
+                                      try {
+                                        final removed = await _removeDonorRegistrationDocument(
+                                          dialogContext,
+                                          document!,
+                                        );
+                                        if (removed && dialogContext.mounted) {
+                                          setDialogState(() {
+                                            documents.removeWhere(
+                                              (item) => item.id == document!.id,
+                                            );
+                                            reviewedDocumentIds.remove(document!.id);
+                                            previewedDocumentIds.remove(document!.id);
+                                            documentsError = null;
+                                          });
+                                        }
+                                      } catch (error) {
+                                        if (!dialogContext.mounted) return;
+                                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                          TabangSnackBar(
+                                            content: Text('Could not remove document: $error'),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(Icons.delete_outline, size: 17),
+                                  ),
                                 Tooltip(
                                   message: !previewedDocumentIds.contains(document.id)
                                       ? 'Preview the document before confirming'
