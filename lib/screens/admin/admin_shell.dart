@@ -47,7 +47,7 @@ class AdminShell extends StatefulWidget {
   final bool compactNav;
   final ValueChanged<bool>? onCompactNavChanged;
 
-  /// Whether the desktop rail stays pinned open. Owned by the root app.
+  /// Whether the desktop rail stays pinned open for the signed-in account.
   final bool railPinned;
   final ValueChanged<bool>? onRailPinnedChanged;
 
