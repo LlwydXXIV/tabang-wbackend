@@ -1466,6 +1466,33 @@ class SupabaseRepository {
     throw const FormatException('Expected a message UUID from send_message.');
   }
 
+  Future<bool> editOwnChatMessage({
+    required String messageId,
+    required String text,
+  }) async {
+    final result = await rpc.call(
+      'edit_own_chat_message',
+      params: {'p_message_id': messageId, 'p_text': text},
+    );
+    return result == true;
+  }
+
+  Future<bool> deleteOwnChatMessage(String messageId) async {
+    final result = await rpc.call(
+      'delete_own_chat_message',
+      params: {'p_message_id': messageId},
+    );
+    return result == true;
+  }
+
+  Future<bool> hideDirectChatThread(String threadId) async {
+    final result = await rpc.call(
+      'hide_direct_chat_thread',
+      params: {'p_thread_id': threadId},
+    );
+    return result == true;
+  }
+
   Future<int> acknowledgeWarnings(String userId) async {
     final result = await rpc('acknowledge_warnings');
     return (result as num).toInt();
