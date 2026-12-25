@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import 'models.dart';
 
@@ -35,6 +36,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
   required String title,
   required List<TabangPdfField> fields,
   String? subtitle,
+  String? barcodeData,
 }) async {
   final document = pw.Document(
     title: title,
@@ -118,6 +120,21 @@ Future<Uint8List> buildTabangFormPdfBytes({
             ),
           ),
         ],
+        if (barcodeData != null && barcodeData.trim().isNotEmpty) ...[
+          pw.SizedBox(height: 10),
+          pw.BarcodeWidget(
+            barcode: pw.Barcode.code128(),
+            data: barcodeData.trim(),
+            width: 260,
+            height: 54,
+            drawText: false,
+          ),
+          pw.SizedBox(height: 3),
+          pw.Text(
+            barcodeData.trim(),
+            style: const pw.TextStyle(fontSize: 9, letterSpacing: 1),
+          ),
+        ],
         pw.SizedBox(height: 18),
         pw.Table(
           border: pw.TableBorder.all(
@@ -198,6 +215,7 @@ Future<void> printTabangFormPdf({
   required String title,
   required List<TabangPdfField> fields,
   String? subtitle,
+  String? barcodeData,
   required String fileName,
 }) async {
   final missingFields = missingRequiredTabangPdfFields(fields);
@@ -212,6 +230,7 @@ Future<void> printTabangFormPdf({
     title: title,
     fields: fields,
     subtitle: subtitle,
+    barcodeData: barcodeData,
   );
   await Printing.layoutPdf(
     name: fileName,
@@ -243,6 +262,28 @@ List<TabangPdfField> bloodUnitPdfFields(BloodUnit unit) => [
   ),
 ];
 
+/// Blood-unit PDF with a standards-compliant Code 128 barcode image.
+Future<Uint8List> buildBloodUnitPdfBytes(BloodUnit unit) {
+  return buildTabangFormPdfBytes(
+    title: 'TABANG Blood Unit Record',
+    subtitle: 'Individual inventory record · confidential staff document',
+    fields: bloodUnitPdfFields(unit),
+    barcodeData: unit.barcode,
+  );
+}
+
+Future<void> printBloodUnitPdf(BloodUnit unit) async {
+  final missing = missingRequiredTabangPdfFields(bloodUnitPdfFields(unit));
+  if (missing.isNotEmpty) {
+    throw StateError('Preview only. Missing: ${missing.join(', ')}.');
+  }
+  final bytes = await buildBloodUnitPdfBytes(unit);
+  await Printing.layoutPdf(
+    name: 'tabang-blood-unit-${unit.barcode}.pdf',
+    onLayout: (_) async => bytes,
+  );
+}
+
 /// Required request fields for a staff request-register export.
 List<TabangPdfField> bloodRequestPdfFields(BloodRequest request) => [
   TabangPdfField('Request ID', request.id),
@@ -273,6 +314,26 @@ List<TabangPdfField> bloodRequestPdfFields(BloodRequest request) => [
         .join('; '),
     requiredForExport: false,
   ),
+];
+
+/// Request PDF fields include the requester profile shown in staff details.
+List<TabangPdfField> bloodRequestDetailPdfFields(
+  BloodRequest request, {
+  AppUser? requester,
+}) => [
+  ...bloodRequestPdfFields(request),
+  TabangPdfField('Requester full name', requester?.fullName ?? ''),
+  TabangPdfField('Requester username', requester?.alias ?? ''),
+  TabangPdfField('Requester email', requester?.email ?? ''),
+  TabangPdfField('Requester contact number', requester?.phone ?? ''),
+  TabangPdfField('Requester barangay', requester?.barangay ?? ''),
+  for (final kind in RequestDocuments.required)
+    TabangPdfField(
+      'Required document: $kind',
+      request.documents.any((document) => document.kind == kind && document.hasPreview)
+          ? request.documents.firstWhere((document) => document.kind == kind && document.hasPreview).fileName
+          : '',
+    ),
 ];
 
 /// A booked-slot export requires all request details plus an actual slot time.
@@ -347,6 +408,46 @@ Future<void> printMemberProfilePdf(AppUser user) async {
     fields: memberProfilePdfFields(user),
     fileName: 'tabang-member.pdf',
   );
+}
+
+/// Combines a generated request form with the original uploaded PDF pages.
+/// Image attachments are converted to PDF pages before this function is called.
+Future<Uint8List> mergeTabangPdfPacket({
+  required Uint8List coverPdf,
+  required List<Uint8List> attachmentPdfs,
+}) async {
+  await pdfrxFlutterInitialize();
+  final sources = <PdfDocument>[];
+  PdfDocument? output;
+  try {
+    sources.add(await PdfDocument.openData(coverPdf));
+    for (final bytes in attachmentPdfs) {
+      sources.add(await PdfDocument.openData(bytes));
+    }
+    output = await PdfDocument.createNew(sourceName: 'tabang-request-packet.pdf');
+    output.pages = sources.expand((document) => document.pages).toList();
+    return await output.encodePdf();
+  } finally {
+    if (output != null) await output.dispose();
+    for (final source in sources) {
+      await source.dispose();
+    }
+  }
+}
+
+/// Converts an uploaded JPG/PNG into a one-page PDF ready for a request packet.
+Future<Uint8List> buildImageAttachmentPdfBytes({
+  required Uint8List bytes,
+  required String fileName,
+}) async {
+  final image = pw.MemoryImage(bytes);
+  final document = pw.Document(title: fileName, author: 'TABANG');
+  document.addPage(pw.Page(
+    pageFormat: PdfPageFormat.a4,
+    margin: const pw.EdgeInsets.all(22),
+    build: (_) => pw.Center(child: pw.Image(image, fit: pw.BoxFit.contain)),
+  ));
+  return document.save();
 }
 
 /// Prints a private request attachment without altering an uploaded PDF.
