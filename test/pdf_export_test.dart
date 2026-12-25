@@ -32,8 +32,6 @@ void main() {
   });
 
   group('inventory PDF field requirements', () {
-    final collected = DateTime(2026, 12, 1);
-    final expires = DateTime(2027, 1, 1);
     final request = BloodRequest(
       id: 'request-1',
       requesterId: 'member-1',
@@ -49,7 +47,7 @@ void main() {
     );
 
     test('blood unit export requires the complete inventory identity', () {
-      const unit = BloodUnit(
+      final unit = BloodUnit(
         barcode: 'TAB-001',
         bloodType: BloodType.oPos,
         component: BloodComponent.packedRbc,
@@ -83,7 +81,18 @@ void main() {
 
     test('booked-slot export requires a scheduled date and time', () {
       expect(missingRequiredTabangPdfFields(bookedSlotPdfFields(request)), isEmpty);
-      final unscheduled = request.copyWith(scheduledFor: null);
+      final unscheduled = BloodRequest(
+        id: request.id,
+        requesterId: request.requesterId,
+        patientAlias: request.patientAlias,
+        bloodType: request.bloodType,
+        component: request.component,
+        unitsNeeded: request.unitsNeeded,
+        hospital: request.hospital,
+        barangay: request.barangay,
+        urgency: request.urgency,
+        createdAt: request.createdAt,
+      );
       expect(
         missingRequiredTabangPdfFields(bookedSlotPdfFields(unscheduled)),
         contains('Booked slot'),
