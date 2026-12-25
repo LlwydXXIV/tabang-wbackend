@@ -862,7 +862,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.mark_unread_chat_alt_outlined),
+        icon: const Icon(Icons.mark_chat_unread),
         title: Text('Appeal from @${user.alias}'),
         content: SizedBox(
           width: 460,
@@ -934,7 +934,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                   tooltip: 'Read suspension appeal',
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _showSuspensionReview(reported),
-                  icon: const Icon(Icons.mark_unread_chat_alt_outlined, size: 18),
+                  icon: const Icon(Icons.mark_chat_unread, size: 18),
                 ),
               StatusPill(
                 '${openReports.length} open flag${openReports.length == 1 ? '' : 's'}',
