@@ -5,6 +5,7 @@ import 'package:tabang/core/pdf_export.dart';
 import 'package:tabang/core/models.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('TABANG PDF export field validation', () {
     test('a missing required field is reported by label', () {
       final missing = missingRequiredTabangPdfFields(const [
