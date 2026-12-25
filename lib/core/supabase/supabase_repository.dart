@@ -2129,7 +2129,9 @@ class SupabaseRepository {
     return RowMappers.chatThreadFromRows(
       threadRow: headerRows.single,
       members: memberRows,
-      messages: messageRows,
+      messages: messageRows
+          .where((message) => message['deleted_at'] == null)
+          .toList(growable: false),
     );
   }
 
