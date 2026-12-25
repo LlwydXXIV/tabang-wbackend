@@ -1369,6 +1369,7 @@ class DonorApplication {
     this.note,
     this.requestedDocuments = const [],
     this.staffNote,
+    this.cancelledAt,
   });
 
   final String id;
@@ -1389,12 +1390,15 @@ class DonorApplication {
   /// Requirements chapter staff has asked the applicant to present.
   final List<String> requestedDocuments;
   final String? staffNote;
+  final DateTime? cancelledAt;
+  bool get isCancelled => cancelledAt != null;
 
   DonorApplication copyWith({
     DonorApplicationStatus? status,
     List<String>? requestedDocuments,
     String? staffNote,
     bool clearStaffNote = false,
+    DateTime? cancelledAt,
   }) {
     return DonorApplication(
       id: id,
@@ -1407,6 +1411,7 @@ class DonorApplication {
       note: note,
       requestedDocuments: requestedDocuments ?? this.requestedDocuments,
       staffNote: clearStaffNote ? null : (staffNote ?? this.staffNote),
+      cancelledAt: cancelledAt ?? this.cancelledAt,
     );
   }
 }
