@@ -1553,6 +1553,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
     final user = _userById(application.userId);
     var documents = <DonorRegistrationDocument>[];
     final reviewedDocumentIds = <String>{};
+    final previewedDocumentIds = <String>{};
     var informationConfirmed = false;
     String? documentsError;
     if (AppRepository.isLive) {
@@ -1700,22 +1701,36 @@ class _UserManagementPageState extends State<UserManagementPage> {
                               if (document != null) ...[
                                 IconButton(
                                   tooltip: 'Preview ${document.fileName}',
-                                  onPressed: () => _previewDonorRegistrationDocument(dialogContext, document!),
+                                  onPressed: () async {
+                                    await _previewDonorRegistrationDocument(
+                                      dialogContext,
+                                      document!,
+                                    );
+                                    if (dialogContext.mounted) {
+                                      setDialogState(
+                                        () => previewedDocumentIds.add(document!.id),
+                                      );
+                                    }
+                                  },
                                   icon: const Icon(Icons.visibility_outlined, size: 17),
                                 ),
                                 Tooltip(
-                                  message: reviewedDocumentIds.contains(document.id)
-                                      ? 'Document reviewed'
-                                      : 'Confirm this document was reviewed',
+                                  message: !previewedDocumentIds.contains(document.id)
+                                      ? 'Preview the document before confirming'
+                                      : reviewedDocumentIds.contains(document.id)
+                                          ? 'Document reviewed'
+                                          : 'Confirm this document was reviewed',
                                   child: Checkbox(
                                     value: reviewedDocumentIds.contains(document.id),
-                                    onChanged: (value) => setDialogState(() {
-                                      if (value == true) {
-                                        reviewedDocumentIds.add(document!.id);
-                                      } else {
-                                        reviewedDocumentIds.remove(document!.id);
-                                      }
-                                    }),
+                                    onChanged: previewedDocumentIds.contains(document.id)
+                                        ? (value) => setDialogState(() {
+                                              if (value == true) {
+                                                reviewedDocumentIds.add(document!.id);
+                                              } else {
+                                                reviewedDocumentIds.remove(document!.id);
+                                              }
+                                            })
+                                        : null,
                                   ),
                                 ),
                               ],
@@ -1730,9 +1745,8 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                           updated,
                                         ];
                                         documentsError = null;
-                                        reviewedDocumentIds.removeWhere(
-                                          (id) => id == updated.id,
-                                        );
+                                        reviewedDocumentIds.remove(updated.id);
+                                        previewedDocumentIds.remove(updated.id);
                                       });
                                     }
                                   },
