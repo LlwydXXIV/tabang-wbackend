@@ -1,5 +1,8 @@
 import '../../core/app_repo.dart';
 
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -1157,138 +1160,335 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   List<TabangPdfField> _donorApplicationPdfFields(
     DonorApplication application,
-    AppUser? user,
-  ) {
-    final requestedDocuments = application.requestedDocuments.isEmpty
-        ? 'None'
-        : application.requestedDocuments.join('\n');
-
+    AppUser? user, {
+    required List<DonorRegistrationDocument> documents,
+    required List<String> missing,
+  }) {
+    final governmentId = documents.where((document) =>
+        document.kind == 'government_id' && document.hasPreview);
+    final donorCard = documents.where((document) =>
+        document.kind == 'prc_donor_card' && document.hasPreview);
     return [
       TabangPdfField('Applicant', user?.fullName ?? ''),
-      TabangPdfField(
-        'Public account ID',
-        user?.publicHandle ?? user?.mapHandle ?? '',
-      ),
+      TabangPdfField('Public account ID', user?.publicHandle ?? user?.mapHandle ?? ''),
       TabangPdfField('Account nickname', user?.alias ?? ''),
       TabangPdfField('Email', user?.email ?? ''),
       TabangPdfField('Contact number', user?.phone ?? ''),
       TabangPdfField('Barangay', user?.barangay ?? ''),
       TabangPdfField('Blood type', user?.bloodType?.label ?? ''),
-      TabangPdfField(
-        'Date of birth',
-        user?.birthDate == null ? '' : formatDate(user!.birthDate!),
-      ),
-      TabangPdfField(
-        'Weight (kg)',
-        user?.weightKg == null ? '' : user!.weightKg!.toStringAsFixed(1),
-      ),
-      TabangPdfField(
-        'Existing PRC donor card',
-        application.hasExistingCard ? 'Yes' : 'No',
-      ),
+      TabangPdfField('Date of birth', user?.birthDate == null ? '' : formatDate(user!.birthDate!)),
+      TabangPdfField('Weight (kg)', user?.weightKg == null ? '' : user!.weightKg!.toStringAsFixed(1)),
+      TabangPdfField('Existing PRC donor card', application.hasExistingCard ? 'Yes' : 'No'),
       TabangPdfField(
         'Donor card number',
         application.cardNumber ?? '',
         requiredForExport: application.hasExistingCard,
       ),
       TabangPdfField(
+        'Government or school ID attachment',
+        governmentId.isEmpty ? '' : governmentId.first.fileName,
+      ),
+      TabangPdfField(
+        'PRC donor card attachment',
+        donorCard.isEmpty ? 'Not supplied' : donorCard.first.fileName,
+        requiredForExport: false,
+      ),
+      TabangPdfField(
         'Preferred visit',
-        application.preferredVisit == null
-            ? ''
-            : formatDate(application.preferredVisit!),
+        application.preferredVisit == null ? '' : formatDate(application.preferredVisit!),
         requiredForExport: false,
       ),
       TabangPdfField('Submitted', formatDateTime(application.submittedAt)),
       TabangPdfField('Current status', application.status.label),
-      TabangPdfField(
-        'Applicant note',
-        application.note ?? '',
-        requiredForExport: false,
-      ),
+      TabangPdfField('Applicant note', application.note ?? '', requiredForExport: false),
       TabangPdfField(
         'Documents requested',
-        requestedDocuments,
+        application.requestedDocuments.isEmpty ? 'None' : application.requestedDocuments.join('\n'),
         requiredForExport: false,
       ),
+      TabangPdfField('Staff note', application.staffNote ?? '', requiredForExport: false),
       TabangPdfField(
-        'Staff note',
-        application.staffNote ?? '',
+        'Missing requirements / follow-up',
+        missing.isEmpty ? 'None' : missing.join('\n'),
         requiredForExport: false,
       ),
-      const TabangPdfField(
-        'Card inspected in person',
-        'To be completed by authorized chapter staff',
-        requiredForExport: false,
-      ),
-      const TabangPdfField(
-        'Screening completed',
-        'To be completed by authorized chapter staff',
-        requiredForExport: false,
-      ),
-      const TabangPdfField(
-        'Verification decision',
-        'To be completed by authorized chapter staff',
-        requiredForExport: false,
-      ),
-      const TabangPdfField(
-        'Verified by / signature',
-        '',
-        requiredForExport: false,
-      ),
+      const TabangPdfField('Card inspected in person', 'To be completed by authorized chapter staff', requiredForExport: false),
+      const TabangPdfField('Screening completed', 'To be completed by authorized chapter staff', requiredForExport: false),
+      const TabangPdfField('Verification decision', 'To be completed by authorized chapter staff', requiredForExport: false),
+      const TabangPdfField('Verified by / signature', '', requiredForExport: false),
       const TabangPdfField('Date and time', '', requiredForExport: false),
     ];
   }
 
-  void _previewDonorApplicationForm(
+  Future<Uint8List> _buildDonorApplicationPdfPacket(
+    DonorApplication application,
+    AppUser? user,
+    List<DonorRegistrationDocument> documents,
+    List<String> missing,
+  ) async {
+    final cover = await buildTabangFormPdfBytes(
+      title: 'Donor registration verification',
+      subtitle: 'Staff copy · Application ${application.id} · Uploaded documents follow',
+      fields: _donorApplicationPdfFields(
+        application,
+        user,
+        documents: documents,
+        missing: missing,
+      ),
+    );
+    final attachments = <Uint8List>[];
+    final backend = AppRepository.supabase;
+    for (final document in documents) {
+      if (!document.hasPreview) continue;
+      if (backend == null) throw StateError('The private donor document service is unavailable.');
+      final bytes = await backend.downloadDonorRegistrationDocument(document.storagePath);
+      if (bytes.isEmpty) throw StateError('The attachment ${document.fileName} is empty.');
+      if (document.mimeType == 'application/pdf') {
+        attachments.add(bytes);
+      } else {
+        attachments.add(await buildImageAttachmentPdfBytes(
+          bytes: bytes,
+          fileName: document.fileName,
+        ));
+      }
+    }
+    if (attachments.isEmpty) return cover;
+    return mergeTabangPdfPacket(coverPdf: cover, attachmentPdfs: attachments);
+  }
+
+  Future<void> _previewDonorApplicationForm(
     BuildContext context,
     DonorApplication application,
-  ) {
-    final user = _userById(application.userId);
-    final fields = _donorApplicationPdfFields(application, user);
-    Navigator.of(context).push(
+    AppUser? user,
+    List<DonorRegistrationDocument> documents,
+    List<String> missing,
+  ) async {
+    final bytes = await _buildDonorApplicationPdfPacket(application, user, documents, missing);
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TabangPdfPreviewPage(
           title: 'Donor registration preview',
-          buildBytes: () => buildTabangFormPdfBytes(
-            title: 'Donor registration verification',
-            subtitle: 'Staff copy · Application ${application.id}',
-            fields: fields,
-          ),
+          buildBytes: () async => bytes,
         ),
       ),
     );
   }
 
   Future<void> _printDonorApplicationForm(
-    BuildContext dialogContext,
+    BuildContext context,
     DonorApplication application,
+    AppUser? user,
+    List<DonorRegistrationDocument> documents,
+    List<String> missing,
   ) async {
-    if (!canPrintMemberDocuments(widget.currentUser.role)) return;
-
-    final user = _userById(application.userId);
     if (!canExportDonorApplicationPdf(
       widget.currentUser.role,
       user,
       application,
+      documents: documents,
     )) {
-      _previewDonorApplicationForm(dialogContext, application);
+      await _previewDonorApplicationForm(context, application, user, documents, missing);
       return;
     }
+    final bytes = await _buildDonorApplicationPdfPacket(application, user, documents, missing);
+    if (!context.mounted) return;
+    await printTabangPdfBytes(
+      bytes: bytes,
+      fileName: 'tabang-donor-registration-${application.id}.pdf',
+    );
+  }
 
+  Future<void> _previewDonorRegistrationDocument(
+    BuildContext context,
+    DonorRegistrationDocument document,
+  ) async {
     try {
-      await printTabangFormPdf(
-        title: 'Donor registration verification',
-        subtitle: 'Staff copy · Application ${application.id}',
-        fileName: 'tabang-donor-verification.pdf',
-        fields: _donorApplicationPdfFields(application, user),
-      );
-    } catch (error) {
-      if (!dialogContext.mounted) return;
-      ScaffoldMessenger.of(dialogContext).showSnackBar(
-        TabangSnackBar(
-          content: Text('Could not prepare the verification PDF: $error'),
+      final backend = AppRepository.supabase;
+      if (backend == null) throw StateError('The document service is unavailable.');
+      final bytes = await backend.downloadDonorRegistrationDocument(document.storagePath);
+      final pdfBytes = document.mimeType == 'application/pdf'
+          ? bytes
+          : await buildImageAttachmentPdfBytes(bytes: bytes, fileName: document.fileName);
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TabangPdfPreviewPage(
+            title: document.fileName,
+            buildBytes: () async => pdfBytes,
+          ),
         ),
       );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not preview document: $error')),
+      );
+    }
+  }
+
+  Future<DonorRegistrationDocument?> _replaceDonorRegistrationDocument(
+    BuildContext context,
+    DonorApplication application,
+    String kind,
+  ) async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+      );
+      if (file == null || !context.mounted) return null;
+      final bytes = await file.readAsBytes();
+      if (!context.mounted) return null;
+      if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+        throw ArgumentError('Choose a non-empty file no larger than 8 MB.');
+      }
+      final extension = file.name.split('.').last.toLowerCase();
+      final mimeType = switch (extension) {
+        'pdf' => 'application/pdf',
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        _ => '',
+      };
+      if (mimeType.isEmpty) throw ArgumentError('Choose a PDF, JPG, or PNG file.');
+
+      final previewBytes = mimeType == 'application/pdf'
+          ? bytes
+          : await buildImageAttachmentPdfBytes(bytes: bytes, fileName: file.name);
+      if (!context.mounted) return null;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TabangPdfPreviewPage(
+            title: 'Preview replacement · ${file.name}',
+            buildBytes: () async => previewBytes,
+          ),
+        ),
+      );
+      if (!context.mounted) return null;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Replace uploaded document?'),
+          content: Text(
+            'The preview was shown. Replace the existing '
+            '${kind == 'government_id' ? 'government/school ID' : 'PRC donor card'} '
+            'with "${file.name}"?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep existing')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirm replacement')),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return null;
+      final backend = AppRepository.supabase;
+      if (backend == null) throw StateError('The document service is unavailable.');
+      final uploaded = await backend.uploadDonorRegistrationDocument(
+        userId: application.userId,
+        documentKind: kind,
+        fileName: file.name,
+        mimeType: mimeType,
+        bytes: bytes,
+      );
+      if (!context.mounted) return null;
+      await _loadUsers();
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Updated ${file.name}. The applicant was notified.')),
+      );
+      return uploaded;
+    } catch (error) {
+      if (!context.mounted) return null;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not update document: $error')),
+      );
+      return null;
+    }
+  }
+
+  Future<void> _editDonorApplication(
+    BuildContext context,
+    DonorApplication application,
+  ) async {
+    final cardNumber = TextEditingController(text: application.cardNumber ?? '');
+    final note = TextEditingController(text: application.note ?? '');
+    final staffNote = TextEditingController(text: application.staffNote ?? '');
+    var hasCard = application.hasExistingCard;
+    var preferredVisit = application.preferredVisit;
+    try {
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Edit donor registration'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: hasCard,
+                      title: const Text('Applicant already has a PRC donor card'),
+                      onChanged: (value) => setDialogState(() => hasCard = value),
+                    ),
+                    if (hasCard)
+                      TextField(controller: cardNumber, decoration: const InputDecoration(labelText: 'PRC donor card number')),
+                    const SizedBox(height: TabangSpace.sm),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: dialogContext,
+                          initialDate: preferredVisit ?? DateTime.now().add(const Duration(days: 1)),
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(const Duration(days: 120)),
+                        );
+                        if (picked != null) setDialogState(() => preferredVisit = picked);
+                      },
+                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                      label: Text(preferredVisit == null ? 'Set preferred visit' : 'Visit: ${formatDate(preferredVisit!)}'),
+                    ),
+                    const SizedBox(height: TabangSpace.sm),
+                    TextField(controller: note, maxLines: 3, maxLength: 1000, decoration: const InputDecoration(labelText: 'Applicant note')),
+                    const SizedBox(height: TabangSpace.sm),
+                    TextField(controller: staffNote, maxLines: 3, maxLength: 1000, decoration: const InputDecoration(labelText: 'Staff note')),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Save changes')),
+            ],
+          ),
+        ),
+      );
+      if (saved != true || !context.mounted) return;
+      final backend = AppRepository.supabase;
+      if (backend == null) throw StateError('The live donor registration service is unavailable.');
+      final changed = await backend.adminUpdateDonorApplication(
+        applicationId: application.id,
+        hasExistingCard: hasCard,
+        cardNumber: hasCard ? cardNumber.text.trim() : null,
+        preferredVisit: preferredVisit,
+        note: note.text.trim().isEmpty ? null : note.text.trim(),
+        staffNote: staffNote.text.trim().isEmpty ? null : staffNote.text.trim(),
+      );
+      if (!changed) throw StateError('The donor registration was not updated.');
+      await _loadUsers();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(content: Text('Registration updated. The applicant was notified.')),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not edit registration: $error')),
+      );
+    } finally {
+      cardNumber.dispose();
+      note.dispose();
+      staffNote.dispose();
     }
   }
 
@@ -1344,170 +1544,227 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
-  void _showApplicationDetails(
+  Future<void> _showApplicationDetails(
     BuildContext context,
     DonorApplication application,
-  ) {
+  ) async {
     final user = _userById(application.userId);
-    showDialog<void>(
+    var documents = <DonorRegistrationDocument>[];
+    String? documentsError;
+    if (AppRepository.isLive) {
+      try {
+        documents = await AppRepository.supabase!.donorRegistrationDocuments(application.userId);
+      } catch (error) {
+        documentsError = 'Could not load uploaded documents: $error';
+      }
+    }
+    if (!context.mounted) return;
+
+    await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Donor form ${application.id}'),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _applicationDetail(
-                  dialogContext,
-                  'Applicant',
-                  user?.fullName ?? application.userId,
-                ),
-                _applicationDetail(dialogContext, 'Alias', user?.alias ?? '—'),
-                _applicationDetail(
-                  dialogContext,
-                  'Barangay',
-                  user?.barangay ?? '—',
-                ),
-                _applicationDetail(
-                  dialogContext,
-                  'Blood type',
-                  user?.bloodType?.label ?? 'Not known yet',
-                ),
-                _applicationDetail(
-                  dialogContext,
-                  'Donor card',
-                  application.hasExistingCard
-                      ? 'Has a card'
-                            '${application.cardNumber == null ? '' : ' · ${application.cardNumber}'}'
-                      : 'Needs a new card',
-                ),
-                _applicationDetail(
-                  dialogContext,
-                  'Planned visit',
-                  application.preferredVisit == null
-                      ? 'Not set'
-                      : formatDate(application.preferredVisit!),
-                ),
-                if (application.note != null && application.note!.isNotEmpty)
-                  _applicationDetail(
-                    dialogContext,
-                    'Applicant note',
-                    application.note!,
-                  ),
-                _applicationDetail(
-                  dialogContext,
-                  'Submitted',
-                  formatRelative(application.submittedAt),
-                ),
-                _applicationDetail(
-                  dialogContext,
-                  'Status',
-                  application.status.label,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Medical data is collected on the PRC interview sheet at the '
-                  'chapter — the app deliberately does not store it.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.45,
-                    color: dialogContext.textMuted,
-                  ),
-                ),
-                if (application.requestedDocuments.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'Requested documents',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: dialogContext.textColor,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final missing = missingDonorApplicationInformation(user, application, documents: documents);
+          final canExport = canExportDonorApplicationPdf(
+            widget.currentUser.role,
+            user,
+            application,
+            documents: documents,
+          );
+          return AlertDialog(
+            title: Text('Donor form ${application.id}'),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _applicationDetail(dialogContext, 'Applicant', user?.fullName ?? application.userId),
+                    _applicationDetail(dialogContext, 'Alias', user?.alias ?? '—'),
+                    _applicationDetail(dialogContext, 'Email', user?.email ?? '—'),
+                    _applicationDetail(dialogContext, 'Contact', user?.phone ?? '—'),
+                    _applicationDetail(dialogContext, 'Barangay', user?.barangay ?? '—'),
+                    _applicationDetail(dialogContext, 'Blood type', user?.bloodType?.label ?? 'Not known yet'),
+                    _applicationDetail(dialogContext, 'Date of birth', user?.birthDate == null ? 'Missing' : formatDate(user!.birthDate!)),
+                    _applicationDetail(dialogContext, 'Weight', user?.weightKg == null ? 'Missing' : '${user!.weightKg!.toStringAsFixed(1)} kg'),
+                    _applicationDetail(
+                      dialogContext,
+                      'Donor card',
+                      application.hasExistingCard
+                          ? 'Has a card${application.cardNumber == null ? '' : ' · ${application.cardNumber}'}'
+                          : 'Needs a new card',
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  for (final document in application.requestedDocuments)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '• $document',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.4,
-                          color: dialogContext.textMuted,
+                    _applicationDetail(
+                      dialogContext,
+                      'Planned visit',
+                      application.preferredVisit == null ? 'Not set' : formatDate(application.preferredVisit!),
+                    ),
+                    if (application.note != null && application.note!.isNotEmpty)
+                      _applicationDetail(dialogContext, 'Applicant note', application.note!),
+                    _applicationDetail(dialogContext, 'Submitted', formatRelative(application.submittedAt)),
+                    _applicationDetail(dialogContext, 'Status', application.status.label),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Medical screening, examination and blood typing are completed in person at the chapter.',
+                      style: TextStyle(fontSize: 12, height: 1.45, color: dialogContext.textMuted),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Uploaded registration documents',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: dialogContext.textColor),
+                    ),
+                    const SizedBox(height: 6),
+                    if (documentsError != null)
+                      Text(documentsError!, style: const TextStyle(color: TabangColors.danger, fontSize: 12)),
+                    for (final kind in const ['government_id', 'prc_donor_card'])
+                      Builder(builder: (context) {
+                        DonorRegistrationDocument? document;
+                        for (final item in documents) {
+                          if (item.kind == kind && item.hasPreview) {
+                            document = item;
+                            break;
+                          }
+                        }
+                        final requiredDocument = kind == 'government_id';
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              Icon(
+                                document == null ? Icons.error_outline : Icons.verified_outlined,
+                                size: 18,
+                                color: document == null ? TabangColors.danger : TabangColors.success,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(requiredDocument ? 'Government / school ID' : 'PRC donor card',
+                                      style: TextStyle(fontSize: 12, color: dialogContext.textColor, fontWeight: FontWeight.w700)),
+                                    Text(document?.fileName ??
+                                        (requiredDocument ? 'Required · Missing' : 'Optional · Not supplied'),
+                                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 11, color: dialogContext.textMuted)),
+                                  ],
+                                ),
+                              ),
+                              if (document != null)
+                                IconButton(
+                                  tooltip: 'Preview ${document.fileName}',
+                                  onPressed: () => _previewDonorRegistrationDocument(dialogContext, document!),
+                                  icon: const Icon(Icons.visibility_outlined, size: 17),
+                                ),
+                              if (AppRepository.isLive && canPrintMemberDocuments(widget.currentUser.role))
+                                TextButton(
+                                  onPressed: () async {
+                                    final updated = await _replaceDonorRegistrationDocument(dialogContext, application, kind);
+                                    if (updated != null && dialogContext.mounted) {
+                                      setDialogState(() {
+                                        documents = [
+                                          ...documents.where((item) => item.kind != kind),
+                                          updated,
+                                        ];
+                                        documentsError = null;
+                                      });
+                                    }
+                                  },
+                                  child: Text(document == null ? 'Upload' : 'Replace'),
+                                ),
+                            ],
+                          ),
+                        );
+                      }),
+                    if (application.requestedDocuments.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text('Requested by chapter staff',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: dialogContext.textColor)),
+                      for (final item in application.requestedDocuments)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text('• $item', style: TextStyle(fontSize: 12, color: dialogContext.textMuted)),
                         ),
+                    ],
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(TabangSpace.sm),
+                      decoration: BoxDecoration(
+                        color: canExport ? TabangColors.success.withValues(alpha: 0.07) : dialogContext.surfaceAlt,
+                        borderRadius: BorderRadius.circular(TabangRadius.sm),
+                        border: Border.all(color: dialogContext.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(canExport ? Icons.verified_rounded : Icons.visibility_outlined,
+                                size: 16, color: canExport ? TabangColors.success : dialogContext.textMuted),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  canExport ? 'All required information and documents are present.' : 'Preview only · Missing requirements',
+                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: dialogContext.textColor),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (!canExport)
+                            for (final item in missing)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text('• $item', style: TextStyle(fontSize: 11, color: dialogContext.textMuted)),
+                              ),
+                        ],
                       ),
                     ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-          if (canPrintMemberDocuments(widget.currentUser.role))
-            Tooltip(
-              message: canExportDonorApplicationPdf(
-                widget.currentUser.role,
-                user,
-                application,
-              )
-                  ? 'All required applicant information is present.'
-                  : 'Missing information: ${missingDonorApplicationInformation(user, application).join(', ')}. Preview only.',
-              child: TextButton.icon(
-                onPressed: () {
-                  if (canExportDonorApplicationPdf(
-                    widget.currentUser.role,
-                    user,
-                    application,
-                  )) {
-                    _printDonorApplicationForm(dialogContext, application);
-                  } else {
-                    _previewDonorApplicationForm(dialogContext, application);
-                  }
-                },
-                icon: Icon(
-                  canExportDonorApplicationPdf(
-                    widget.currentUser.role,
-                    user,
-                    application,
-                  )
-                      ? Icons.picture_as_pdf_outlined
-                      : Icons.visibility_outlined,
-                  size: 16,
-                ),
-                label: Text(
-                  canExportDonorApplicationPdf(
-                    widget.currentUser.role,
-                    user,
-                    application,
-                  )
-                      ? 'Print / Save PDF'
-                      : 'Preview only',
+                  ],
                 ),
               ),
             ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              _decideApplication(
-                context,
-                application,
-                DonorApplicationStatus.rejected,
-                note: 'Not accepted at this time.',
-              );
-            },
-            child: const Text(
-              'Not accepted',
-              style: TextStyle(color: TabangColors.danger),
-            ),
-          ),
-        ],
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+              if (canPrintMemberDocuments(widget.currentUser.role))
+                TextButton.icon(
+                  onPressed: () async {
+                    try {
+                      if (canExport) {
+                        await _printDonorApplicationForm(dialogContext, application, user, documents, missing);
+                      } else {
+                        await _previewDonorApplicationForm(dialogContext, application, user, documents, missing);
+                      }
+                    } catch (error) {
+                      if (!dialogContext.mounted) return;
+                      ScaffoldMessenger.of(dialogContext).showSnackBar(
+                        TabangSnackBar(content: Text('Could not create preview: $error')),
+                      );
+                    }
+                  },
+                  icon: Icon(canExport ? Icons.picture_as_pdf_outlined : Icons.visibility_outlined, size: 16),
+                  label: Text(canExport ? 'Print / Save PDF' : 'Preview PDF'),
+                ),
+              if (canPrintMemberDocuments(widget.currentUser.role))
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    _editDonorApplication(context, application);
+                  },
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('Edit information'),
+                ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  _decideApplication(context, application, DonorApplicationStatus.rejected,
+                    note: 'Not accepted at this time.');
+                },
+                child: const Text('Not accepted', style: TextStyle(color: TabangColors.danger)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
