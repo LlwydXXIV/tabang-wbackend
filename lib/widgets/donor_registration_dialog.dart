@@ -148,7 +148,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       final bytes = await file.readAsBytes();
       if (!mounted) return;
       if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
-        setState(() => _error = 'Documents must be non-empty and 8 MB or smaller.');
+        setState(() {
+        _statusIsError = true;
+        _error = 'Documents must be non-empty and 8 MB or smaller.';
+      });
         return;
       }
       final extension = file.name.split('.').last.toLowerCase();
@@ -159,7 +162,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         _ => '',
       };
       if (mimeType.isEmpty) {
-        setState(() => _error = 'Choose a PDF, JPG, or PNG document.');
+        setState(() {
+        _statusIsError = true;
+        _error = 'Choose a PDF, JPG, or PNG document.';
+      });
         return;
       }
       setState(() {
@@ -172,7 +178,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = 'Could not read the selected document: $error');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Could not read the selected document: $error';
+      });
     }
   }
 
@@ -278,7 +287,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   Future<bool> _saveDraft() async {
     final backend = AppRepository.supabase;
     if (backend == null) {
-      setState(() => _error = 'Connect to the internet to securely save this draft.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Connect to the internet to securely save this draft.';
+      });
       return false;
     }
     setState(() {
@@ -381,34 +393,45 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       return;
     }
     if (_hasCard == null) {
-      setState(() => _error = 'Choose whether you already have a donor card.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Choose whether you already have a donor card.';
+      });
       return;
     }
     final age = _age;
     if (age == null) {
-      setState(() => _error = 'Add your date of birth.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Add your date of birth.';
+      });
       return;
     }
     if (age < EligibilityEngine.minimumAge ||
         age > EligibilityEngine.maximumAge) {
-      setState(
-        () => _error =
+      setState(() {
+        _statusIsError = true;
+        _error =
             'Donors must be between ${EligibilityEngine.minimumAge} and '
-            '${EligibilityEngine.maximumAge} years old.',
-      );
+            '${EligibilityEngine.maximumAge} years old.';
+      });
       return;
     }
     final weight = double.tryParse(_weight.text.trim());
     if (weight == null) {
-      setState(() => _error = 'Add your weight in kilograms.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Add your weight in kilograms.';
+      });
       return;
     }
     if (weight < EligibilityEngine.minimumWeightKg) {
-      setState(
-        () => _error =
+      setState(() {
+        _statusIsError = true;
+        _error =
             'Donors must weigh at least '
-            '${EligibilityEngine.minimumWeightKg.toStringAsFixed(0)} kg.',
-      );
+            '${EligibilityEngine.minimumWeightKg.toStringAsFixed(0)} kg.';
+      });
       return;
     }
     setState(() {
@@ -464,6 +487,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       if (application == null) {
         setState(() {
           _submitting = false;
+          _statusIsError = true;
           _error = 'This account cannot register as a donor right now.';
         });
         return;
@@ -490,6 +514,15 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   @override
   Widget build(BuildContext context) {
     final hasCard = _hasCard;
+    final statusLabel = _error == null
+        ? null
+        : _statusIsError
+        ? 'Needs attention'
+        : _error!.toLowerCase().contains('draft')
+        ? 'Draft saved'
+        : _error!.toLowerCase().contains('uploaded')
+        ? 'Uploaded'
+        : 'Saved';
 
     return AlertDialog(
       title: Text(widget.application == null ? 'Register as a blood donor' : 'Update donor registration'),
@@ -735,7 +768,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     StatusPill(
-                      _statusIsError ? 'Needs attention' : 'Saved',
+                      statusLabel!,
                       tone: _statusIsError ? Tone.danger : Tone.success,
                       dense: true,
                     ),
