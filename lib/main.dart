@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show SystemNavigator;
 
 import 'core/models.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/auth/suspended_account_screen.dart';
 import 'screens/donor/donor_shell.dart';
 import 'screens/admin/admin_shell.dart';
 import 'theme.dart';
@@ -115,12 +116,16 @@ class _TabangAppState extends State<TabangApp> {
           final cachedUser = await repository.cachedCurrentUser();
           if (cachedUser != null) {
             if (!mounted || revision != _authStateRevision) return;
-            unawaited(
-              OfflineSyncService.instance.start(
-                userId: cachedUser.id,
-                repository: repository,
-              ),
-            );
+            if (cachedUser.status == AccountStatus.suspended) {
+              await OfflineSyncService.instance.stop();
+            } else {
+              unawaited(
+                OfflineSyncService.instance.start(
+                  userId: cachedUser.id,
+                  repository: repository,
+                ),
+              );
+            }
             setState(() {
               _applyUserDisplayPreferences(cachedUser.id);
               _user = cachedUser;
@@ -152,7 +157,7 @@ class _TabangAppState extends State<TabangApp> {
           }
 
           final user = await repository.currentUser();
-          if (user != null) {
+          if (user != null && user.status != AccountStatus.suspended) {
             unawaited(OfflineSyncService.instance.start(
               userId: user.id,
               repository: repository,
@@ -321,6 +326,10 @@ class _TabangAppState extends State<TabangApp> {
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,
       );
+    }
+
+    if (user.status == AccountStatus.suspended) {
+      return SuspendedAccountScreen(user: user);
     }
 
     if (user.role.isAdminSide) {
