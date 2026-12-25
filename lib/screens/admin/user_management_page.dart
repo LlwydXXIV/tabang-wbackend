@@ -1316,7 +1316,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       final pdfBytes = document.mimeType == 'application/pdf'
           ? bytes
           : await buildImageAttachmentPdfBytes(bytes: bytes, fileName: document.fileName);
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => TabangPdfPreviewPage(
@@ -1327,7 +1327,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       );
       return true;
     } catch (error) {
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(content: Text('Could not preview document: $error')),
       );
