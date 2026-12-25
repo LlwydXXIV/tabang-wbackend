@@ -90,6 +90,92 @@ void main() {
     });
   });
 
+  group('donor registration document export requirements', () {
+    final submittedAt = DateTime(2026, 12, 24);
+    final applicant = AppUser(
+      id: 'donor-123',
+      firstName: 'Jordan',
+      lastName: 'Santos',
+      alias: 'jordan.santos',
+      email: 'jordan@example.test',
+      phone: '09171234567',
+      barangay: 'Zone 1',
+      role: UserRole.donor,
+      bloodType: BloodType.oPos,
+      birthDate: DateTime(1995, 1, 1),
+      weightKg: 60,
+      registeredOn: DateTime(2026, 1, 1),
+    );
+
+    DonorApplication application({String? cardNumber}) => DonorApplication(
+      id: 'application-123',
+      userId: applicant.id,
+      submittedAt: submittedAt,
+      status: DonorApplicationStatus.pending,
+      hasExistingCard: true,
+      cardNumber: cardNumber,
+    );
+
+    DonorRegistrationDocument document(String kind) =>
+        DonorRegistrationDocument(
+          id: 'document-$kind',
+          userId: applicant.id,
+          kind: kind,
+          fileName: '$kind.pdf',
+          storagePath: '${applicant.id}/$kind.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 1024,
+          uploadedBy: applicant.id,
+          createdAt: submittedAt,
+          updatedAt: submittedAt,
+        );
+
+    test('an existing-card application needs its number and both identity files', () {
+      final missing = missingDonorApplicationInformation(
+        applicant,
+        application(),
+      );
+      expect(missing, contains('Donor card number'));
+      expect(missing, contains('Government or school ID document'));
+      expect(missing, contains('PRC donor card document'));
+    });
+
+    test('export requires both identity files and the card number', () {
+      final documents = [
+        document('government_id'),
+        document('prc_donor_card'),
+      ];
+      final completeApplication = application(cardNumber: 'PRC-12345');
+
+      expect(
+        missingDonorApplicationInformation(
+          applicant,
+          completeApplication,
+          documents: documents,
+        ),
+        isEmpty,
+      );
+      expect(
+        canExportDonorApplicationPdf(
+          UserRole.staff,
+          applicant,
+          completeApplication,
+          documents: documents,
+        ),
+        isTrue,
+      );
+      expect(
+        canExportDonorApplicationPdf(
+          UserRole.recipient,
+          applicant,
+          completeApplication,
+          documents: documents,
+        ),
+        isFalse,
+      );
+    });
+  });
+
   test('all branded snackbars default to ten seconds', () {
     const snackbar = TabangSnackBar(content: Text('Visible notification'));
     expect(snackbar.duration, const Duration(seconds: 10));
