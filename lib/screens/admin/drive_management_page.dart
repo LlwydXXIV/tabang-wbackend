@@ -1078,6 +1078,35 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       final submittedDrive = drive;
       if (submittedDrive == null || !mounted) return false;
 
+      var thumbnailWarning = false;
+      if (_liveMode && draft.thumbnailBytes != null) {
+        String? uploadedPath;
+        try {
+          final backend = AppRepository.supabase;
+          if (backend == null) throw StateError('Supabase is unavailable.');
+          uploadedPath = await backend.uploadBloodDriveThumbnail(
+            driveId: submittedDrive.id,
+            bytes: draft.thumbnailBytes!,
+            extension: draft.thumbnailExtension!,
+          );
+          await backend.setBloodDriveThumbnail(
+            driveId: submittedDrive.id,
+            photoPath: uploadedPath,
+          );
+        } catch (error, stackTrace) {
+          debugPrint('Could not attach new-drive thumbnail: $error');
+          debugPrintStack(stackTrace: stackTrace);
+          thumbnailWarning = true;
+          if (uploadedPath != null) {
+            try {
+              await AppRepository.supabase?.removeBloodDriveThumbnail(uploadedPath);
+            } catch (cleanupError) {
+              debugPrint('Could not clean up new-drive thumbnail: $cleanupError');
+            }
+          }
+        }
+      }
+
       if (_liveMode) {
         await _loadLiveDrives(showLoading: false);
       }
@@ -1085,7 +1114,8 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
       _report(
         context,
-        '${submittedDrive.title} was sent for approval.',
+        '${submittedDrive.title} was sent for approval.'
+            '${thumbnailWarning ? ' The drive was saved, but its thumbnail could not be attached.' : ''}',
         undo: () => _runDriveAction(
           drive: submittedDrive,
           operation: 'withdraw this proposal',
