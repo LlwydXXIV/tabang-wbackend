@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'package:pdfrx/pdfrx.dart';
+import 'package:pdfrx/pdfrx.dart' as pdfrx;
 
 import 'models.dart';
 
@@ -447,15 +447,15 @@ Future<Uint8List> mergeTabangPdfPacket({
   required Uint8List coverPdf,
   required List<Uint8List> attachmentPdfs,
 }) async {
-  await pdfrxFlutterInitialize();
-  final sources = <PdfDocument>[];
-  PdfDocument? output;
+  await pdfrx.pdfrxFlutterInitialize();
+  final sources = <pdfrx.PdfDocument>[];
+  pdfrx.PdfDocument? output;
   try {
-    sources.add(await PdfDocument.openData(coverPdf));
+    sources.add(await pdfrx.PdfDocument.openData(coverPdf));
     for (final bytes in attachmentPdfs) {
-      sources.add(await PdfDocument.openData(bytes));
+      sources.add(await pdfrx.PdfDocument.openData(bytes));
     }
-    output = await PdfDocument.createNew(sourceName: 'tabang-request-packet.pdf');
+    output = await pdfrx.PdfDocument.createNew(sourceName: 'tabang-request-packet.pdf');
     output.pages = sources.expand((document) => document.pages).toList();
     return await output.encodePdf();
   } finally {
