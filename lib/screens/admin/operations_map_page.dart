@@ -1178,9 +1178,17 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                   ),
                 )
                 .toSet();
+            final reviewedDocuments = request.documents
+                .where(
+                  (document) => reviewedDocumentKeys.contains(
+                    documentReviewKey(document),
+                  ),
+                )
+                .toList(growable: false);
             final packetFields = bloodRequestReviewPacketFields(
               request,
               requester: requester,
+              documents: reviewedDocuments,
               reviewedDocumentKinds: reviewedKinds,
             );
             final missingPacketFields =
