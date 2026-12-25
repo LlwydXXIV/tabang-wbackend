@@ -1618,11 +1618,25 @@ class _UserManagementPageState extends State<UserManagementPage> {
         attachmentPdfs: attachmentPdfs,
       );
     } catch (error) {
+      final fallbackFields = [
+        for (final field in fields)
+          if (field.label != 'Document completeness') field,
+        TabangPdfField(
+          'Document completeness',
+          'INCOMPLETE — uploaded document pages could not be merged',
+          requiredForExport: false,
+        ),
+        TabangPdfField(
+          'Attachment preview error',
+          error.toString(),
+          requiredForExport: false,
+        ),
+      ];
       final fallbackPdf = await buildTabangFormPdfBytes(
         title: 'TABANG Member Profile and Documents',
         subtitle:
-            'Uploaded document pages could not be merged into this preview. See the document names and completeness status below. Error: $error',
-        fields: fields,
+            'Uploaded document pages could not be merged into this preview. See the document names and completeness status below.',
+        fields: fallbackFields,
       );
       return fallbackPdf;
     }
