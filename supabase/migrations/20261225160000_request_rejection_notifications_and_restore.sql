@@ -30,6 +30,7 @@ BEGIN
   INTO v_request
   FROM public.requests AS request
   WHERE request.id = p_request_id
+    AND request.deleted_at IS NULL
   FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'request_not_found';
@@ -160,6 +161,7 @@ BEGIN
   INTO v_request
   FROM public.requests AS request
   WHERE request.id = p_request_id
+    AND request.deleted_at IS NULL
   FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'request_not_found';
