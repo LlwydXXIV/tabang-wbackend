@@ -24,6 +24,7 @@ Future<T?> showDialogAndWaitForTransition<T>({
     barrierColor: DialogTheme.of(context).barrierColor ?? Colors.black54,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     useSafeArea: useSafeArea,
+    traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
     themes: InheritedTheme.capture(from: context, to: navigator.context),
   );
 
