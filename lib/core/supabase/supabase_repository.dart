@@ -860,6 +860,132 @@ class SupabaseRepository {
     return result == true;
   }
 
+  Future<List<DonorRegistrationDocument>> donorRegistrationDocuments(
+    String userId,
+  ) async {
+    if (userId.trim().isEmpty) return const [];
+    final rows = await _resolvedReader.select(
+      'donor_registration_documents',
+      eq: {'user_id': userId},
+      orderBy: 'created_at',
+    );
+    return rows
+        .map(RowMappers.donorRegistrationDocumentFromRow)
+        .toList(growable: false);
+  }
+
+  Future<DonorRegistrationDocument> uploadDonorRegistrationDocument({
+    required String userId,
+    required String documentKind,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  }) async {
+    const allowedTypes = {
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+    };
+    if (!allowedTypes.contains(mimeType)) {
+      throw ArgumentError('Choose a PDF, JPG, or PNG document.');
+    }
+    if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+      throw ArgumentError('Documents must be between 1 byte and 8 MB.');
+    }
+    if (!const {'government_id', 'prc_donor_card'}.contains(documentKind)) {
+      throw ArgumentError('Unsupported donor registration document type.');
+    }
+
+    final uid = auth.currentUser?.id;
+    final supabaseClient = client;
+    if (uid == null || supabaseClient == null) {
+      throw StateError('Sign in to upload donor registration documents.');
+    }
+
+    final existing = await donorRegistrationDocuments(userId);
+    final previous = existing.where((item) => item.kind == documentKind);
+    final oldPath = previous.isEmpty ? null : previous.first.storagePath;
+    final extension = switch (mimeType) {
+      'application/pdf' => 'pdf',
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      _ => 'bin',
+    };
+    final safeName = fileName
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_')
+        .replaceAll(RegExp(r'_+'), '_');
+    final path = '$userId/$documentKind/'
+        '${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final storage = supabaseClient.storage.from('donor-registration-documents');
+
+    await storage.uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: mimeType, upsert: false),
+    );
+
+    try {
+      final row = await supabaseClient
+          .from('donor_registration_documents')
+          .upsert({
+            'user_id': userId,
+            'document_kind': documentKind,
+            'file_name': safeName.isEmpty ? 'donor-document.$extension' : safeName,
+            'storage_path': path,
+            'mime_type': mimeType,
+            'size_bytes': bytes.length,
+            'uploaded_by': uid,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          }, onConflict: 'user_id,document_kind')
+          .select()
+          .single();
+      if (oldPath != null && oldPath != path) {
+        try {
+          await storage.remove([oldPath]);
+        } catch (_) {
+          // Keep the new authoritative record; orphan cleanup can be retried
+          // safely without breaking the user's successful replacement.
+        }
+      }
+      return RowMappers.donorRegistrationDocumentFromRow(row);
+    } catch (_) {
+      try {
+        await storage.remove([path]);
+      } catch (_) {
+        // Preserve the original metadata/database error.
+      }
+      rethrow;
+    }
+  }
+
+  Future<Uint8List> downloadDonorRegistrationDocument(
+    String storagePath,
+  ) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+    return supabaseClient.storage
+        .from('donor-registration-documents')
+        .download(storagePath);
+  }
+
+  Future<void> deleteDonorRegistrationDocument(
+    DonorRegistrationDocument document,
+  ) async {
+    final supabaseClient = client;
+    if (supabaseClient == null) {
+      throw StateError('Supabase client is unavailable.');
+    }
+    await supabaseClient
+        .from('donor_registration_documents')
+        .delete()
+        .eq('id', document.id);
+    await supabaseClient.storage
+        .from('donor-registration-documents')
+        .remove([document.storagePath]);
+  }
+
   Future<bool> cancelDonorApplication(String applicationId) async {
     final result = await rpc.call(
       'cancel_donor_application',
