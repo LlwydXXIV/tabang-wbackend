@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_repo.dart';
@@ -233,7 +232,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         fileName = document.fileName;
         mimeType = document.mimeType;
       }
-      if (!mounted || bytes == null || bytes.isEmpty) return;
+      if (!mounted || bytes.isEmpty) return;
       final pdfBytes = mimeType == 'application/pdf'
           ? bytes
           : await buildImageAttachmentPdfBytes(bytes: bytes, fileName: fileName);
