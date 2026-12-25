@@ -55,6 +55,8 @@ class RequestDocumentList extends StatelessWidget {
     required this.documents,
     this.currentUser,
     this.dense = false,
+    this.onReviewChanged,
+    this.isDocumentReviewed,
   });
 
   final List<RequestDocument> documents;
@@ -63,6 +65,8 @@ class RequestDocumentList extends StatelessWidget {
   /// visually reviewing it; printing then becomes available inside its preview.
   final AppUser? currentUser;
   final bool dense;
+  final void Function(RequestDocument document, bool reviewed)? onReviewChanged;
+  final bool Function(RequestDocument document)? isDocumentReviewed;
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +86,8 @@ class RequestDocumentList extends StatelessWidget {
                 document: document,
                 currentUser: currentUser,
                 dense: dense,
+                onReviewChanged: onReviewChanged,
+                isDocumentReviewed: isDocumentReviewed,
               ),
           ),
       ],
@@ -96,11 +102,15 @@ class RequestDocumentRow extends StatelessWidget {
     required this.document,
     this.currentUser,
     this.dense = false,
+    this.onReviewChanged,
+    this.isDocumentReviewed,
   });
 
   final RequestDocument document;
   final AppUser? currentUser;
   final bool dense;
+  final void Function(RequestDocument document, bool reviewed)? onReviewChanged;
+  final bool Function(RequestDocument document)? isDocumentReviewed;
 
   bool get _canPrint => canPrintRequestDocument(currentUser, document);
 
@@ -279,7 +289,7 @@ class RequestDocumentRow extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        var confirmedComplete = false;
+        var confirmedComplete = isDocumentReviewed?.call(document) ?? false;
         final size = MediaQuery.sizeOf(dialogContext);
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) => Dialog(
@@ -298,9 +308,10 @@ class RequestDocumentRow extends StatelessWidget {
                   _documentReviewBar(
                     dialogContext,
                     confirmedComplete: confirmedComplete,
-                    onToggleComplete: () => setDialogState(
-                      () => confirmedComplete = !confirmedComplete,
-                    ),
+                    onToggleComplete: () => setDialogState(() {
+                      confirmedComplete = !confirmedComplete;
+                      onReviewChanged?.call(document, confirmedComplete);
+                    }),
                   ),
                   Expanded(
                     child: PdfViewer.data(
@@ -354,9 +365,10 @@ class RequestDocumentRow extends StatelessWidget {
                   _documentReviewBar(
                     dialogContext,
                     confirmedComplete: confirmedComplete,
-                    onToggleComplete: () => setDialogState(
-                      () => confirmedComplete = !confirmedComplete,
-                    ),
+                    onToggleComplete: () => setDialogState(() {
+                      confirmedComplete = !confirmedComplete;
+                      onReviewChanged?.call(document, confirmedComplete);
+                    }),
                   ),
                   Expanded(
                     child: isPdf
@@ -523,9 +535,10 @@ class RequestDocumentRow extends StatelessWidget {
                   _documentReviewBar(
                     dialogContext,
                     confirmedComplete: confirmedComplete,
-                    onToggleComplete: () => setDialogState(
-                      () => confirmedComplete = !confirmedComplete,
-                    ),
+                    onToggleComplete: () => setDialogState(() {
+                      confirmedComplete = !confirmedComplete;
+                      onReviewChanged?.call(document, confirmedComplete);
+                    }),
                   ),
                   Expanded(
                     child: InteractiveViewer(
