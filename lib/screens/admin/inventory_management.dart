@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/document_permissions.dart';
 import '../../core/models.dart';
 import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
