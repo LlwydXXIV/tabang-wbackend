@@ -500,9 +500,6 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   Widget _buildUnitsTab(BuildContext context) {
     final units = _units;
-    final allUnits = AppRepository.isLive
-        ? (widget.liveUnits ?? const <BloodUnit>[])
-        : _repo.units;
     final now = DateTime.now();
 
     return Column(
@@ -1279,7 +1276,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
-          final documentKey = (RequestDocument document) =>
+          String documentKey(RequestDocument document) =>
               '${document.kind}::${document.fileName}';
           final detailFields = isBookedSlotDetail
               ? bookedSlotDetailPdfFields(
@@ -1794,7 +1791,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     DropdownButtonFormField<BloodType>(
-                      value: bloodType,
+                      initialValue: bloodType,
                       decoration: const InputDecoration(labelText: 'Blood type'),
                       items: BloodType.values
                           .map((value) => DropdownMenuItem(
@@ -1812,7 +1809,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     DropdownButtonFormField<BloodComponent>(
-                      value: component,
+                      initialValue: component,
                       decoration: const InputDecoration(labelText: 'Blood component'),
                       items: BloodComponent.values
                           .map((value) => DropdownMenuItem(
@@ -1849,7 +1846,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     DropdownButtonFormField<RequestUrgency>(
-                      value: urgency,
+                      initialValue: urgency,
                       decoration: const InputDecoration(labelText: 'Urgency'),
                       items: RequestUrgency.values
                           .map((value) => DropdownMenuItem(
