@@ -263,7 +263,8 @@ Future<void> showVerifyRequestDialog(
             Tooltip(
               message: canExportVerificationForm
                   ? 'All required request information is present.'
-                  : 'Print / Save PDF is unavailable. Missing: ${missingVerificationFields.join(', ')}.',
+                  : 'Print / Save PDF is unavailable. Missing: '
+                    '${missingVerificationFields.join(', ')}.',
               child: TextButton.icon(
                 onPressed: busy || printingForm || !canExportVerificationForm
                     ? null
