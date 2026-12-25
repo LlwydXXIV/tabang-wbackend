@@ -219,7 +219,6 @@ Future<void> printTabangFormPdf({
   );
 }
 
-
 /// Required inventory fields for a blood-unit register export.
 List<TabangPdfField> bloodUnitPdfFields(BloodUnit unit) => [
   TabangPdfField('Barcode', unit.barcode),
@@ -264,14 +263,18 @@ List<TabangPdfField> bloodRequestPdfFields(BloodRequest request) => [
   ),
   TabangPdfField(
     'Attached documents',
-    request.documents.map((document) => '${document.kind}: ${document.fileName}').join('; '),
+    request.documents
+        .map((document) => '${document.kind}: ${document.fileName}')
+        .join('; '),
     requiredForExport: false,
   ),
 ];
 
 /// A booked-slot export requires all request details plus an actual slot time.
 List<TabangPdfField> bookedSlotPdfFields(BloodRequest request) => [
-  ...bloodRequestPdfFields(request).where((field) => field.label != 'Booked slot'),
+  ...bloodRequestPdfFields(
+    request,
+  ).where((field) => field.label != 'Booked slot'),
   TabangPdfField(
     'Booked slot',
     request.scheduledFor?.toLocal().toString() ?? '',
