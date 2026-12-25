@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:printing/printing.dart';
 
@@ -1249,6 +1250,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final canAct = widget.currentUser.role.canFulfillRequests;
 
     final reviewedDocumentKeys = <String>{};
+    var requestDocuments = List<RequestDocument>.of(request.documents);
     var requestInformationConfirmed = false;
 
     showDialog<void>(
@@ -1258,16 +1260,20 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           final documentKey = (RequestDocument document) =>
               '${document.kind}::${document.fileName}';
           final missingFields = missingRequiredTabangPdfFields(
-            bloodRequestDetailPdfFields(request, requester: requester),
+            bloodRequestDetailPdfFields(
+              request,
+              requester: requester,
+              documents: requestDocuments,
+            ),
           );
           final missingDocuments = RequestDocuments.required.where((kind) =>
-            !request.documents.any((document) =>
+            !requestDocuments.any((document) =>
               document.kind == kind && document.hasPreview,
             ),
           ).toList(growable: false);
           final unreviewedDocuments = RequestDocuments.required.where((kind) {
             RequestDocument? document;
-            for (final candidate in request.documents) {
+            for (final candidate in requestDocuments) {
               if (candidate.kind == kind && candidate.hasPreview) {
                 document = candidate;
                 break;
@@ -1376,8 +1382,31 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 ),
                 const SizedBox(height: 4),
                 RequestDocumentList(
-                  documents: request.documents,
+                  documents: requestDocuments,
                   currentUser: widget.currentUser,
+                  onReplace: AppRepository.isLive &&
+                          canPrintMemberDocuments(widget.currentUser.role)
+                      ? (document) async {
+                          final updated = await _replaceRequestDocument(
+                            dialogContext,
+                            request,
+                            document.kind,
+                          );
+                          if (updated != null && dialogContext.mounted) {
+                            setDialogState(() {
+                              requestDocuments = [
+                                ...requestDocuments.where(
+                                  (item) => item.kind != updated.kind,
+                                ),
+                                updated,
+                              ];
+                              reviewedDocumentKeys.removeWhere(
+                                (key) => key.startsWith('${updated.kind}::'),
+                              );
+                            });
+                          }
+                        }
+                      : null,
                   dense: true,
                   isDocumentReviewed: (document) =>
                       reviewedDocumentKeys.contains(documentKey(document)),
@@ -1391,6 +1420,52 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     });
                   },
                 ),
+                for (final kind in RequestDocuments.required)
+                  if (!requestDocuments.any(
+                    (document) => document.kind == kind && document.hasPreview,
+                  ))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Missing: $kind',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: TabangColors.danger,
+                              ),
+                            ),
+                          ),
+                          if (AppRepository.isLive &&
+                              canPrintMemberDocuments(widget.currentUser.role))
+                            TextButton.icon(
+                              onPressed: () async {
+                                final updated = await _replaceRequestDocument(
+                                  dialogContext,
+                                  request,
+                                  kind,
+                                );
+                                if (updated != null && dialogContext.mounted) {
+                                  setDialogState(() {
+                                    requestDocuments = [
+                                      ...requestDocuments.where(
+                                        (item) => item.kind != updated.kind,
+                                      ),
+                                      updated,
+                                    ];
+                                    reviewedDocumentKeys.removeWhere(
+                                      (key) => key.startsWith('${updated.kind}::'),
+                                    );
+                                  });
+                                }
+                              },
+                              icon: const Icon(Icons.upload_file_outlined, size: 15),
+                              label: const Text('Upload'),
+                            ),
+                        ],
+                      ),
+                    ),
                 const SizedBox(height: TabangSpace.sm),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1550,6 +1625,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 final bytes = await _buildRequestPdfPacket(
                   request,
                   requester,
+                  documents: requestDocuments,
                   missing: [
                     ...missingFields,
                     ...missingDocuments.map((kind) => 'Required document: $kind'),
@@ -1633,13 +1709,102 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     );
   }
 
+  Future<RequestDocument?> _replaceRequestDocument(
+    BuildContext context,
+    BloodRequest request,
+    String documentKind,
+  ) async {
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+      );
+      if (file == null || !context.mounted) return null;
+      final bytes = await file.readAsBytes();
+      if (!context.mounted) return null;
+      if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+        throw ArgumentError('Choose a non-empty file no larger than 8 MB.');
+      }
+      final extension = file.name.split('.').last.toLowerCase();
+      final mimeType = switch (extension) {
+        'pdf' => 'application/pdf',
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        _ => '',
+      };
+      if (mimeType.isEmpty) throw ArgumentError('Choose a PDF, JPG, or PNG file.');
+
+      final previewBytes = mimeType == 'application/pdf'
+          ? bytes
+          : await buildImageAttachmentPdfBytes(
+              bytes: bytes,
+              fileName: file.name,
+            );
+      if (!context.mounted) return null;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TabangPdfPreviewPage(
+            title: 'Preview request document · ${file.name}',
+            buildBytes: () async => previewBytes,
+          ),
+        ),
+      );
+      if (!context.mounted) return null;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Use this request document?'),
+          content: Text(
+            'Replace the current "$documentKind" attachment with "${file.name}"?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Keep existing'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Confirm replacement'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return null;
+      final backend = AppRepository.supabase;
+      if (backend == null) throw StateError('The request document service is unavailable.');
+      final updated = await backend.replaceRequestDocument(
+        request: request,
+        documentKind: documentKind,
+        fileName: file.name,
+        mimeType: mimeType,
+        bytes: bytes,
+      );
+      if (!context.mounted) return null;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Updated "$documentKind". The requester was notified.')),
+      );
+      return updated;
+    } catch (error) {
+      if (!context.mounted) return null;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not update request document: $error')),
+      );
+      return null;
+    }
+  }
+
   Future<Uint8List> _buildRequestPdfPacket(
     BloodRequest request,
     AppUser? requester, {
+    required List<RequestDocument> documents,
     required List<String> missing,
   }) async {
     final fields = [
-      ...bloodRequestDetailPdfFields(request, requester: requester),
+      ...bloodRequestDetailPdfFields(
+        request,
+        requester: requester,
+        documents: documents,
+      ),
       TabangPdfField(
         'Review completeness',
         missing.isEmpty ? 'All requirements reviewed and confirmed' : 'Preview only · incomplete',
@@ -1657,7 +1822,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       fields: fields,
     );
     final attachmentPdfs = <Uint8List>[];
-    for (final document in request.documents) {
+    for (final document in documents) {
       Uint8List? bytes = document.bytes;
       if (bytes == null && document.storagePath != null) {
         final backend = AppRepository.supabase;
