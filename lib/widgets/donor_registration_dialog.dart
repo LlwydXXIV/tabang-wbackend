@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:async';
+
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
 import '../core/models.dart';
@@ -17,20 +19,25 @@ import 'tabang_dropdown.dart';
 /// coming, whether they already hold a card, and when they plan to visit.
 Future<bool> showDonorRegistrationDialog(
   BuildContext context,
-  AppUser user,
-) async {
+  AppUser user, {
+  DonorApplication? application,
+}) async {
   final result = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => _DonorRegistrationDialog(user: user),
+    builder: (dialogContext) => _DonorRegistrationDialog(
+      user: user,
+      application: application,
+    ),
   );
   return result ?? false;
 }
 
 class _DonorRegistrationDialog extends StatefulWidget {
-  const _DonorRegistrationDialog({required this.user});
+  const _DonorRegistrationDialog({required this.user, this.application});
 
   final AppUser user;
+  final DonorApplication? application;
 
   @override
   State<_DonorRegistrationDialog> createState() =>
@@ -53,9 +60,78 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   @override
   void initState() {
     super.initState();
+    final application = widget.application;
     _bloodType = widget.user.bloodType;
     _birthDate = widget.user.birthDate;
     _weight.text = widget.user.weightKg?.toString() ?? '';
+    if (application != null && !application.isCancelled) {
+      _hasCard = application.hasExistingCard;
+      _cardNumber.text = application.cardNumber ?? '';
+      _preferredVisit = application.preferredVisit;
+      _note.text = application.note ?? '';
+    } else {
+      unawaited(_restoreSavedDraft());
+    }
+  }
+
+  Future<void> _restoreSavedDraft() async {
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    try {
+      final draft = await backend.getDonorRegistrationDraft();
+      if (!mounted || draft == null) return;
+      setState(() {
+        _hasCard = draft['hasExistingCard'] as bool?;
+        _cardNumber.text = draft['cardNumber'] as String? ?? '';
+        _note.text = draft['note'] as String? ?? '';
+        _weight.text = draft['weightKg'] as String? ?? _weight.text;
+        final bloodTypeName = draft['bloodType'] as String?;
+        if (bloodTypeName != null) {
+          _bloodType = BloodType.values.where((value) => value.name == bloodTypeName).firstOrNull;
+        }
+        final birthDate = DateTime.tryParse(draft['birthDate'] as String? ?? '');
+        final preferredVisit = DateTime.tryParse(draft['preferredVisit'] as String? ?? '');
+        _birthDate = birthDate ?? _birthDate;
+        _preferredVisit = preferredVisit;
+      });
+    } catch (error) {
+      debugPrint('Could not restore donor registration draft: $error');
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    final backend = AppRepository.supabase;
+    if (backend == null) {
+      setState(() => _error = 'Connect to the internet to securely save this draft.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final saved = await backend.saveDonorRegistrationDraft({
+        'hasExistingCard': _hasCard,
+        'cardNumber': _cardNumber.text.trim(),
+        'bloodType': _bloodType?.name,
+        'birthDate': _birthDate?.toIso8601String(),
+        'weightKg': _weight.text.trim(),
+        'preferredVisit': _preferredVisit?.toIso8601String(),
+        'note': _note.text.trim(),
+      });
+      if (!saved) throw StateError('The draft was not saved.');
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = 'Draft saved securely. You can continue later without submitting.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = 'Could not save your draft: $error';
+      });
+    }
   }
 
   @override
@@ -188,6 +264,14 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       }
     }
 
+    final backend = AppRepository.supabase;
+    if (backend != null) {
+      try {
+        await backend.deleteDonorRegistrationDraft();
+      } catch (error) {
+        debugPrint('Could not clear submitted donor registration draft: $error');
+      }
+    }
     if (!mounted) return;
     Navigator.of(context).pop(true);
   }
@@ -197,7 +281,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     final hasCard = _hasCard;
 
     return AlertDialog(
-      title: const Text('Register as a blood donor'),
+      title: Text(widget.application == null ? 'Register as a blood donor' : 'Update donor registration'),
       content: SizedBox(
         width: 540,
         child: SingleChildScrollView(
@@ -424,7 +508,12 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           onPressed: _submitting
               ? null
               : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+          child: const Text('Close'),
+        ),
+        TextButton.icon(
+          onPressed: _submitting ? null : _saveDraft,
+          icon: const Icon(Icons.save_outlined, size: 16),
+          label: const Text('Save draft'),
         ),
         FilledButton.icon(
           onPressed: _submitting ? null : _submit,
@@ -438,7 +527,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
                   ),
                 )
               : const Icon(Icons.send_outlined, size: 17),
-          label: Text(_submitting ? 'Sending…' : 'Send to chapter'),
+          label: Text(_submitting ? 'Saving…' : 'Send to chapter'),
         ),
       ],
     );
