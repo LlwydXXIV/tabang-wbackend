@@ -130,6 +130,39 @@ void main() {
           updatedAt: submittedAt,
         );
 
+    test('unknown blood type is not a blocker because chapter screening determines it', () {
+      final applicantWithoutKnownType = AppUser(
+        id: 'donor-unknown-type',
+        firstName: 'Jordan',
+        lastName: 'Santos',
+        alias: 'jordan.santos',
+        email: 'jordan@example.test',
+        phone: '09171234567',
+        barangay: 'Zone 1',
+        role: UserRole.donor,
+        birthDate: DateTime(1995, 1, 1),
+        weightKg: 60,
+        registeredOn: DateTime(2026, 1, 1),
+      );
+      final noExistingCard = DonorApplication(
+        id: 'application-no-card',
+        userId: applicantWithoutKnownType.id,
+        submittedAt: submittedAt,
+        status: DonorApplicationStatus.pending,
+        hasExistingCard: false,
+      );
+      final documents = [document('government_id')];
+
+      expect(
+        missingDonorApplicationInformation(
+          applicantWithoutKnownType,
+          noExistingCard,
+          documents: documents,
+        ),
+        isEmpty,
+      );
+    });
+
     test('an existing-card application needs its number and both identity files', () {
       final missing = missingDonorApplicationInformation(
         applicant,
