@@ -89,9 +89,8 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       _cardNumber.text = application.cardNumber ?? '';
       _preferredVisit = application.preferredVisit;
       _note.text = application.note ?? '';
-    } else {
-      unawaited(_restoreSavedDraft());
     }
+    unawaited(_restoreSavedDraft());
     unawaited(_restoreSavedDocuments());
   }
 
