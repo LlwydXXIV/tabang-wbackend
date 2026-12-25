@@ -2430,9 +2430,10 @@ class SupabaseRepository {
     double? lat,
     double? lng,
     String? note,
+    String? description,
   }) async {
     final result = await rpc.call(
-      'propose_drive',
+      'propose_drive_with_description',
       params: {
         'p_title': title,
         'p_venue': venue,
@@ -2443,9 +2444,24 @@ class SupabaseRepository {
         'p_lat': lat,
         'p_lng': lng,
         'p_note': note,
+      'p_description': description,
       },
     );
     return _bloodDriveFromRpcResult(result, 'propose_drive');
+  }
+
+  Future<BloodDrive> updateBloodDriveDescription({
+    required String driveId,
+    required String? description,
+  }) async {
+    final result = await rpc.call(
+      'update_blood_drive_description',
+      params: {
+        'p_drive_id': driveId,
+        'p_description': description,
+      },
+    );
+    return _bloodDriveFromRpcResult(result, 'update_blood_drive_description');
   }
 
   Future<BloodDrive> withdrawDriveProposal(String driveId) =>
