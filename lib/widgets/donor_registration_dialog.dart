@@ -524,9 +524,9 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
                 TextField(
                   controller: _cardNumber,
                   decoration: const InputDecoration(
-                    labelText: 'Donor card number (if you know it)',
+                    labelText: 'PRC donor card number',
                     prefixIcon: Icon(Icons.numbers_outlined, size: 18),
-                    helperText: 'Found on the front of your PRC card',
+                    helperText: 'Required when you already have a PRC donor card',
                     isDense: true,
                   ),
                 ),
@@ -542,7 +542,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
               ),
               const SizedBox(height: TabangSpace.xs),
               Text(
-                'Upload a government or school ID. A PRC donor card copy is optional. '
+                'Upload a government or school ID. If you already have a PRC donor card, upload its copy and enter the card number. '
                 'The interview, physical examination, blood typing and screening are completed at the chapter.',
                 style: TextStyle(fontSize: 11.5, height: 1.4, color: context.textMuted),
               ),
@@ -558,7 +558,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
                   context,
                   kind: 'prc_donor_card',
                   title: 'PRC donor card copy',
-                  required: false,
+                  required: true,
                 ),
               const SizedBox(height: TabangSpace.md),
               TabangDropdown<BloodType?>(
