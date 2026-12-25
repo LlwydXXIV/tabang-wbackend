@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import '../../core/app_repo.dart';
 
 import 'package:file_picker/file_picker.dart';
@@ -1400,6 +1398,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       );
       if (!context.mounted) return null;
       await _loadUsers();
+      if (!context.mounted) return uploaded;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(content: Text('Updated ${file.name}. The applicant was notified.')),
       );
