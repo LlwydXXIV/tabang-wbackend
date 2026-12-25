@@ -114,27 +114,54 @@ BEGIN
     jsonb_build_object('request_id', p_request_id)
   );
 
-  INSERT INTO public.notifications (
-    user_id, kind, title, body, entity_table, entity_id
-  ) VALUES (
-    v_request.requester_id,
-    'request'::public.notification_kind,
-    CASE
-      WHEN v_request.scheduled_for IS NOT NULL THEN 'Booked slot rejected'
-      ELSE 'Blood request rejected'
-    END,
-    v_actor_name ||
+  -- The status-change trigger has already inserted one notification. Update
+  -- that row with the reason and booked-slot context instead of creating a
+  -- duplicate alert. Keep a fallback for suspended/deleted recipient profiles
+  -- that the generic trigger intentionally skips.
+  UPDATE public.notifications
+  SET kind = 'request'::public.notification_kind,
+      title = CASE
+        WHEN v_request.scheduled_for IS NOT NULL THEN 'Booked slot rejected'
+        ELSE 'Blood request rejected'
+      END,
+      body = v_actor_name ||
+        CASE
+          WHEN v_request.scheduled_for IS NOT NULL
+            THEN ' rejected your booked slot for request '
+          ELSE ' rejected your blood request '
+        END ||
+        coalesce(v_request.legacy_id, v_request.id::text)
+        || '. Reason: ' || btrim(p_reason)
+        || '. This request is now closed and read-only. Contact the chapter if you need it reviewed again.'
+  WHERE user_id = v_request.requester_id
+    AND entity_table = 'requests'
+    AND entity_id = p_request_id
+    AND title = 'Blood request needs changes'
+    AND created_at >= transaction_timestamp();
+
+  IF NOT FOUND THEN
+    INSERT INTO public.notifications (
+      user_id, kind, title, body, entity_table, entity_id
+    ) VALUES (
+      v_request.requester_id,
+      'request'::public.notification_kind,
       CASE
-        WHEN v_request.scheduled_for IS NOT NULL
-          THEN ' rejected your booked slot for request '
-        ELSE ' rejected your blood request '
-      END ||
-      coalesce(v_request.legacy_id, v_request.id::text)
-      || '. Reason: ' || btrim(p_reason)
-      || '. This request is now closed and read-only. Contact the chapter if you need it reviewed again.',
-    'requests',
-    p_request_id
-  );
+        WHEN v_request.scheduled_for IS NOT NULL THEN 'Booked slot rejected'
+        ELSE 'Blood request rejected'
+      END,
+      v_actor_name ||
+        CASE
+          WHEN v_request.scheduled_for IS NOT NULL
+            THEN ' rejected your booked slot for request '
+          ELSE ' rejected your blood request '
+        END ||
+        coalesce(v_request.legacy_id, v_request.id::text)
+        || '. Reason: ' || btrim(p_reason)
+        || '. This request is now closed and read-only. Contact the chapter if you need it reviewed again.',
+      'requests',
+      p_request_id
+    );
+  END IF;
 
   RETURN true;
 END;
