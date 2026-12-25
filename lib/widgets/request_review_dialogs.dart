@@ -67,8 +67,17 @@ Future<void> showVerifyRequestDialog(
   }
 
   if (!context.mounted) return;
-  final canVerify = request.source != RequestSource.bloodBank ||
-      assignable.length == request.unitsNeeded;
+  final missingRequestDocuments = RequestDocuments.required
+      .where(
+        (requiredDocument) => !request.documents.any(
+          (document) =>
+              document.kind == requiredDocument && document.hasPreview,
+        ),
+      )
+      .toList(growable: false);
+  final canVerify = missingRequestDocuments.isEmpty &&
+      (request.source != RequestSource.bloodBank ||
+          assignable.length == request.unitsNeeded);
   final attachedFiles = request.documents
       .map((document) => '${document.kind}: ${document.fileName}')
       .join('\n');
@@ -174,6 +183,17 @@ Future<void> showVerifyRequestDialog(
                     currentUser: actor,
                     dense: true,
                   ),
+                  if (missingRequestDocuments.isNotEmpty) ...[
+                    const SizedBox(height: TabangSpace.sm),
+                    Text(
+                      'Verification is disabled. Missing required documents: '
+                      '${missingRequestDocuments.join(', ')}.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.orange,
+                      ),
+                    ),
+                  ],
                   if (request.scheduledFor != null) ...[
                     const SizedBox(height: TabangSpace.sm),
                     Text(
@@ -220,31 +240,34 @@ Future<void> showVerifyRequestDialog(
               onPressed: busy ? null : () => Navigator.pop(dialogContext),
               child: const Text('Cancel'),
             ),
+            TextButton.icon(
+              onPressed: busy || printingForm
+                  ? null
+                  : () {
+                      Navigator.of(dialogContext).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => TabangPdfPreviewPage(
+                            title: 'Blood request verification preview',
+                            buildBytes: () => buildTabangFormPdfBytes(
+                              title: 'Blood request verification',
+                              subtitle: 'Staff copy · Request ${request.id}',
+                              fields: verificationFields,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+              icon: const Icon(Icons.visibility_outlined, size: 16),
+              label: const Text('Preview form'),
+            ),
             Tooltip(
               message: canExportVerificationForm
                   ? 'All required request information is present.'
-                  : 'Missing information: ${missingVerificationFields.join(', ')}. Preview only.',
+                  : 'Print / Save PDF is unavailable. Missing: ${missingVerificationFields.join(', ')}.',
               child: TextButton.icon(
-                onPressed: busy || printingForm
+                onPressed: busy || printingForm || !canExportVerificationForm
                     ? null
                     : () async {
-                        if (!canExportVerificationForm) {
-                          Navigator.of(dialogContext).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => TabangPdfPreviewPage(
-                                title: 'Blood request verification preview',
-                                buildBytes: () => buildTabangFormPdfBytes(
-                                  title: 'Blood request verification',
-                                  subtitle:
-                                      'Staff copy · Request ${request.id}',
-                                  fields: verificationFields,
-                                ),
-                              ),
-                            ),
-                          );
-                          return;
-                        }
-
                         setDialogState(() => printingForm = true);
                         try {
                           await printTabangFormPdf(
@@ -270,17 +293,13 @@ Future<void> showVerifyRequestDialog(
                         }
                       },
                 icon: Icon(
-                  canExportVerificationForm
-                      ? Icons.picture_as_pdf_outlined
-                      : Icons.visibility_outlined,
+                  printingForm
+                      ? Icons.hourglass_top_outlined
+                      : Icons.picture_as_pdf_outlined,
                   size: 16,
                 ),
                 label: Text(
-                  printingForm
-                      ? 'Preparing PDF…'
-                      : canExportVerificationForm
-                      ? 'Print / Save PDF'
-                      : 'Preview only',
+                  printingForm ? 'Preparing PDF…' : 'Print / Save PDF',
                 ),
               ),
             ),
