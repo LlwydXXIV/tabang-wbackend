@@ -69,10 +69,22 @@ class _AdminShellState extends State<AdminShell> {
   String get _notificationTooltip {
     final preview = _recentNotifications
         .take(3)
-        .map((item) => '• ${item.title}')
+        .map((item) {
+          final body = item.body.trim();
+          final detail = body.isEmpty
+              ? ''
+              : '\n  ${body.length > 105 ? '${body.substring(0, 102)}…' : body}';
+          return '• ${item.title}$detail';
+        })
         .join('\n');
     if (preview.isEmpty) return 'Notifications';
     return 'Notifications · $_unreadNotificationCount unread\n$preview';
+  }
+
+  String get _messageTooltip {
+    if (_recentUnreadMessages.isEmpty) return 'Messages';
+    return 'Unread messages · $_liveUnreadCount\n'
+        '${_recentUnreadMessages.map((message) => '• $message').join('\n')}';
   }
 
   Future<void> _loadNotificationSummary() async {
@@ -295,6 +307,7 @@ class _AdminShellState extends State<AdminShell> {
   final Map<int, Widget> _pages = {};
 
   int _liveUnreadCount = 0;
+  List<String> _recentUnreadMessages = const [];
   Future<void> Function()? _detachLiveUnreadMessages;
   Future<void> Function()? _detachLiveUnreadMemberships;
   String _liveUnreadThreadIdsKey = '';
@@ -420,11 +433,20 @@ class _AdminShellState extends State<AdminShell> {
     final userId = widget.user.id;
     try {
       final threadIds = await backend.chatThreadIdsFor(userId);
-      final count = await backend.unreadChatMessageCount();
+      final unreadResults = await Future.wait<Object>([
+        backend.unreadChatMessageCount(),
+        backend.recentUnreadChatMessagePreviews(userId),
+      ]);
+      final count = unreadResults[0] as int;
+      final previews = unreadResults[1] as List<String>;
       if (!mounted || widget.user.id != userId) return;
 
-      if (_liveUnreadCount != count) {
-        setState(() => _liveUnreadCount = count);
+      if (_liveUnreadCount != count ||
+          !listEquals(_recentUnreadMessages, previews)) {
+        setState(() {
+          _liveUnreadCount = count;
+          _recentUnreadMessages = previews;
+        });
       }
 
       final sortedIds = threadIds.toList()..sort();
@@ -635,7 +657,10 @@ class _AdminShellState extends State<AdminShell> {
       active ? _destinations[index].activeIcon : _destinations[index].icon,
     );
     if (index == 2) {
-      return _UnreadBadge(count: unreadMessages, child: icon);
+      return Tooltip(
+        message: _messageTooltip,
+        child: _UnreadBadge(count: unreadMessages, child: icon),
+      );
     }
     if (index == 4) {
       return Tooltip(
