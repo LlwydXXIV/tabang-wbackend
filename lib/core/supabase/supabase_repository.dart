@@ -1651,6 +1651,38 @@ class SupabaseRepository {
         .download(storagePath);
   }
 
+  Future<bool> adminUpdateRequest({
+    required BloodRequest request,
+    required String patientAlias,
+    required BloodType bloodType,
+    required BloodComponent component,
+    required int unitsNeeded,
+    required String hospital,
+    required String barangay,
+    required RequestUrgency urgency,
+    required DateTime? scheduledFor,
+    required String? note,
+    required bool postToDonorNetwork,
+  }) async {
+    final result = await rpc.call(
+      'admin_update_request',
+      params: {
+        'p_request_id': request.id,
+        'p_patient_alias': patientAlias.trim(),
+        'p_blood_type': EnumMaps.bloodTypeToDb[bloodType],
+        'p_component': EnumMaps.bloodComponentToDb[component],
+        'p_units_needed': unitsNeeded,
+        'p_hospital': hospital.trim(),
+        'p_barangay': barangay.trim(),
+        'p_urgency': EnumMaps.requestUrgencyToDb[urgency],
+        'p_scheduled_for': scheduledFor?.toUtc().toIso8601String(),
+        'p_note': note?.trim().isEmpty == true ? null : note?.trim(),
+        'p_post_to_donor_network': postToDonorNetwork,
+      },
+    );
+    return result == true;
+  }
+
   Future<RequestDocument> replaceRequestDocument({
     required BloodRequest request,
     required String documentKind,
