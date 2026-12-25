@@ -1266,10 +1266,15 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
             ),
           ).toList(growable: false);
           final unreviewedDocuments = RequestDocuments.required.where((kind) {
-            final document = request.documents.where((item) =>
-              item.kind == kind && item.hasPreview,
-            ).firstOrNull;
-            return document == null || !reviewedDocumentKeys.contains(documentKey(document));
+            RequestDocument? document;
+            for (final candidate in request.documents) {
+              if (candidate.kind == kind && candidate.hasPreview) {
+                document = candidate;
+                break;
+              }
+            }
+            return document == null ||
+                !reviewedDocumentKeys.contains(documentKey(document));
           }).toList(growable: false);
           final readyForExport = missingFields.isEmpty &&
               missingDocuments.isEmpty &&
