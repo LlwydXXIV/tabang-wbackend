@@ -1049,6 +1049,14 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  Future<bool> requestSuspensionReview({String? message}) async {
+    final result = await rpc.call(
+      'request_suspension_review',
+      params: {'p_message': message},
+    );
+    return result == true;
+  }
+
   Future<List<AppNotification>> notificationsForUser(
     String userId, {
     int? limit,
