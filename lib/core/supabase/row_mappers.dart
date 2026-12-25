@@ -144,6 +144,7 @@ class RowMappers {
               .toList(growable: false) ??
           const [],
       staffNote: row['staff_note'] as String?,
+      cancelledAt: _dt(row['cancelled_at']),
     );
   }
 
