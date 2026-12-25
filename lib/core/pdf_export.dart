@@ -7,6 +7,31 @@ import 'package:pdfrx/pdfrx.dart' as pdfrx;
 
 import 'models.dart';
 
+Future<pw.ThemeData>? _tabangPdfThemeFuture;
+Future<void>? _pdfrxInitialization;
+
+Future<pw.ThemeData> _loadTabangPdfTheme() {
+  return _tabangPdfThemeFuture ??= _buildTabangPdfTheme();
+}
+
+Future<pw.ThemeData> _buildTabangPdfTheme() async {
+  try {
+    final fonts = await Future.wait([
+      PdfGoogleFonts.notoSansRegular(),
+      PdfGoogleFonts.notoSansBold(),
+    ]);
+    return pw.ThemeData.withFont(base: fonts[0], bold: fonts[1]);
+  } catch (_) {
+    // Keep PDF generation available offline; the embedded Noto Sans fonts are
+    // used whenever the Google Fonts fetch succeeds.
+    return pw.ThemeData.base();
+  }
+}
+
+Future<void> _ensurePdfrxInitialized() {
+  return _pdfrxInitialization ??= pdfrx.pdfrxFlutterInitialize();
+}
+
 /// A label/value pair in a printable TABANG form.
 class TabangPdfField {
   const TabangPdfField(
@@ -46,6 +71,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
 
   document.addPage(
     pw.MultiPage(
+      theme: await _loadTabangPdfTheme(),
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.fromLTRB(38, 42, 38, 42),
       maxPages: 100,
@@ -447,7 +473,7 @@ Future<Uint8List> mergeTabangPdfPacket({
   required Uint8List coverPdf,
   required List<Uint8List> attachmentPdfs,
 }) async {
-  await pdfrx.pdfrxFlutterInitialize();
+  await _ensurePdfrxInitialized();
   final sources = <pdfrx.PdfDocument>[];
   pdfrx.PdfDocument? output;
   try {
