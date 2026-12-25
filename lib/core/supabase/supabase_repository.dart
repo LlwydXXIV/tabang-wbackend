@@ -986,6 +986,30 @@ class SupabaseRepository {
         .remove([document.storagePath]);
   }
 
+  Future<bool> adminUpdateDonorApplication({
+    required String applicationId,
+    required bool hasExistingCard,
+    required String? cardNumber,
+    required DateTime? preferredVisit,
+    required String? note,
+    required String? staffNote,
+  }) async {
+    final result = await rpc.call(
+      'admin_update_donor_application',
+      params: {
+        'p_application_id': applicationId,
+        'p_has_existing_card': hasExistingCard,
+        'p_card_number': cardNumber,
+        'p_preferred_visit': preferredVisit == null
+            ? null
+            : preferredVisit.toIso8601String().split('T').first,
+        'p_note': note,
+        'p_staff_note': staffNote,
+      },
+    );
+    return result == true;
+  }
+
   Future<bool> cancelDonorApplication(String applicationId) async {
     final result = await rpc.call(
       'cancel_donor_application',
