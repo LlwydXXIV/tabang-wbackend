@@ -1016,7 +1016,6 @@ class _UserManagementPageState extends State<UserManagementPage> {
                   DonorApplicationStatus.documentsRequested => Tone.info,
                   DonorApplicationStatus.verified => Tone.success,
                   DonorApplicationStatus.rejected => Tone.danger,
-                  DonorApplicationStatus.cancelled => Tone.neutral,
                 },
                 dense: true,
               ),
