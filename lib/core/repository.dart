@@ -878,11 +878,29 @@ class TabangRepository {
       _donorApplications
           .where(
             (a) =>
-                a.status == DonorApplicationStatus.pending ||
-                a.status == DonorApplicationStatus.documentsRequested,
+                !a.isCancelled &&
+                (a.status == DonorApplicationStatus.pending ||
+                    a.status == DonorApplicationStatus.documentsRequested),
           )
           .toList(growable: false)
         ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+
+  /// The applicant can withdraw only an unapproved registration.
+  bool cancelDonorApplication(String userId) {
+    final index = _donorApplications.lastIndexWhere(
+      (application) =>
+          application.userId == userId &&
+          !application.isCancelled &&
+          (application.status == DonorApplicationStatus.pending ||
+              application.status == DonorApplicationStatus.documentsRequested),
+    );
+    if (index < 0) return false;
+    _donorApplications[index] = _donorApplications[index].copyWith(
+      cancelledAt: DateTime.now(),
+    );
+    _notify();
+    return true;
+  }
 
   /// Register interest in becoming a volunteer donor.
   ///
