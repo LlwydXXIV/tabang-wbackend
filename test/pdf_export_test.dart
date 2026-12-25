@@ -59,6 +59,22 @@ void main() {
       expect(missingRequiredTabangPdfFields(bloodUnitPdfFields(unit)), isEmpty);
     });
 
+    test('unassigned storage locations block inventory PDF export', () {
+      final unassignedUnit = BloodUnit(
+        barcode: 'TAB-UNASSIGNED',
+        bloodType: BloodType.oPos,
+        component: BloodComponent.packedRbc,
+        storageBay: 'Unassigned',
+        status: UnitStatus.available,
+        collectedOn: DateTime(2026, 12, 1),
+        expiresOn: DateTime(2027, 1, 1),
+      );
+      expect(
+        missingRequiredTabangPdfFields(bloodUnitPdfFields(unassignedUnit)),
+        contains('Storage location'),
+      );
+    });
+
     test('expired units export as Expired even if stored status is Available', () {
       final expiredUnit = BloodUnit(
         barcode: 'TAB-EXPIRED',
