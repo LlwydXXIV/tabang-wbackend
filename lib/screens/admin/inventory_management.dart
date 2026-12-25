@@ -293,7 +293,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       if (!mounted) return;
       final raw = error.toString();
       final message = raw.contains('unit_expired')
-          ? 'Expired stock cannot be dispatched or returned to Available. Quarantined status remains available for review.'
+          ? 'Expired blood units are locked and cannot be edited or reclassified.'
           : raw.contains('release_reservation_first')
           ? 'Release this unit reservation before changing its status.'
           : raw.contains('staff_only')
@@ -625,7 +625,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   Widget _buildUnitCard(BuildContext context, BloodUnit unit, DateTime now) {
     final days = unit.daysUntilExpiry(now);
     final effective = unit.effectiveStatus(now);
-    final expired = unit.isExpiredAt(now);
+    final expired = effective == UnitStatus.expired;
     final expiring = !expired && days >= 0 && days <= 5 && unit.isUsableAt(now);
     final holder = unit.reservedBy == null
         ? null
@@ -636,7 +636,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         ? 0.0
         : (remaining.inMinutes / total.inMinutes).clamp(0.0, 1.0).toDouble();
 
-    final menu = unit.isExpiredAt(now)
+    final menu = expired
         ? const Tooltip(
             message: 'Expired units are locked and cannot be edited',
             child: Icon(
@@ -881,7 +881,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           ),
           if (widget.currentUser.role.canManageInventory &&
               unit.reservedBy != null &&
-              !unit.isExpiredAt(now))
+              !expired)
             TextButton(
               onPressed: () async {
                 try {
