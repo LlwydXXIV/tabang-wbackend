@@ -21,6 +21,7 @@ import 'admin_messages_page.dart';
 import 'admin_overview.dart';
 import 'operations_workspace_page.dart';
 import 'user_management_page.dart';
+import '../shared/user_notifications_page.dart';
 
 /// Navigation shell for clinical staff and administrators.
 class AdminShell extends StatefulWidget {
@@ -59,6 +60,72 @@ class _AdminShellState extends State<AdminShell> {
   final TabangRepository _repo = TabangRepository.instance;
 
   int _index = 0;
+  int _unreadNotificationCount = 0;
+  List<AppNotification> _recentNotifications = const [];
+  Future<void> Function()? _detachNotifications;
+  bool _notificationLoadInFlight = false;
+  bool _notificationReloadQueued = false;
+
+  String get _notificationTooltip {
+    final preview = _recentNotifications
+        .take(3)
+        .map((item) => '• ${item.title}')
+        .join('\n');
+    if (preview.isEmpty) return 'Notifications';
+    return 'Notifications · $_unreadNotificationCount unread\n$preview';
+  }
+
+  Future<void> _loadNotificationSummary() async {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    if (_notificationLoadInFlight) {
+      _notificationReloadQueued = true;
+      return;
+    }
+    _notificationLoadInFlight = true;
+    final userId = widget.user.id;
+    try {
+      final items = await backend.notificationsForUser(userId);
+      if (!mounted || widget.user.id != userId) return;
+      setState(() {
+        _unreadNotificationCount = items.where((item) => !item.isRead).length;
+        _recentNotifications = items.take(3).toList(growable: false);
+      });
+    } catch (error) {
+      debugPrint('Could not refresh notification badge: $error');
+    } finally {
+      _notificationLoadInFlight = false;
+      if (mounted && _notificationReloadQueued) {
+        _notificationReloadQueued = false;
+        unawaited(_loadNotificationSummary());
+      }
+    }
+  }
+
+  void _watchNotifications() {
+    final previous = _detachNotifications;
+    _detachNotifications = null;
+    if (previous != null) unawaited(previous());
+    _unreadNotificationCount = 0;
+    _recentNotifications = const [];
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    final userId = widget.user.id;
+    try {
+      _detachNotifications = backend.listenToNotifications(
+        userId: userId,
+        channelKey: 'admin-shell:$userId:${identityHashCode(this)}',
+        onChange: () {
+          if (mounted) unawaited(_loadNotificationSummary());
+        },
+      );
+      unawaited(_loadNotificationSummary());
+    } catch (error) {
+      debugPrint('Could not subscribe to notification badge: $error');
+    }
+  }
 
   /// Mirrors [AdminShell.railPinned] when the shell is embedded without a
   /// preference owner.
@@ -238,6 +305,7 @@ class _AdminShellState extends State<AdminShell> {
       _listenToLiveUnreadMemberships();
       unawaited(_loadLiveUnreadCount());
     }
+    _watchNotifications();
     _index = readAppSessionInt(_navigationStorageKey) ?? 0;
     if (_index < 0 || _index >= _destinations.length) _index = 0;
     _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
@@ -286,6 +354,9 @@ class _AdminShellState extends State<AdminShell> {
     final detachMemberships = _detachLiveUnreadMemberships;
     _detachLiveUnreadMemberships = null;
     if (detachMemberships != null) unawaited(detachMemberships());
+    final detachNotifications = _detachNotifications;
+    _detachNotifications = null;
+    if (detachNotifications != null) unawaited(detachNotifications());
     _navScroll.dispose();
     super.dispose();
   }
@@ -388,6 +459,7 @@ class _AdminShellState extends State<AdminShell> {
 
     if (!identical(oldWidget.user, widget.user)) {
       if (oldWidget.user.id != widget.user.id) {
+        _watchNotifications();
         if (AppRepository.isLive) {
           final detachMessages = _detachLiveUnreadMessages;
           _detachLiveUnreadMessages = null;
@@ -522,10 +594,11 @@ class _AdminShellState extends State<AdminShell> {
     // Moderation is a tab inside Users, so staff warn or suspend an account
     // where they see it instead of in a second sidebar destination.
     _Destination('Users', Icons.people_outline, Icons.people),
+    _Destination('Notifications', Icons.notifications_none, Icons.notifications),
   ];
 
   /// Bottom-bar slots on phones and small tablets.
-  static const _phoneIndices = <int>[0, 1, 2, 3];
+  static const _phoneIndices = <int>[0, 1, 2, 3, 4];
 
   /// Repository "new activity" surface behind each destination. Messages keep
   /// their own unread counter instead.
@@ -550,6 +623,7 @@ class _AdminShellState extends State<AdminShell> {
     int index, {
     required bool active,
     required int unreadMessages,
+    required int unreadNotifications,
     required Set<int> newIndices,
   }) {
     final icon = Icon(
@@ -557,6 +631,12 @@ class _AdminShellState extends State<AdminShell> {
     );
     if (index == 2) {
       return _UnreadBadge(count: unreadMessages, child: icon);
+    }
+    if (index == 4) {
+      return Tooltip(
+        message: _notificationTooltip,
+        child: _UnreadBadge(count: unreadNotifications, child: icon),
+      );
     }
     if (newIndices.contains(index)) return _NewDot(child: icon);
     return icon;
@@ -576,6 +656,7 @@ class _AdminShellState extends State<AdminShell> {
     // The inset changes on pin/slim changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 232.0 : 68.0;
     final unreadMessages = _repoUnreadCount;
+    final unreadNotifications = _unreadNotificationCount;
     final newIndices = _newIndices;
 
     // Isolate expensive page painting from shell chrome and rail animation.
@@ -659,12 +740,14 @@ class _AdminShellState extends State<AdminShell> {
                                         index,
                                         active: false,
                                         unreadMessages: unreadMessages,
+                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       selectedIcon: _destinationIcon(
                                         index,
                                         active: true,
                                         unreadMessages: unreadMessages,
+                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       label: _destinations[index].label,
@@ -793,6 +876,8 @@ class _AdminShellState extends State<AdminShell> {
           currentUser: widget.user,
           onOpenMessages: (threadId) => _openMessages(threadId: threadId),
         );
+      case 4:
+        return UserNotificationsPage(user: widget.user);
       default:
         return AdminOverviewPage(
           user: widget.user,
