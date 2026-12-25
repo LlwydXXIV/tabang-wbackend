@@ -251,11 +251,28 @@ class _AdminShellState extends State<AdminShell> {
       // clear otherwise.
       _repo.markTabSeen(widget.user.id, 'overview');
       var user = _repo.userById(widget.user.id) ?? widget.user;
-      if (!user.onboardingCompleted) {
+      var authoritativeProfileLoaded = !AppRepository.isLive;
+      if (AppRepository.isLive) {
+        try {
+          final refreshed = await AppRepository.supabase?.fetchProfile();
+          if (!mounted) return;
+          if (refreshed != null) {
+            user = refreshed;
+            authoritativeProfileLoaded = true;
+          }
+        } catch (error) {
+          // Never open onboarding or warning dialogs from a stale cached
+          // profile when the live account status could not be verified.
+          debugPrint('Could not verify account before startup dialogs: $error');
+        }
+      }
+      if (!mounted || user.status == AccountStatus.suspended) return;
+      if (authoritativeProfileLoaded && !user.onboardingCompleted) {
         await showWelcomeGuide(context, user);
         if (!mounted) return;
         user = _repo.userById(widget.user.id) ?? user;
       }
+      if (!mounted || user.status == AccountStatus.suspended) return;
       await showSignInWarningReminder(context, user: user);
     });
   }
