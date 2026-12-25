@@ -126,6 +126,7 @@ class OperationsMapPage extends StatefulWidget {
 class _OperationsMapPageState extends State<OperationsMapPage> {
   final TabangRepository _repo = TabangRepository.instance;
   final MapController _mapController = MapController();
+  final Map<String, Set<String>> _reviewedRequestDocumentKeys = {};
 
   bool _liveLoading = false;
   String? _liveError;
@@ -1158,7 +1159,10 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final reviewedDocumentKeys = <String>{};
+        final reviewedDocumentKeys = _reviewedRequestDocumentKeys.putIfAbsent(
+          request.id,
+          () => <String>{},
+        );
 
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
