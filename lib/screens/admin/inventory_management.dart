@@ -807,6 +807,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   }
 
   void _showUnitDetails(BuildContext context, BloodUnit unit, DateTime now) {
+    final expired = unit.isExpiredAt(now);
     final effective = unit.effectiveStatus(now);
     final holder = unit.reservedBy == null
         ? null
@@ -907,7 +908,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               child: const Text('Release to stock'),
             ),
           if (widget.currentUser.role.canManageInventory &&
-              unit.reservedBy == null)
+              unit.reservedBy == null &&
+              !expired)
             TextButton(
               onPressed: () async {
                 try {
