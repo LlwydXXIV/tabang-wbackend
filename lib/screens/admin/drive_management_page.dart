@@ -786,6 +786,50 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
     }
   }
 
+  Future<void> _removeThumbnail(BloodDrive drive) async {
+    if (!_canManageThumbnails ||
+        drive.photoAsset == null ||
+        _busyDriveIds.contains(drive.id)) {
+      return;
+    }
+
+    final confirmed = await confirmAction(
+      context,
+      title: 'Remove drive thumbnail?',
+      message: 'The drive will remain listed, but its image will be removed.',
+      confirmLabel: 'Remove image',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busyDriveIds.add(drive.id));
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The connected drive service is unavailable.');
+      }
+      final oldPath = drive.photoAsset!;
+      final cleared = await backend.clearBloodDriveThumbnail(drive.id);
+      if (!cleared) throw StateError('The thumbnail was not changed.');
+      try {
+        await backend.removeBloodDriveThumbnail(oldPath);
+      } catch (cleanupError) {
+        debugPrint('Could not remove the old drive image from storage: $cleanupError');
+      }
+      await _loadLiveDrives(showLoading: false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Thumbnail removed from "${drive.title}".')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not remove drive thumbnail: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busyDriveIds.remove(drive.id));
+    }
+  }
+
   Future<void> _approve(BloodDrive drive) async {
     if (!_isAdmin || _busyDriveIds.contains(drive.id)) return;
     final approvalDraft = await showDialog<_DriveApprovalDraft>(
@@ -1137,16 +1181,33 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   Future<void> _openAddDrive() {
     return showDialog<void>(
       context: context,
-      builder: (dialogContext) => _AddDriveDialog(onSubmit: _submitDriveDraft),
+      builder: (dialogContext) => _AddDriveDialog(
+        onSubmit: _submitDriveDraft,
+        adminPublishing: _isAdmin,
+      ),
     );
   }
 
   Future<bool> _submitDriveDraft(_DriveDraft draft) async {
     if (!mounted || _submittingProposal) return false;
+
+    if (_isAdmin) {
+      final confirmed = await confirmAction(
+        context,
+        title: 'Upload this blood drive?',
+        message:
+            'This drive will be published directly to recipient and donor Home pages. Confirm that the details and thumbnail preview are correct.',
+        confirmLabel: 'Upload and publish',
+      );
+      if (!confirmed || !mounted) return false;
+    }
+
     if (_liveMode &&
         !await showInternetRequiredDialog(
           context,
-          action: 'submit a blood-drive proposal for approval',
+          action: _isAdmin
+              ? 'upload and publish a blood drive'
+              : 'submit a blood-drive proposal for admin approval',
         )) {
       return false;
     }
@@ -1185,7 +1246,47 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       if (submittedDrive == null || !mounted) return false;
 
       var thumbnailWarning = false;
-      if (_liveMode && draft.thumbnailBytes != null) {
+      if (_liveMode && _isAdmin) {
+        String? uploadedPath;
+        try {
+          final backend = AppRepository.supabase;
+          if (backend == null) throw StateError('Supabase is unavailable.');
+          if (draft.thumbnailBytes != null) {
+            uploadedPath = await backend.uploadBloodDriveThumbnail(
+              driveId: submittedDrive.id,
+              bytes: draft.thumbnailBytes!,
+              extension: draft.thumbnailExtension!,
+            );
+          }
+          await backend.approveDrive(
+            submittedDrive.id,
+            photoPath: uploadedPath,
+          );
+        } catch (error, stackTrace) {
+          debugPrint('Could not publish admin-created blood drive: $error');
+          debugPrintStack(stackTrace: stackTrace);
+          if (uploadedPath != null) {
+            try {
+              await AppRepository.supabase?.removeBloodDriveThumbnail(uploadedPath);
+            } catch (cleanupError) {
+              debugPrint('Could not clean up uncommitted drive image: $cleanupError');
+            }
+          }
+          try {
+            await backend.withdrawDriveProposal(submittedDrive.id);
+          } catch (cleanupError) {
+            debugPrint('Could not withdraw failed admin-created drive: $cleanupError');
+          }
+          rethrow;
+        }
+      } else if (!_liveMode && _isAdmin) {
+        if (!_repo.approveDrive(
+          submittedDrive.id,
+          actorId: widget.currentUser.id,
+        )) {
+          throw StateError('The admin-created drive could not be published.');
+        }
+      } else if (_liveMode && draft.thumbnailBytes != null) {
         String? uploadedPath;
         try {
           final backend = AppRepository.supabase;
@@ -1200,14 +1301,14 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
             photoPath: uploadedPath,
           );
         } catch (error, stackTrace) {
-          debugPrint('Could not attach new-drive thumbnail: $error');
+          debugPrint('Could not attach proposed-drive thumbnail: $error');
           debugPrintStack(stackTrace: stackTrace);
           thumbnailWarning = true;
           if (uploadedPath != null) {
             try {
               await AppRepository.supabase?.removeBloodDriveThumbnail(uploadedPath);
             } catch (cleanupError) {
-              debugPrint('Could not clean up new-drive thumbnail: $cleanupError');
+              debugPrint('Could not clean up proposed-drive thumbnail: $cleanupError');
             }
           }
         }
@@ -1220,19 +1321,28 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
       _report(
         context,
-        '${submittedDrive.title} was sent for approval.'
-            '${thumbnailWarning ? ' The drive was saved, but its thumbnail could not be attached.' : ''}',
+        _isAdmin
+            ? '${submittedDrive.title} was published directly to the recipient and donor Home pages.'
+                '${thumbnailWarning ? ' The drive was published, but its thumbnail could not be attached.' : ''}'
+            : '${submittedDrive.title} was sent for admin approval.'
+                '${thumbnailWarning ? ' The proposal was saved, but its thumbnail could not be attached.' : ''}',
         undo: () => _runDriveAction(
           drive: submittedDrive,
-          operation: 'withdraw this proposal',
-          liveAction: (supabase) =>
-              supabase.withdrawDriveProposal(submittedDrive.id),
-          demoAction: () => _repo.withdrawDriveProposal(
-            submittedDrive.id,
-            actorId: widget.currentUser.id,
-          ),
+          operation: _isAdmin ? 'unpublish this drive' : 'withdraw this proposal',
+          liveAction: (supabase) => _isAdmin
+              ? supabase.undoDriveApproval(submittedDrive.id)
+              : supabase.withdrawDriveProposal(submittedDrive.id),
+          demoAction: () => _isAdmin
+              ? _repo.undoDriveApproval(
+                  submittedDrive.id,
+                  actorId: widget.currentUser.id,
+                )
+              : _repo.withdrawDriveProposal(
+                  submittedDrive.id,
+                  actorId: widget.currentUser.id,
+                ),
         ),
-        undone: 'Proposal withdrawn.',
+        undone: _isAdmin ? 'Drive unpublished.' : 'Proposal withdrawn.',
       );
       return true;
     } catch (error, stackTrace) {
@@ -1507,10 +1617,14 @@ class _DriveDraft {
 
 /// Venue, barangay, window, thumbnail and headcount for a proposed drive.
 class _AddDriveDialog extends StatefulWidget {
-  const _AddDriveDialog({required this.onSubmit});
+  const _AddDriveDialog({
+    required this.onSubmit,
+    required this.adminPublishing,
+  });
 
   /// Returns true when the drive was accepted, so the dialog can close.
   final Future<bool> Function(_DriveDraft draft) onSubmit;
+  final bool adminPublishing;
 
   @override
   State<_AddDriveDialog> createState() => _AddDriveDialogState();
@@ -1629,8 +1743,9 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'The drive is sent to the chapter admin for approval before '
-                  'donors see it.',
+                  widget.adminPublishing
+                      ? 'Your upload will publish this drive directly to recipient and donor Home pages.'
+                      : 'Your proposal will be sent to a chapter admin for approval before donors see it.',
                   style: TextStyle(fontSize: 12.5, color: context.textMuted),
                 ),
                 const SizedBox(height: TabangSpace.md),
