@@ -339,6 +339,14 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               ],
             ),
             _driveFacts(context, drive),
+            if (drive.description?.trim().isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(top: TabangSpace.xs),
+                child: Text(
+                  drive.description!,
+                  style: TextStyle(fontSize: 12, height: 1.4, color: context.textMuted),
+                ),
+              ),
             if (proposer != null)
               Text(
                 'Proposed by ${proposer.alias}',
@@ -368,13 +376,23 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                     'An admin must approve this before it is published.',
                     style: TextStyle(fontSize: 11.5, color: context.textMuted),
                   ),
-                if (_canPropose || drive.proposedById == widget.currentUser.id)
-                  TextButton(
-                    onPressed: busy ? null : () => _withdraw(drive),
-                    child: const Text('Withdraw'),
+                if (_canManageThumbnails)
+                  TextButton.icon(
+                    onPressed: busy ? null : () => _editDriveDescription(drive),
+                    icon: const Icon(Icons.edit_outlined, size: 15),
+                    label: const Text('Edit description'),
                   ),
+
               ],
             ),
+            if (!_isAdmin && (_canPropose || drive.proposedById == widget.currentUser.id))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: busy ? null : () => _withdraw(drive),
+                  child: const Text('Withdraw'),
+                ),
+              ),
           ],
         ),
       ),
@@ -402,12 +420,26 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               ],
             ),
             _driveFacts(context, drive),
+            if (drive.description?.trim().isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(top: TabangSpace.xs),
+                child: Text(
+                  drive.description!,
+                  style: TextStyle(fontSize: 12, height: 1.4, color: context.textMuted),
+                ),
+              ),
             if (_canManageThumbnails || _isAdmin) ...[
               const SizedBox(height: TabangSpace.sm),
               Wrap(
                 spacing: TabangSpace.sm,
                 runSpacing: TabangSpace.sm,
                 children: [
+                  if (_canManageThumbnails)
+                    TextButton.icon(
+                      onPressed: busy ? null : () => _editDriveDescription(drive),
+                      icon: const Icon(Icons.edit_outlined, size: 15),
+                      label: const Text('Edit description'),
+                    ),
                   if (_isAdmin)
                     TextButton.icon(
                       onPressed: busy ? null : () => _cancel(drive),
@@ -765,6 +797,63 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
       );
     } finally {
       if (mounted) setState(() => _busyDriveIds.remove(drive.id));
+    }
+  }
+
+  Future<void> _editDriveDescription(BloodDrive drive) async {
+    final controller = TextEditingController(text: drive.description ?? '');
+    final next = await showDialog<String?>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit drive description'),
+        content: SizedBox(
+          width: 440,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 2000,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, ''),
+            child: const Text('Clear'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null || !mounted) return;
+    final ok = await _runDriveAction(
+      drive: drive,
+      operation: 'update this drive description',
+      liveAction: (supabase) => supabase.updateBloodDriveDescription(
+        driveId: drive.id,
+        description: next.isEmpty ? null : next,
+      ),
+      demoAction: () => _repo.updateBloodDriveDescription(
+        drive.id,
+        actorId: widget.currentUser.id,
+        description: next.isEmpty ? null : next,
+      ),
+    );
+    if (ok == true && mounted) {
+      _report(context, next.isEmpty ? 'Drive description cleared.' : 'Drive description updated.');
     }
   }
 
@@ -1209,6 +1298,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
           lat: draft.lat,
           lng: draft.lng,
           note: draft.note,
+          description: draft.description,
         );
       } else {
         drive = _repo.proposeBloodDrive(
@@ -1222,6 +1312,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
           lat: draft.lat,
           lng: draft.lng,
           note: draft.note,
+          description: draft.description,
         );
       }
       final submittedDrive = drive;
@@ -1439,7 +1530,7 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
                 'Approving publishes this drive to the donor Home page and map.',
                 style: TextStyle(fontSize: 12.5, color: context.textMuted),
               ),
-              if (widget.allowThumbnail) ...[
+              if (widget.allowThumbnail && widget.drive.photoAsset == null) ...[
                 const SizedBox(height: TabangSpace.lg),
                 Text(
                   'Event thumbnail (optional)',
@@ -1531,6 +1622,12 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
                     ),
                   ),
                 ],
+              ] else if (widget.drive.photoAsset != null) ...[
+                const SizedBox(height: TabangSpace.md),
+                Text(
+                  'A thumbnail has already been uploaded for this proposal. It will be kept when the drive is approved.',
+                  style: TextStyle(fontSize: 11.5, color: context.textMuted),
+                ),
               ] else ...[
                 const SizedBox(height: TabangSpace.md),
                 Text(
@@ -1575,6 +1672,7 @@ class _DriveDraft {
     this.lat,
     this.lng,
     this.note,
+    this.description,
     this.thumbnailBytes,
     this.thumbnailExtension,
     this.thumbnailName,
@@ -1592,6 +1690,7 @@ class _DriveDraft {
   final double? lat;
   final double? lng;
   final String? note;
+  final String? description;
   final Uint8List? thumbnailBytes;
   final String? thumbnailExtension;
   final String? thumbnailName;
@@ -1618,6 +1717,7 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
   final _venue = TextEditingController();
   final _donors = TextEditingController(text: '60');
   final _note = TextEditingController();
+  final _description = TextEditingController();
   bool _submitting = false;
   String? _submitError;
 
@@ -1694,6 +1794,7 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
     _venue.dispose();
     _donors.dispose();
     _note.dispose();
+    _description.dispose();
     super.dispose();
   }
 
@@ -1948,6 +2049,18 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                 ),
                 const SizedBox(height: TabangSpace.sm),
                 TextFormField(
+                  controller: _description,
+                  maxLines: 4,
+                  maxLength: 2000,
+                  decoration: const InputDecoration(
+                    labelText: 'Drive description (optional)',
+                    hintText: 'What is happening at this blood drive?',
+                    alignLabelWithHint: true,
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: TabangSpace.sm),
+                TextFormField(
                   controller: _note,
                   maxLines: 2,
                   decoration: const InputDecoration(
@@ -1997,6 +2110,7 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                             ? null
                             : DigosVectorMap.fromMapFrame(_pin!).longitude,
                         note: _note.text,
+                        description: _description.text.trim(),
                         thumbnailBytes: _thumbnailBytes,
                         thumbnailExtension: _thumbnailExtension,
                         thumbnailName: _thumbnailName,
