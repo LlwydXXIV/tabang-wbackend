@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/pdf_export.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -23,7 +24,8 @@ enum _SlotFilter {
   all('All slots'),
   awaiting('Awaiting verification'),
   confirmed('Slot confirmed'),
-  fulfilled('Fulfilled');
+  fulfilled('Fulfilled'),
+  rejected('Rejected / cancelled');
 
   const _SlotFilter(this.label);
   final String label;
@@ -229,10 +231,12 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       case _SlotFilter.awaiting:
         return request.isAwaitingReview;
       case _SlotFilter.confirmed:
-        return !request.isAwaitingReview &&
-            request.status != RequestStatus.fulfilled;
+        return request.isBookedSlotConfirmed;
       case _SlotFilter.fulfilled:
         return request.status == RequestStatus.fulfilled;
+      case _SlotFilter.rejected:
+        return request.status == RequestStatus.rejected ||
+            request.status == RequestStatus.cancelled;
     }
   }
 
@@ -260,6 +264,74 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   Future<void> _reloadLiveInventory() async {
     await widget.onRequestChanged?.call();
+  }
+
+  Widget _inventoryExportButton(
+    BuildContext context, {
+    required String title,
+    required String fileName,
+    required List<List<TabangPdfField>> records,
+  }) {
+    final missing = records
+        .expand(missingRequiredTabangPdfFields)
+        .toSet()
+        .toList(growable: false);
+    final canExport = records.isNotEmpty && missing.isEmpty;
+    final message = records.isEmpty
+        ? 'There are no records to export.'
+        : missing.isEmpty
+        ? 'All required information is present.'
+        : 'Print / Save PDF is disabled. Missing: ${missing.join(', ')}.';
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Tooltip(
+        message: message,
+        child: OutlinedButton.icon(
+          onPressed: canExport
+              ? () => _printInventoryRecords(
+                    context,
+                    title: title,
+                    fileName: fileName,
+                    records: records,
+                  )
+              : null,
+          icon: const Icon(Icons.print_outlined, size: 16),
+          label: const Text('Print / Save PDF'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _printInventoryRecords(
+    BuildContext context, {
+    required String title,
+    required String fileName,
+    required List<List<TabangPdfField>> records,
+  }) async {
+    final fields = <TabangPdfField>[];
+    for (var index = 0; index < records.length; index++) {
+      fields.add(
+        TabangPdfField(
+          'Record',
+          '${index + 1} of ${records.length}',
+          requiredForExport: false,
+        ),
+      );
+      fields.addAll(records[index]);
+    }
+    try {
+      await printTabangFormPdf(
+        title: title,
+        subtitle: 'Staff inventory register · ${records.length} records',
+        fileName: fileName,
+        fields: fields,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not prepare PDF: $error')),
+      );
+    }
   }
 
   Future<void> _changeUnitStatus(BloodUnit unit, UnitStatus status) async {
@@ -397,7 +469,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         ? (widget.liveRequests?.length ?? 0)
         : _repo.requests.length;
     final liveSlots = (widget.liveRequests ?? const <BloodRequest>[])
-        .where((request) => request.scheduledFor != null && request.isAwaitingReview)
+        .where((request) => request.scheduledFor != null)
         .length;
 
     return SingleChildScrollView(
@@ -414,7 +486,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
             context,
             2,
             'Booked slots',
-            AppRepository.isLive ? liveSlots : _repo.pendingScheduledRequests.length,
+            AppRepository.isLive ? liveSlots : _repo.scheduledRequests.length,
           ),
           const SizedBox(width: TabangSpace.sm),
           _tabButton(
@@ -494,6 +566,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _inventoryExportButton(
+          context,
+          title: 'Blood unit inventory',
+          fileName: 'tabang-blood-unit-inventory.pdf',
+          records: units.map(bloodUnitPdfFields).toList(growable: false),
+        ),
+        const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
           filters: [
             TabangDropdown<BloodType?>(
@@ -987,6 +1066,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _inventoryExportButton(
+          context,
+          title: 'Blood request register',
+          fileName: 'tabang-blood-requests.pdf',
+          records: requests.map(bloodRequestPdfFields).toList(growable: false),
+        ),
+        const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
           filters: [
             _bloodTypeDropdown(
@@ -1703,6 +1789,13 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _inventoryExportButton(
+          context,
+          title: 'Booked blood-bank slots',
+          fileName: 'tabang-booked-slots.pdf',
+          records: requests.map(bookedSlotPdfFields).toList(growable: false),
+        ),
+        const SizedBox(height: TabangSpace.sm),
         TabangFilterBar(
           filters: [
             _bloodTypeDropdown(
@@ -1738,11 +1831,10 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         const SizedBox(height: TabangSpace.md),
         Text(
           pending == 0
-              ? 'All booked slots are confirmed. Staff verify a request and '
-                    'its slot together.'
+              ? 'No booked slots are awaiting verification. Only verified '
+                    'and opened requests count as confirmed.'
               : '$pending booked slot${pending == 1 ? '' : 's'} still need '
-                    'verification. Opening a request confirms both its files '
-                    'and its slot.',
+                    'verification. Rejected and cancelled slots remain closed.',
           style: TextStyle(fontSize: 12, height: 1.5, color: context.textMuted),
         ),
         if (fulfilled > 0) ...[
@@ -1784,12 +1876,18 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final requester = _userById(request.requesterId);
     final pending = request.isAwaitingReview;
     final fulfilled = request.status == RequestStatus.fulfilled;
+    final rejected = request.status == RequestStatus.rejected;
+    final cancelled = request.status == RequestStatus.cancelled;
     final canAct = widget.currentUser.role.canFulfillRequests;
     final (label, tone) = fulfilled
         ? ('Fulfilled', Tone.success)
         : pending
         ? ('Awaiting verification', Tone.warning)
-        : ('Slot confirmed', Tone.success);
+        : request.isBookedSlotConfirmed
+        ? ('Slot confirmed', Tone.success)
+        : rejected
+        ? ('Rejected', Tone.danger)
+        : ('Cancelled', Tone.neutral);
     return SurfaceCard(
       onTap: () => _showRequestDetails(context, request),
       child: Column(
@@ -1858,7 +1956,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               ),
             ],
           ),
-          if (canAct) ...[
+          if (canAct && !rejected && !cancelled) ...[
             const SizedBox(height: TabangSpace.sm),
             Align(
               alignment: Alignment.centerLeft,
