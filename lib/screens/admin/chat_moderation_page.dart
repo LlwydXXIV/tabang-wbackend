@@ -2073,6 +2073,11 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
           final reports = _repo.reports;
+          final reportsByUser = <String, List<UserReport>>{};
+          for (final report in reports) {
+            reportsByUser.putIfAbsent(report.reportedUserId, () => []).add(report);
+          }
+          final reportGroups = reportsByUser.values.toList(growable: false);
           return AlertDialog(
             title: Row(
               children: [
@@ -2097,10 +2102,14 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                           'No community member has reported a conversation.',
                     )
                   : ListView.separated(
-                      itemCount: reports.length,
+                      itemCount: reportGroups.length,
                       separatorBuilder: (_, _) => const Divider(),
                       itemBuilder: (context, i) {
-                        final report = reports[i];
+                        final group = reportGroups[i];
+                        final first = group.first;
+                        final openCount = group
+                            .where((item) => item.status == ReportStatus.open)
+                            .length;
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Column(
@@ -2110,36 +2119,29 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      '${report.reporterAlias} → '
-                                      '${report.reportedAlias}',
+                                      first.reportedAlias,
                                       style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
                                   StatusPill(
-                                    report.status.label,
-                                    tone: report.status == ReportStatus.open
-                                        ? Tone.warning
-                                        : Tone.neutral,
+                                    '$openCount open flag${openCount == 1 ? '' : 's'}',
+                                    tone: openCount >= 3
+                                        ? Tone.danger
+                                        : Tone.warning,
                                     dense: true,
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 4),
-                              Text(
-                                report.reason,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  height: 1.5,
-                                ),
-                              ),
-                              if (report.details != null &&
-                                  report.details!.isNotEmpty) ...[
-                                const SizedBox(height: 6),
+                              const SizedBox(height: TabangSpace.sm),
+                              for (final report in group) ...[
                                 Container(
                                   width: double.infinity,
+                                  margin: const EdgeInsets.only(
+                                    bottom: TabangSpace.sm,
+                                  ),
                                   padding: const EdgeInsets.all(TabangSpace.sm),
                                   decoration: BoxDecoration(
                                     color: context.surfaceAlt,
@@ -2148,77 +2150,96 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                                     ),
                                   ),
                                   child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              'Reported by ${report.reporterAlias}',
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          StatusPill(
+                                            report.status.label,
+                                            tone: report.status == ReportStatus.open
+                                                ? Tone.warning
+                                                : Tone.neutral,
+                                            dense: true,
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
                                       Text(
-                                        'Reporter explanation',
+                                        report.reason,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          height: 1.5,
+                                        ),
+                                      ),
+                                      if (report.details != null &&
+                                          report.details!.isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          report.details!,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            height: 1.45,
+                                            color: context.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${report.id} · ${formatRelative(report.createdAt)}'
+                                        '${report.threadId == null ? '' : ' · ${report.threadId}'}',
                                         style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 0.3,
+                                          fontSize: 11.5,
                                           color: context.textMuted,
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        report.details!,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          height: 1.45,
+                                      if (report.status == ReportStatus.open) ...[
+                                        const SizedBox(height: TabangSpace.sm),
+                                        Wrap(
+                                          spacing: TabangSpace.sm,
+                                          runSpacing: 4,
+                                          children: [
+                                            FilledButton.tonal(
+                                              onPressed: () {
+                                                _repo.resolveReport(
+                                                  report.id,
+                                                  ReportStatus.resolved,
+                                                );
+                                                setDialogState(() {});
+                                                _showReportUndo(
+                                                  context,
+                                                  report.id,
+                                                  'Report marked resolved.',
+                                                );
+                                              },
+                                              child: const Text('Resolve'),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed: () => _escalateReport(report),
+                                              icon: const Icon(
+                                                Icons.report_gmailerrorred_outlined,
+                                                size: 16,
+                                              ),
+                                              label: const Text('Issue warning'),
+                                            ),
+                                            TextButton.icon(
+                                              onPressed: () => _suspendForReport(report),
+                                              icon: const Icon(Icons.block, size: 16),
+                                              label: const Text('Suspend'),
+                                            ),
+                                          ],
                                         ),
-                                      ),
+                                      ],
                                     ],
                                   ),
-                                ),
-                              ],
-                              const SizedBox(height: 4),
-                              Text(
-                                '${report.id} · '
-                                '${formatRelative(report.createdAt)}'
-                                '${report.threadId == null ? '' : ' · ${report.threadId}'}',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: context.textMuted,
-                                ),
-                              ),
-                              if (report.status == ReportStatus.open) ...[
-                                const SizedBox(height: TabangSpace.sm),
-                                Wrap(
-                                  spacing: TabangSpace.sm,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    FilledButton.tonal(
-                                      onPressed: () {
-                                        _repo.resolveReport(
-                                          report.id,
-                                          ReportStatus.resolved,
-                                        );
-                                        setDialogState(() {});
-                                        _showReportUndo(
-                                          context,
-                                          report.id,
-                                          'Report marked resolved.',
-                                        );
-                                      },
-                                      child: const Text('Resolve'),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () => _escalateReport(report),
-                                      icon: const Icon(
-                                        Icons.report_gmailerrorred_outlined,
-                                        size: 16,
-                                      ),
-                                      label: const Text('Issue warning'),
-                                    ),
-                                    TextButton.icon(
-                                      onPressed: () =>
-                                          _suspendForReport(report),
-                                      icon: const Icon(Icons.block, size: 16),
-                                      label: const Text('Suspend'),
-                                    ),
-                                  ],
                                 ),
                               ],
                             ],
