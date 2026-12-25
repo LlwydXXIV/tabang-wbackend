@@ -264,11 +264,11 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     return missing;
   }
 
-  Future<void> _saveDraft() async {
+  Future<bool> _saveDraft() async {
     final backend = AppRepository.supabase;
     if (backend == null) {
       setState(() => _error = 'Connect to the internet to securely save this draft.');
-      return;
+      return false;
     }
     setState(() {
       _submitting = true;
@@ -291,6 +291,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         _submitting = false;
         _error = 'Draft saved securely. You can continue later without submitting.';
       });
+      return true;
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -350,11 +351,14 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   Future<void> _submit() async {
     final missing = _missingRegistrationRequirements();
     if (missing.isNotEmpty) {
-      await _saveDraft();
+      final saved = await _saveDraft();
       if (!mounted) return;
       setState(() {
-        _error = 'Registration was not submitted. Your progress was saved as a draft. '
-            'Complete: ${missing.join('; ')}.';
+        _error = saved
+            ? 'Registration was not submitted. Your progress was saved as a draft. '
+                'Complete: ${missing.join('; ')}.'
+            : 'Registration was not submitted. Complete: ${missing.join('; ')}. '
+                'Draft saving failed; check the connection and try Save draft again.';
       });
       return;
     }
@@ -520,7 +524,37 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
                 ),
               ],
               const SizedBox(height: TabangSpace.md),
+              Text(
+                'Registration documents',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: context.textColor,
+                ),
+              ),
+              const SizedBox(height: TabangSpace.xs),
+              Text(
+                'Upload a government or school ID. A PRC donor card copy is optional. '
+                'The interview, physical examination, blood typing and screening are completed at the chapter.',
+                style: TextStyle(fontSize: 11.5, height: 1.4, color: context.textMuted),
+              ),
+              const SizedBox(height: TabangSpace.sm),
+              _registrationDocumentTile(
+                context,
+                kind: 'government_id',
+                title: 'Government or school ID',
+                required: true,
+              ),
+              if (hasCard == true)
+                _registrationDocumentTile(
+                  context,
+                  kind: 'prc_donor_card',
+                  title: 'PRC donor card copy',
+                  required: false,
+                ),
+              const SizedBox(height: TabangSpace.md),
               TabangDropdown<BloodType?>(
+
                 initialValue: _bloodType,
                 isExpanded: true,
                 decoration: const InputDecoration(
@@ -689,7 +723,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           child: const Text('Close'),
         ),
         TextButton.icon(
-          onPressed: _submitting ? null : _saveDraft,
+          onPressed: _submitting ? null : () => _saveDraft(),
           icon: const Icon(Icons.save_outlined, size: 16),
           label: const Text('Save draft'),
         ),
@@ -708,6 +742,82 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           label: Text(_submitting ? 'Saving…' : 'Send to chapter'),
         ),
       ],
+    );
+  }
+
+  Widget _registrationDocumentTile(
+    BuildContext context, {
+    required String kind,
+    required String title,
+    required bool required,
+  }) {
+    final selected = _selectedDocuments[kind];
+    DonorRegistrationDocument? saved;
+    for (final document in _savedDocuments) {
+      if (document.kind == kind && document.hasPreview) {
+        saved = document;
+        break;
+      }
+    }
+    final fileName = selected?.fileName ?? saved?.fileName;
+    final attached = fileName != null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: TabangSpace.xs),
+      padding: const EdgeInsets.symmetric(
+        horizontal: TabangSpace.sm,
+        vertical: TabangSpace.xs,
+      ),
+      decoration: BoxDecoration(
+        color: attached
+            ? TabangColors.success.withValues(alpha: 0.06)
+            : context.surfaceAlt,
+        borderRadius: BorderRadius.circular(TabangRadius.sm),
+        border: Border.all(color: attached ? TabangColors.success.withValues(alpha: 0.35) : context.border),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            attached ? Icons.verified_outlined : Icons.upload_file_outlined,
+            size: 19,
+            color: attached ? TabangColors.success : context.textMuted,
+          ),
+          const SizedBox(width: TabangSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: context.textColor,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  attached
+                      ? fileName
+                      : required ? 'Required before submitting' : 'Optional',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: context.textMuted),
+                ),
+              ],
+            ),
+          ),
+          if (attached)
+            IconButton(
+              tooltip: 'Preview $title',
+              onPressed: _submitting ? null : () => _previewDocument(kind),
+              icon: const Icon(Icons.visibility_outlined, size: 17),
+            ),
+          TextButton.icon(
+            onPressed: _submitting ? null : () => _pickDocument(kind),
+            icon: const Icon(Icons.attach_file, size: 16),
+            label: Text(attached ? 'Replace' : 'Upload'),
+          ),
+        ],
+      ),
     );
   }
 
