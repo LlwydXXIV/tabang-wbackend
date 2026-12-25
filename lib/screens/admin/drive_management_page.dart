@@ -327,6 +327,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: _canManageThumbnails, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -399,6 +400,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: _canManageThumbnails, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -448,6 +450,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: false, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -484,6 +487,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: false, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -503,6 +507,108 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _driveThumbnail(
+    BuildContext context,
+    BloodDrive drive, {
+    required bool allowActions,
+    required bool busy,
+  }) {
+    final path = drive.photoAsset?.trim();
+    final hasImage = path != null && path.isNotEmpty;
+    final imageUrl = hasImage && !path.startsWith('assets/')
+        ? AppRepository.supabase?.bloodDriveThumbnailUrl(path)
+        : null;
+
+    Widget preview;
+    if (!hasImage) {
+      preview = Container(
+        width: double.infinity,
+        height: 148,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: context.surfaceAlt,
+          borderRadius: BorderRadius.circular(TabangRadius.md),
+          border: Border.all(color: context.border),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.image_not_supported_outlined, color: context.textMuted, size: 28),
+            const SizedBox(height: 5),
+            Text('No image', style: TextStyle(fontSize: 11.5, color: context.textMuted)),
+          ],
+        ),
+      );
+    } else {
+      final Widget image = path.startsWith('assets/')
+          ? Image.asset(
+              path,
+              width: double.infinity,
+              height: 148,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const SizedBox(
+                height: 148,
+                child: Center(child: Text('Image preview unavailable')),
+              ),
+            )
+          : imageUrl == null
+          ? const SizedBox(
+              height: 148,
+              child: Center(child: Text('Image preview unavailable')),
+            )
+          : Image.network(
+              imageUrl,
+              width: double.infinity,
+              height: 148,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const SizedBox(
+                height: 148,
+                child: Center(child: Text('Image preview unavailable')),
+              ),
+            );
+      preview = ClipRRect(
+        borderRadius: BorderRadius.circular(TabangRadius.md),
+        child: SizedBox(width: double.infinity, height: 148, child: image),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: TabangSpace.sm),
+      child: Stack(
+        children: [
+          preview,
+          if (allowActions)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: Material(
+                color: context.surface.withValues(alpha: 0.94),
+                borderRadius: BorderRadius.circular(TabangRadius.md),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: hasImage ? 'Replace thumbnail' : 'Import thumbnail',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: busy ? null : () => _uploadThumbnail(drive),
+                      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                    ),
+                    if (hasImage)
+                      IconButton(
+                        tooltip: 'Remove thumbnail',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: busy ? null : () => _removeThumbnail(drive),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
