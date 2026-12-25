@@ -375,6 +375,11 @@ List<TabangPdfField> bloodRequestReviewPacketFields(
     requester: requester,
     documents: documents,
   ).map((field) {
+    // The requester form requires a published slot. Older requests without
+    // one stay preview-only until chapter staff complete that detail.
+    if (field.label == 'Booked slot' && field.value.trim().isEmpty) {
+      return TabangPdfField(field.label, '');
+    }
     if (!field.label.startsWith(prefix)) return field;
     final kind = field.label.substring(prefix.length);
     if (!reviewedDocumentKinds.contains(kind)) {
