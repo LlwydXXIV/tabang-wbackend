@@ -73,6 +73,7 @@ class _RequestsPageState extends State<RequestsPage> {
   String? _liveDonationsError;
   int _driveLoadGeneration = 0;
   final Set<String> _cancellingRequestIds = {};
+  final Set<String> _editingRequestIds = {};
   final Set<String> _respondingRequestIds = {};
   bool _loading = true;
   String? _loadError;
@@ -1532,6 +1533,21 @@ class _RequestsPageState extends State<RequestsPage> {
                     ),
                   ),
                 ),
+              if (isOwn &&
+                  request.status == RequestStatus.pendingReview &&
+                  AppRepository.isLive)
+                OutlinedButton.icon(
+                  onPressed: _editingRequestIds.contains(request.id)
+                      ? null
+                      : () => unawaited(_editOwnRequest(context, request)),
+                  icon: _editingRequestIds.contains(request.id)
+                      ? const SizedBox.square(
+                          dimension: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.edit_outlined, size: 15),
+                  label: const Text('Edit request'),
+                ),
               if (isOwn && canCancel)
                 OutlinedButton(
                   onPressed: _cancellingRequestIds.contains(request.id)
@@ -2096,6 +2112,38 @@ class _RequestsPageState extends State<RequestsPage> {
       return 'Not eligible';
     }
     return 'Respond';
+  }
+
+  Future<void> _editOwnRequest(
+    BuildContext context,
+    BloodRequest request,
+  ) async {
+    if (_editingRequestIds.contains(request.id) ||
+        request.status != RequestStatus.pendingReview ||
+        !_ownsRequest(request)) {
+      return;
+    }
+    setState(() => _editingRequestIds.add(request.id));
+    try {
+      final updated = await showEditBloodRequestDialog(
+        context,
+        _user,
+        request,
+      );
+      if (updated && mounted) {
+        await _loadLiveRequests();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const TabangSnackBar(
+            content: Text('Your request was updated and chapter staff were notified.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _editingRequestIds.remove(request.id));
+      }
+    }
   }
 
   Future<void> _cancelRequest(
