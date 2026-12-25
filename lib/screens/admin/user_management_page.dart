@@ -687,23 +687,45 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
           child: SizedBox(
             width: double.infinity,
-            child: SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(
-                  value: 0,
-                  icon: Icon(Icons.people_outline, size: 15),
-                  label: Text('Accounts', softWrap: false),
+            child: DropdownButtonFormField<int>(
+              initialValue: _section,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Management section',
+                isDense: true,
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: TabangSpace.md,
+                  vertical: TabangSpace.sm,
                 ),
-                ButtonSegment(
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 0,
+                  child: Row(
+                    children: [
+                      Icon(Icons.people_outline, size: 17),
+                      SizedBox(width: TabangSpace.sm),
+                      Text('Accounts'),
+                    ],
+                  ),
+                ),
+                DropdownMenuItem(
                   value: 1,
-                  icon: Icon(Icons.gavel_outlined, size: 15),
-                  label: Text('Moderation', softWrap: false),
+                  child: Row(
+                    children: [
+                      Icon(Icons.gavel_outlined, size: 17),
+                      SizedBox(width: TabangSpace.sm),
+                      Text('Moderation'),
+                    ],
+                  ),
                 ),
               ],
-              selected: {_section},
-              showSelectedIcon: false,
-              onSelectionChanged: (selection) =>
-                  setState(() => _section = selection.first),
+              onChanged: (value) {
+                if (value != null && value != _section) {
+                  setState(() => _section = value);
+                }
+              },
             ),
           ),
         ),
@@ -1444,6 +1466,46 @@ class _UserManagementPageState extends State<UserManagementPage> {
     }
   }
 
+  bool _canCreateDonorRegistration(AppUser user) {
+    return user.status != AccountStatus.suspended &&
+        !user.role.isAdminSide &&
+        (user.role == UserRole.user ||
+            user.role == UserRole.recipient ||
+            user.role == UserRole.donor);
+  }
+
+  Future<void> _createDonorApplication(
+    BuildContext context,
+    AppUser user,
+  ) async {
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The donor registration service is unavailable.');
+      }
+      final application = await backend.adminCreateDonorApplication(
+        userId: user.id,
+      );
+      await _loadUsers();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text(
+            'Donor registration record opened. Review the information and required documents before verification.',
+          ),
+        ),
+      );
+      await _showApplicationDetails(context, application);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not open donor registration: $error'),
+        ),
+      );
+    }
+  }
+
   Future<void> _editDonorApplication(
     BuildContext context,
     DonorApplication application,
@@ -2142,6 +2204,13 @@ class _UserManagementPageState extends State<UserManagementPage> {
   Widget _buildUserCard(BuildContext context, AppUser user) {
     final eligibility = EligibilityEngine.evaluate(user);
     final isDonor = user.role == UserRole.donor;
+    final donorApplication = _applicationForUser(user.id);
+    final registrationMissing = AppRepository.isLive &&
+        !user.role.isAdminSide &&
+        (user.role == UserRole.user ||
+            user.role == UserRole.recipient ||
+            isDonor) &&
+        donorApplication == null;
 
     return SurfaceCard(
       onTap: () => _showUserDetails(context, user),
@@ -2194,6 +2263,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
                           tone: Tone.neutral,
                           dense: true,
                         ),
+                        if (registrationMissing)
+                          const StatusPill(
+                            'No donor registration',
+                            tone: Tone.warning,
+                            dense: true,
+                          ),
                         if (_missingProfileFields(user).isNotEmpty)
                           StatusPill(
                             'Profile incomplete',
@@ -2341,6 +2416,15 @@ class _UserManagementPageState extends State<UserManagementPage> {
           onPressed: () => _editDonorApplication(context, donorApplication),
           icon: const Icon(Icons.assignment_outlined, size: 14),
           label: const Text('Edit donor registration'),
+        ),
+      if (AppRepository.isLive &&
+          _canManage(user) &&
+          donorApplication == null &&
+          _canCreateDonorRegistration(user))
+        OutlinedButton.icon(
+          onPressed: () => _createDonorApplication(context, user),
+          icon: const Icon(Icons.post_add_outlined, size: 14),
+          label: const Text('Create donor registration'),
         ),
       if (canPrintMemberDocuments(widget.currentUser.role))
         _memberProfilePdfAction(context, user, compact: true),
