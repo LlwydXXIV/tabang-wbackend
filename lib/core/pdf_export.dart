@@ -21,14 +21,19 @@ Future<pw.ThemeData> _buildTabangPdfTheme() async {
       PdfGoogleFonts.notoSansBold(),
       PdfGoogleFonts.notoSansSymbols2Regular(),
     ]);
-    return pw.ThemeData.withFont(
+    final theme = pw.ThemeData.withFont(
       base: fonts[0],
       bold: fonts[1],
       fontFallback: [fonts[2], fonts[0]],
     );
+    // Also provide the Unicode theme to other PDF documents created by the
+    // printing package, not only TABANG form PDFs.
+    pw.ThemeData.buildThemeData = () => theme;
+    return theme;
   } catch (_) {
-    // Keep PDF generation available offline; the downloaded Noto fonts are
-    // embedded in each PDF when the Google Fonts fetch succeeds.
+    // Keep PDF generation available offline. Do not cache the fallback so a
+    // later online attempt can load and embed the Unicode fonts.
+    _tabangPdfThemeFuture = null;
     return pw.ThemeData.base();
   }
 }
