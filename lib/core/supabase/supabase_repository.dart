@@ -838,6 +838,14 @@ class SupabaseRepository {
         .toList(growable: false);
   }
 
+  Future<bool> cancelDonorApplication(String applicationId) async {
+    final result = await rpc.call(
+      'cancel_donor_application',
+      params: {'p_application_id': applicationId},
+    );
+    return result == true;
+  }
+
   Future<bool> decideDonorApplication({
     required String applicationId,
     required DonorApplicationStatus status,
