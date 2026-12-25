@@ -514,7 +514,7 @@ class RequestDocumentRow extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        var confirmedComplete = false;
+        var confirmedComplete = isDocumentReviewed?.call(document) ?? false;
         final size = MediaQuery.sizeOf(dialogContext);
         final viewerWidth = math.min(size.width - 24, 1100.0).toDouble();
         final viewerHeight = math.min(size.height - 24, 900.0).toDouble();
