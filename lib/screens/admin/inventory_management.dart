@@ -1252,6 +1252,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     final reviewedDocumentKeys = <String>{};
     var requestDocuments = List<RequestDocument>.of(request.documents);
     var requestInformationConfirmed = false;
+    final isBookedSlotDetail = _tab == 2;
 
     showDialog<void>(
       context: context,
@@ -1259,13 +1260,18 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         builder: (dialogContext, setDialogState) {
           final documentKey = (RequestDocument document) =>
               '${document.kind}::${document.fileName}';
-          final missingFields = missingRequiredTabangPdfFields(
-            bloodRequestDetailPdfFields(
-              request,
-              requester: requester,
-              documents: requestDocuments,
-            ),
-          );
+          final detailFields = isBookedSlotDetail
+              ? bookedSlotDetailPdfFields(
+                  request,
+                  requester: requester,
+                  documents: requestDocuments,
+                )
+              : bloodRequestDetailPdfFields(
+                  request,
+                  requester: requester,
+                  documents: requestDocuments,
+                );
+          final missingFields = missingRequiredTabangPdfFields(detailFields);
           final missingDocuments = RequestDocuments.required.where((kind) =>
             !requestDocuments.any((document) =>
               document.kind == kind && document.hasPreview,
@@ -1626,6 +1632,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                   request,
                   requester,
                   documents: requestDocuments,
+                  bookedSlot: isBookedSlotDetail,
                   missing: [
                     ...missingFields,
                     ...missingDocuments.map((kind) => 'Required document: $kind'),
@@ -1798,13 +1805,20 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
     AppUser? requester, {
     required List<RequestDocument> documents,
     required List<String> missing,
+    required bool bookedSlot,
   }) async {
     final fields = [
-      ...bloodRequestDetailPdfFields(
-        request,
-        requester: requester,
-        documents: documents,
-      ),
+      ...(bookedSlot
+          ? bookedSlotDetailPdfFields(
+              request,
+              requester: requester,
+              documents: documents,
+            )
+          : bloodRequestDetailPdfFields(
+              request,
+              requester: requester,
+              documents: documents,
+            )),
       TabangPdfField(
         'Review completeness',
         missing.isEmpty ? 'All requirements reviewed and confirmed' : 'Preview only · incomplete',
