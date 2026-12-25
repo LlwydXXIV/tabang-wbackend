@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
@@ -14,6 +16,7 @@ import '../../widgets/photo.dart';
 import '../shared/about_help_page.dart';
 import '../shared/profile_page.dart';
 import '../shared/settings_page.dart';
+import '../shared/user_notifications_page.dart';
 import 'blood_bank_page.dart';
 import 'community_messages_page.dart';
 import 'discover_page.dart';
@@ -69,6 +72,72 @@ class _DonorShellState extends State<DonorShell> {
   final TabangRepository _repo = TabangRepository.instance;
 
   int _index = 0;
+  int _unreadNotificationCount = 0;
+  List<AppNotification> _recentNotifications = const [];
+  Future<void> Function()? _detachNotifications;
+  bool _notificationLoadInFlight = false;
+  bool _notificationReloadQueued = false;
+
+  String get _notificationTooltip {
+    final preview = _recentNotifications
+        .take(3)
+        .map((item) => '• ${item.title}')
+        .join('\n');
+    if (preview.isEmpty) return 'Notifications';
+    return 'Notifications · $_unreadNotificationCount unread\n$preview';
+  }
+
+  Future<void> _loadNotificationSummary() async {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    if (_notificationLoadInFlight) {
+      _notificationReloadQueued = true;
+      return;
+    }
+    _notificationLoadInFlight = true;
+    final userId = widget.user.id;
+    try {
+      final items = await backend.notificationsForUser(userId);
+      if (!mounted || widget.user.id != userId) return;
+      setState(() {
+        _unreadNotificationCount = items.where((item) => !item.isRead).length;
+        _recentNotifications = items.take(3).toList(growable: false);
+      });
+    } catch (error) {
+      debugPrint('Could not refresh notification badge: $error');
+    } finally {
+      _notificationLoadInFlight = false;
+      if (mounted && _notificationReloadQueued) {
+        _notificationReloadQueued = false;
+        unawaited(_loadNotificationSummary());
+      }
+    }
+  }
+
+  void _watchNotifications() {
+    final previous = _detachNotifications;
+    _detachNotifications = null;
+    if (previous != null) unawaited(previous());
+    _unreadNotificationCount = 0;
+    _recentNotifications = const [];
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    final userId = widget.user.id;
+    try {
+      _detachNotifications = backend.listenToNotifications(
+        userId: userId,
+        channelKey: 'donor-shell:$userId:${identityHashCode(this)}',
+        onChange: () {
+          if (mounted) unawaited(_loadNotificationSummary());
+        },
+      );
+      unawaited(_loadNotificationSummary());
+    } catch (error) {
+      debugPrint('Could not subscribe to notification badge: $error');
+    }
+  }
 
   String get _navigationStorageKey => 'donor.${widget.user.id}.index';
 
@@ -137,11 +206,12 @@ class _DonorShellState extends State<DonorShell> {
       Icons.volunteer_activism_outlined,
       Icons.volunteer_activism,
     ),
+    _Destination('Notifications', Icons.notifications_none, Icons.notifications),
   ];
 
   /// Destinations shown in the phone bottom bar. Profile, Settings and About
   /// stay in the identity menu so the bar keeps a manageable five-to-six items.
-  static const _phoneIndices = <int>[0, 1, 2, 3, 4, 5];
+  static const _phoneIndices = <int>[0, 1, 2, 3, 4, 5, 6];
 
   /// Repository "new activity" surface behind each destination. Messages keep
   /// their own unread counter instead.
@@ -170,6 +240,7 @@ class _DonorShellState extends State<DonorShell> {
     int index, {
     required bool active,
     required int unreadMessages,
+    required int unreadNotifications,
     required Set<int> newIndices,
   }) {
     final icon = Icon(
@@ -177,6 +248,12 @@ class _DonorShellState extends State<DonorShell> {
     );
     if (index == 4) {
       return _UnreadBadge(count: unreadMessages, child: icon);
+    }
+    if (index == 6) {
+      return Tooltip(
+        message: _notificationTooltip,
+        child: _UnreadBadge(count: unreadNotifications, child: icon),
+      );
     }
     if (newIndices.contains(index)) return _NewDot(child: icon);
     return icon;
@@ -186,6 +263,7 @@ class _DonorShellState extends State<DonorShell> {
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
+    _watchNotifications();
     _index = readAppSessionInt(_navigationStorageKey) ?? 0;
     if (_index < 0 || _index >= _destinations.length) _index = 0;
     _pages[_index] = _buildPage(_index);
@@ -223,6 +301,9 @@ class _DonorShellState extends State<DonorShell> {
   @override
   void dispose() {
     _repo.removeListener(_refresh);
+    final detachNotifications = _detachNotifications;
+    _detachNotifications = null;
+    if (detachNotifications != null) unawaited(detachNotifications());
     _navScroll.dispose();
     super.dispose();
   }
@@ -238,6 +319,7 @@ class _DonorShellState extends State<DonorShell> {
 
     if (!identical(oldWidget.user, widget.user)) {
       if (oldWidget.user.id != widget.user.id) {
+        _watchNotifications();
         _index = readAppSessionInt(_navigationStorageKey) ?? 0;
         if (_index < 0 || _index >= _destinations.length) _index = 0;
         _pages
@@ -461,6 +543,8 @@ class _DonorShellState extends State<DonorShell> {
           onOpenRequests: () => _select(3),
           onOpenMessages: () => _select(4),
         );
+      case 6:
+        return UserNotificationsPage(user: widget.user);
       default:
         return DiscoverPage(user: widget.user, onNavigate: _select);
     }
@@ -483,6 +567,7 @@ class _DonorShellState extends State<DonorShell> {
     // The inset changes on pin/slim changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 236.0 : 74.0;
     final unreadMessages = _repoUnreadCount;
+    final unreadNotifications = _unreadNotificationCount;
     final newIndices = _newIndices;
 
     // Isolate expensive page painting from shell chrome and rail animation.
@@ -568,12 +653,14 @@ class _DonorShellState extends State<DonorShell> {
                                         index,
                                         active: false,
                                         unreadMessages: unreadMessages,
+                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       selectedIcon: _destinationIcon(
                                         index,
                                         active: true,
                                         unreadMessages: unreadMessages,
+                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       label: _destinations[index].label,
