@@ -48,6 +48,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
   List<ChatThread> _liveModerationThreads = const [];
   List<UserReport> _liveUserReports = const [];
   List<AppUser> _liveModerationUsers = const [];
+  Map<String, AppNotification> _liveSuspensionReviews = const {};
   bool _liveModerationLoading = true;
   bool _liveModerationHasLoaded = false;
   String? _liveModerationError;
@@ -188,9 +189,22 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         backend.moderationThreads(),
         backend.moderationReports(),
         backend.getAllUsers(),
+        backend.notificationsForUser(widget.currentUser.id, limit: 300),
       ]);
       if (!mounted) return;
       final users = results[2] as List<AppUser>;
+      final reviews = <String, AppNotification>{};
+      for (final notification in results[3] as List<AppNotification>) {
+        if (notification.title == 'Suspension review requested' &&
+            notification.entityTable == 'profiles' &&
+            notification.entityId != null) {
+          final current = reviews[notification.entityId!];
+          if (current == null ||
+              notification.createdAt.isAfter(current.createdAt)) {
+            reviews[notification.entityId!] = notification;
+          }
+        }
+      }
       final usersById = {for (final user in users) user.id: user};
       final communityThreads = (results[0] as List<ChatThread>)
           .where((thread) {
@@ -209,6 +223,7 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         _liveModerationThreads = communityThreads;
         _liveUserReports = results[1] as List<UserReport>;
         _liveModerationUsers = users;
+        _liveSuspensionReviews = reviews;
         _liveModerationHasLoaded = true;
         _liveModerationLoading = false;
       });
@@ -841,6 +856,30 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
     );
   }
 
+  void _showSuspensionReview(AppUser user) {
+    final review = _liveSuspensionReviews[user.id];
+    if (review == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.mark_unread_chat_alt_outlined),
+        title: Text('Appeal from @${user.alias}'),
+        content: SizedBox(
+          width: 460,
+          child: SingleChildScrollView(
+            child: SelectableText(review.body),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _liveReportCard(List<UserReport> reports) {
     if (reports.isEmpty) return const SizedBox.shrink();
     final report = reports.first;
@@ -890,6 +929,13 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
                 ),
               ),
               StatusPill('@$reportedUsername', tone: Tone.info, dense: true),
+              if (reported != null && _liveSuspensionReviews.containsKey(reported.id))
+                IconButton(
+                  tooltip: 'Read suspension appeal',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _showSuspensionReview(reported),
+                  icon: const Icon(Icons.mark_unread_chat_alt_outlined, size: 18),
+                ),
               StatusPill(
                 '${openReports.length} open flag${openReports.length == 1 ? '' : 's'}',
                 tone: openReports.length >= 3 ? Tone.danger : Tone.warning,
