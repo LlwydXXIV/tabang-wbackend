@@ -1071,6 +1071,12 @@ class SupabaseRepository {
     return result == true;
   }
 
+  Future<int> unreadNotificationCount() async {
+    final result = await rpc.call('unread_notification_count');
+    if (result is num) return result.toInt();
+    return int.tryParse(result.toString()) ?? 0;
+  }
+
   Future<List<AppNotification>> notificationsForUser(
     String userId, {
     int? limit,
