@@ -320,21 +320,25 @@ List<TabangPdfField> bloodRequestPdfFields(BloodRequest request) => [
 List<TabangPdfField> bloodRequestDetailPdfFields(
   BloodRequest request, {
   AppUser? requester,
-}) => [
-  ...bloodRequestPdfFields(request),
-  TabangPdfField('Requester full name', requester?.fullName ?? ''),
-  TabangPdfField('Requester username', requester?.alias ?? ''),
-  TabangPdfField('Requester email', requester?.email ?? ''),
-  TabangPdfField('Requester contact number', requester?.phone ?? ''),
-  TabangPdfField('Requester barangay', requester?.barangay ?? ''),
-  for (final kind in RequestDocuments.required)
-    TabangPdfField(
-      'Required document: $kind',
-      request.documents.any((document) => document.kind == kind && document.hasPreview)
-          ? request.documents.firstWhere((document) => document.kind == kind && document.hasPreview).fileName
-          : '',
-    ),
-];
+  List<RequestDocument>? documents,
+}) {
+  final attachments = documents ?? request.documents;
+  return [
+    ...bloodRequestPdfFields(request),
+    TabangPdfField('Requester full name', requester?.fullName ?? ''),
+    TabangPdfField('Requester username', requester?.alias ?? ''),
+    TabangPdfField('Requester email', requester?.email ?? ''),
+    TabangPdfField('Requester contact number', requester?.phone ?? ''),
+    TabangPdfField('Requester barangay', requester?.barangay ?? ''),
+    for (final kind in RequestDocuments.required)
+      TabangPdfField(
+        'Required document: $kind',
+        attachments.any((document) => document.kind == kind && document.hasPreview)
+            ? attachments.firstWhere((document) => document.kind == kind && document.hasPreview).fileName
+            : '',
+      ),
+  ];
+}
 
 /// A booked-slot export requires all request details plus an actual slot time.
 List<TabangPdfField> bookedSlotPdfFields(BloodRequest request) => [
