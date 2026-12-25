@@ -559,10 +559,30 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         );
       } catch (error) {
         if (!mounted) return;
+        final rawError = error.toString().toLowerCase();
+        final friendlyError = switch (true) {
+          _ when rawError.contains('preferred_visit_in_past') =>
+            'The planned visit date is earlier than today in Philippine time. '
+                'The date has been cleared; choose today or a later date and submit again.',
+          _ when rawError.contains('government_or_school_id_required') =>
+            'Upload a valid government or school ID before submitting.',
+          _ when rawError.contains('prc_donor_card_document_and_number_required') =>
+            'Upload your PRC donor card and enter its card number, or change your answer to indicate that you do not have a donor card.',
+          _ when rawError.contains('donor_age_out_of_range') =>
+            'The date of birth does not meet the chapter donor age requirements.',
+          _ when rawError.contains('donor_weight_out_of_range') =>
+            'The recorded weight does not meet the chapter donor eligibility requirements.',
+          _ when rawError.contains('donor_registration_not_allowed') =>
+            'This account is not eligible to submit a new donor registration.',
+          _ => 'Registration could not be submitted: $error',
+        };
         setState(() {
           _submitting = false;
+          if (rawError.contains('preferred_visit_in_past')) {
+            _preferredVisit = null;
+          }
           _statusIsError = true;
-          _error = 'Registration could not be submitted: $error';
+          _error = friendlyError;
         });
         return;
       }
