@@ -2590,15 +2590,17 @@ class _ChatPageState extends State<ChatPage> {
                 const SizedBox(height: TabangSpace.md),
                 RadioGroup<String>(
                   groupValue: reason,
-                  onChanged: submitting
-                      ? null
-                      : (value) => setDialogState(() => reason = value),
+                  onChanged: (value) {
+                    if (submitting || value == null) return;
+                    setDialogState(() => reason = value);
+                  },
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final item in reasons)
                         RadioListTile<String>(
                           value: item,
+                          enabled: !submitting,
                           title: Text(
                             item,
                             style: const TextStyle(fontSize: 12.5),
