@@ -1000,9 +1000,7 @@ class SupabaseRepository {
         'p_application_id': applicationId,
         'p_has_existing_card': hasExistingCard,
         'p_card_number': cardNumber,
-        'p_preferred_visit': preferredVisit == null
-            ? null
-            : preferredVisit.toIso8601String().split('T').first,
+        'p_preferred_visit': preferredVisit?.toIso8601String().split('T').first,
         'p_note': note,
         'p_staff_note': staffNote,
       },
