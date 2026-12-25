@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
+import '../core/manila_calendar.dart';
 import '../core/models.dart';
 import '../core/pdf_export.dart';
 import '../core/repository.dart';
@@ -78,15 +79,9 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   final Map<String, _DonorRegistrationAttachment> _selectedDocuments = {};
   List<DonorRegistrationDocument> _savedDocuments = const [];
 
-  DateTime _manilaToday() {
-    final now = DateTime.now().toUtc().add(const Duration(hours: 8));
-    return DateTime(now.year, now.month, now.day);
-  }
+  DateTime _manilaToday() => manilaToday();
 
-  bool _isBeforeManilaToday(DateTime value) {
-    final calendarDate = DateTime(value.year, value.month, value.day);
-    return calendarDate.isBefore(_manilaToday());
-  }
+  bool _isBeforeManilaToday(DateTime value) => isBeforeManilaToday(value);
 
   @override
   void initState() {
