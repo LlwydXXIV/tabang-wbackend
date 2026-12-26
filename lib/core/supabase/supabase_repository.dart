@@ -1836,6 +1836,119 @@ class SupabaseRepository {
     }
   }
 
+  /// Replaces or adds one of the requester's own documents while the
+  /// request is still awaiting chapter review.
+  Future<RequestDocument> requesterReplaceRequestDocument({
+    required BloodRequest request,
+    required String documentKind,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  }) async {
+    if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+      throw ArgumentError('Choose a non-empty file no larger than 8 MB.');
+    }
+    if (!const {'application/pdf', 'image/jpeg', 'image/png'}.contains(mimeType)) {
+      throw ArgumentError('Choose a PDF, JPG, or PNG document.');
+    }
+    final kind = EnumMaps.documentKindToDb[documentKind];
+    if (kind == null) {
+      throw ArgumentError('Unsupported request document type.');
+    }
+
+    final supabaseClient = client;
+    final uid = auth.currentUser?.id;
+    if (supabaseClient == null || uid == null || uid != request.requesterId) {
+      throw StateError('Sign in as the requester to update these documents.');
+    }
+
+    final existing = await requestDocuments(request.id);
+    final previous = existing.where((document) => document.kind == documentKind);
+    final oldPath = previous.isEmpty ? null : previous.first.storagePath;
+    final extension = switch (mimeType) {
+      'application/pdf' => 'pdf',
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      _ => 'bin',
+    };
+    final safeStem = documentKind
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
+    final path = '$uid/${request.id}/'
+        '${safeStem}_${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final storage = supabaseClient.storage.from('request-documents');
+
+    await storage.uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: mimeType, upsert: false),
+    );
+
+    try {
+      final result = await rpc.call(
+        'requester_replace_request_document',
+        params: {
+          'p_request_id': request.id,
+          'p_kind': kind,
+          'p_file_name': fileName,
+          'p_storage_path': path,
+          'p_mime_type': mimeType,
+          'p_size_bytes': bytes.length,
+        },
+      );
+      final updated = RowMappers.requestDocumentFromRow(
+        _singleRpcRow(result, 'requester_replace_request_document'),
+      );
+      if (oldPath != null && oldPath != path) {
+        try {
+          await storage.remove([oldPath]);
+        } catch (cleanupError) {
+          debugPrint(
+            'Could not clean up replaced requester document: $cleanupError',
+          );
+        }
+      }
+      return updated;
+    } catch (_) {
+      try {
+        await storage.remove([path]);
+      } catch (cleanupError) {
+        debugPrint(
+          'Could not clean up failed requester document upload: $cleanupError',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Removes an optional file from a pending request. The database detaches
+  /// its metadata first; Storage RLS then permits only the owner to delete the
+  /// now-unattached object.
+  Future<bool> removeOwnRequestDocument(RequestDocument document) async {
+    final supabaseClient = client;
+    final uid = auth.currentUser?.id;
+    if (supabaseClient == null || uid == null) {
+      throw StateError('Sign in to remove a request document.');
+    }
+    final result = await rpc.call(
+      'requester_remove_request_document',
+      params: {'p_document_id': document.id},
+    );
+    final path = result?.toString();
+    if (path == null || path.trim().isEmpty) return false;
+
+    try {
+      await supabaseClient.storage.from('request-documents').remove([path]);
+    } catch (cleanupError) {
+      // The row is already detached. Do not report the removal as failed just
+      // because an orphaned private object needs later cleanup.
+      debugPrint(
+        'Could not clean up removed requester document object: $cleanupError',
+      );
+    }
+    return true;
+  }
+
   Future<List<BloodUnit>> getAllUnits() async {
     final rows = await _resolvedReader.select(
       'blood_units',
