@@ -329,6 +329,7 @@ class RowMappers {
   /// smuggled into `previewAsset`.
   static RequestDocument requestDocumentFromRow(Map<String, dynamic> row) {
     return RequestDocument(
+      id: row['id'] as String?,
       kind:
           EnumMaps.documentKindFromDb[row['kind'] as String] ??
           (row['kind'] as String),
