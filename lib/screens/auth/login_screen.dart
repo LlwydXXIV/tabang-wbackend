@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
@@ -167,10 +166,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   return null;
                                 },
                               ),
-                              if (kDebugMode) ...[
-                                const SizedBox(height: TabangSpace.sm),
-                                _buildDemoAccountShortcuts(context),
-                              ],
+                              // Temporary production testing shortcuts. Remove
+                              // this section before the public release.
+                              const SizedBox(height: TabangSpace.sm),
+                              _buildDemoAccountShortcuts(context),
                               const SizedBox(height: TabangSpace.xl),
                               SizedBox(
                                 height: 46,
@@ -272,11 +271,11 @@ class _LoginScreenState extends State<LoginScreen> {
         color: context.textMuted,
       ),
       title: const Text(
-        'DEMO ACCOUNTS',
+        'QUICK SIGN-IN',
         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
       ),
       subtitle: const Text(
-        'Prefill a test login; Supabase authentication still applies.',
+        'Choose a test account to prefill its credentials.',
         style: TextStyle(fontSize: 11.5),
       ),
       children: [
@@ -298,8 +297,8 @@ class _LoginScreenState extends State<LoginScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
           child: Text(
-            'These shortcuts only fill the form. The matching accounts must '
-            'exist in Supabase Auth.',
+            'Testing only. These shortcuts fill the form; Supabase Auth still '
+            'validates every sign-in. Remove before public release.',
             style: TextStyle(
               fontSize: 10.5,
               height: 1.4,
