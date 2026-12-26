@@ -26,6 +26,7 @@ class AdminOverviewPage extends StatefulWidget {
     this.user,
     this.onOpenInventory,
     this.onOpenNotifications,
+    this.unreadNotificationCount = 0,
   });
 
   /// The signed-in staff/admin, used to show that account's capabilities.
@@ -35,6 +36,7 @@ class AdminOverviewPage extends StatefulWidget {
   /// exception cards are a drill-through, not a dead end.
   final VoidCallback? onOpenInventory;
   final VoidCallback? onOpenNotifications;
+  final int unreadNotificationCount;
 
   @override
   State<AdminOverviewPage> createState() => _AdminOverviewPageState();
@@ -344,9 +346,19 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             subtitle: 'Supply, donor engagement and barangay coverage for Digos City.',
             actions: [
               IconButton(
-                tooltip: 'Notifications',
+                tooltip: unreadNotificationCount > 0
+                    ? 'Notifications · $unreadNotificationCount unread'
+                    : 'Notifications',
                 onPressed: widget.onOpenNotifications,
-                icon: const Icon(Icons.notifications_outlined),
+                icon: Badge(
+                  isLabelVisible: unreadNotificationCount > 0,
+                  backgroundColor: TabangColors.crimson,
+                  label: Text(
+                    unreadNotificationCount > 99 ? '99+' : '$unreadNotificationCount',
+                    style: const TextStyle(fontSize: 9, color: Colors.white),
+                  ),
+                  child: const Icon(Icons.notifications_outlined),
+                ),
               ),
               IconButton(
                 tooltip: 'Refresh overview',
