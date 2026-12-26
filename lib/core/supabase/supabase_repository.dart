@@ -1610,13 +1610,19 @@ class SupabaseRepository {
   /// Safe public directory of real Supabase profiles available for chat.
   /// The RLS-protected projection table omits private profile and health data.
   Future<List<ChatContact>> chatDirectory() async {
-    final rows = await _resolvedReader.select(
-      'chat_directory_public',
-      orderBy: 'alias',
-      ascending: true,
-    );
-    return rows
-        .map(RowMappers.chatContactFromPublicDirectoryRow)
+    final result = await rpc.call('chat_directory_for_current_user');
+    if (result is! List) {
+      throw const FormatException(
+        'Expected a list from chat_directory_for_current_user.',
+      );
+    }
+    return result
+        .whereType<Map>()
+        .map(
+          (row) => RowMappers.chatContactFromPublicDirectoryRow(
+            Map<String, dynamic>.from(row),
+          ),
+        )
         .toList(growable: false);
   }
 
