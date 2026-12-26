@@ -423,7 +423,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   /// Minimum height a panel is laid out at while it animates away; below this
   /// it is clipped rather than reflowed into its own header.
-  static const double _minPaneLayoutHeight = 200;
+  // The panel header occupies slightly more than 200 px on phones when
+  // the split animation passes through its minimum visible list height.
+  // Keep enough vertical room during that transition to avoid a RenderFlex
+  // overflow while the map and list exchange space.
+  static const double _minPaneLayoutHeight = 216;
 
   /// Width of the request panel on a wide window.
   static const double _widePanelWidth = 330;
