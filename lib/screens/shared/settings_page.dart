@@ -299,10 +299,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 (value) {
                   setState(() {
                     _compactNav = value;
-                    if (value) _railPinned = false;
+                    _railPinned = !value;
                   });
                   widget.onCompactNavChanged?.call(value);
-                  if (value) widget.onRailPinnedChanged?.call(false);
+                  widget.onRailPinnedChanged?.call(!value);
                 },
               ),
               if (MediaQuery.sizeOf(context).width >=
@@ -310,15 +310,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 _switchRow(
                   context,
                   'Keep sidebar extended',
-                  'Keep the full navigation rail extended. When off, it expands only while you point at it.',
+                  'Keep the full navigation rail extended. Turn this off to use slim, icon-only rails.',
                   _railPinned,
                   (value) {
                     setState(() {
                       _railPinned = value;
-                      if (value) _compactNav = false;
+                      _compactNav = !value;
                     });
                     widget.onRailPinnedChanged?.call(value);
-                    if (value) widget.onCompactNavChanged?.call(false);
+                    widget.onCompactNavChanged?.call(!value);
                   },
                 ),
             ],
