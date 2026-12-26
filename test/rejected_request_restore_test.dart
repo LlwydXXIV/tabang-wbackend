@@ -39,8 +39,7 @@ void main() {
       isTrue,
     );
     final restored = repository.requests.firstWhere((item) => item.id == request.id);
-    expect(restored, isNotNull);
-    expect(restored!.status, RequestStatus.pendingReview);
+    expect(restored.status, RequestStatus.pendingReview);
     expect(restored.reviewNote, isNull);
     expect(restored.reviewedById, isNull);
   });
