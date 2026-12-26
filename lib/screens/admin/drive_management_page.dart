@@ -1647,31 +1647,44 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
                 Builder(
                   builder: (context) {
                     final path = widget.drive.photoAsset!;
-                    final preview = path.startsWith('assets/')
-                        ? Image.asset(
-                            path,
-                            width: double.infinity,
-                            height: 150,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const SizedBox(
-                              height: 150,
-                              child: Center(
-                                child: Text('Existing thumbnail preview unavailable'),
-                              ),
-                            ),
-                          )
-                        : Image.network(
-                            AppRepository.supabase?.bloodDriveThumbnailUrl(path) ?? '',
-                            width: double.infinity,
-                            height: 150,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => const SizedBox(
-                              height: 150,
-                              child: Center(
-                                child: Text('Existing thumbnail preview unavailable'),
-                              ),
-                            ),
-                          );
+                    final imageUrl = path.startsWith('assets/')
+                        ? null
+                        : AppRepository.supabase?.bloodDriveThumbnailUrl(path);
+                    final Widget preview;
+                    if (path.startsWith('assets/')) {
+                      preview = Image.asset(
+                        path,
+                        width: double.infinity,
+                        height: 150,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox(
+                          height: 150,
+                          child: Center(
+                            child: Text('Existing thumbnail preview unavailable'),
+                          ),
+                        ),
+                      );
+                    } else if (imageUrl != null && imageUrl.isNotEmpty) {
+                      preview = Image.network(
+                        imageUrl,
+                        width: double.infinity,
+                        height: 150,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox(
+                          height: 150,
+                          child: Center(
+                            child: Text('Existing thumbnail preview unavailable'),
+                          ),
+                        ),
+                      );
+                    } else {
+                      preview = const SizedBox(
+                        height: 150,
+                        child: Center(
+                          child: Text('Connect to preview the existing thumbnail'),
+                        ),
+                      );
+                    }
                     return ClipRRect(
                       borderRadius: BorderRadius.circular(TabangRadius.md),
                       child: preview,
