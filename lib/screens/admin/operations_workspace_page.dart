@@ -562,6 +562,34 @@ class _SectionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.isPhone) {
+      return DropdownButtonFormField<int>(
+        initialValue: section,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Operations view',
+          isDense: true,
+        ),
+        items: const [
+          DropdownMenuItem(
+            value: 0,
+            child: Text('Map and requests'),
+          ),
+          DropdownMenuItem(
+            value: 1,
+            child: Text('Blood inventory'),
+          ),
+          DropdownMenuItem(
+            value: 2,
+            child: Text('Blood drives'),
+          ),
+        ],
+        onChanged: (value) {
+          if (value != null) onSelect(value);
+        },
+      );
+    }
+
     return SizedBox(
       width: double.infinity,
       child: SegmentedButton<int>(
