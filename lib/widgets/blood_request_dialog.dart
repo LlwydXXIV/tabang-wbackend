@@ -1089,7 +1089,7 @@ Future<bool> showEditBloodRequestDialog(
                 return;
               }
               setDialogState(() {
-                selectedAttachments[kind] = _DonorRegistrationAttachment(
+                selectedAttachments[kind] = _RequestEditAttachment(
                   bytes: bytes,
                   fileName: file.name,
                   mimeType: mimeType,
