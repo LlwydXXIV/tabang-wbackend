@@ -26,7 +26,7 @@ class _OfflineStatusBannerState extends State<OfflineStatusBanner> {
     final offline = OfflineSyncService.instance;
     _statusKey = _currentStatusKey(offline);
     _visible = _statusKey != null;
-    if (_visible) _scheduleDismiss();
+    if (_visible && offline.isOnline) _scheduleDismiss();
     offline.addListener(_handleStatusChanged);
   }
 
@@ -58,11 +58,15 @@ class _OfflineStatusBannerState extends State<OfflineStatusBanner> {
     if (!mounted) return;
 
     setState(() => _visible = nextKey != null);
-    if (nextKey != null) _scheduleDismiss();
+    if (nextKey != null && OfflineSyncService.instance.isOnline) {
+      _scheduleDismiss();
+    }
   }
 
   void _scheduleDismiss() {
     _dismissTimer?.cancel();
+    // Keep the offline warning visible until a connection is restored.
+    if (!OfflineSyncService.instance.isOnline) return;
     _dismissTimer = Timer(_displayDuration, () {
       if (!mounted) return;
       setState(() => _visible = false);

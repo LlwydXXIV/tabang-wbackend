@@ -27,13 +27,21 @@ import 'home_preview_data.dart';
 /// not here: Discover is for orientation and education, while stock alerts
 /// belong beside the inventory they describe.
 class DiscoverPage extends StatefulWidget {
-  const DiscoverPage({super.key, required this.user, this.onNavigate});
+  const DiscoverPage({
+    super.key,
+    required this.user,
+    this.onNavigate,
+    this.unreadNotificationCount = 0,
+    this.onOpenNotifications,
+  });
 
   final AppUser user;
 
   /// Lets the simple home jump straight to another shell destination
   /// (Requests, Find Donor, Messages, Profile) without duplicating pages.
   final ValueChanged<int>? onNavigate;
+  final int unreadNotificationCount;
+  final VoidCallback? onOpenNotifications;
 
   @override
   State<DiscoverPage> createState() => _DiscoverPageState();
@@ -226,7 +234,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
             subtitle: 'Updates, donation guidance and upcoming drives across Digos City.',
             actions: [
               SizedBox(
-                width: context.isPhone ? double.infinity : 240,
+                width: context.isPhone ? 210 : 240,
                 child: TextField(
                   controller: _searchController,
                   onChanged: (v) => setState(() => _query = v),
@@ -245,6 +253,23 @@ class _DiscoverPageState extends State<DiscoverPage> {
                             },
                           ),
                   ),
+                ),
+              ),
+              IconButton(
+                tooltip: widget.unreadNotificationCount > 0
+                    ? 'Notifications · ${widget.unreadNotificationCount} unread'
+                    : 'Notifications',
+                onPressed: widget.onOpenNotifications,
+                icon: Badge(
+                  isLabelVisible: widget.unreadNotificationCount > 0,
+                  backgroundColor: TabangColors.crimson,
+                  label: Text(
+                    widget.unreadNotificationCount > 99
+                        ? '99+'
+                        : '${widget.unreadNotificationCount}',
+                    style: const TextStyle(fontSize: 9, color: Colors.white),
+                  ),
+                  child: const Icon(Icons.notifications_outlined),
                 ),
               ),
             ],

@@ -3,11 +3,11 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_repo.dart';
 import '../core/eligibility.dart';
+import '../core/manila_calendar.dart';
 import '../core/models.dart';
 import '../core/pdf_export.dart';
 import '../core/repository.dart';
@@ -73,9 +73,15 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   DateTime? _birthDate;
   DateTime? _preferredVisit;
   bool _submitting = false;
+  bool _statusIsError = true;
+  String _busyLabel = 'Saving…';
   String? _error;
   final Map<String, _DonorRegistrationAttachment> _selectedDocuments = {};
   List<DonorRegistrationDocument> _savedDocuments = const [];
+
+  DateTime _manilaToday() => manilaToday();
+
+  bool _isBeforeManilaToday(DateTime value) => isBeforeManilaToday(value);
 
   @override
   void initState() {
@@ -87,7 +93,15 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
     if (application != null && !application.isCancelled) {
       _hasCard = application.hasExistingCard;
       _cardNumber.text = application.cardNumber ?? '';
-      _preferredVisit = application.preferredVisit;
+      final savedVisit = application.preferredVisit;
+      _preferredVisit = savedVisit != null && _isBeforeManilaToday(savedVisit)
+          ? null
+          : savedVisit;
+      if (savedVisit != null && _preferredVisit == null) {
+        _error =
+            'The saved planned visit date has passed and was cleared. Choose a new date if needed.';
+        _statusIsError = false;
+      }
       _note.text = application.note ?? '';
     }
     unawaited(_restoreSavedDraft());
@@ -115,9 +129,17 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           }
         }
         final birthDate = DateTime.tryParse(draft['birthDate'] as String? ?? '');
-        final preferredVisit = DateTime.tryParse(draft['preferredVisit'] as String? ?? '');
+        final savedVisit = DateTime.tryParse(draft['preferredVisit'] as String? ?? '');
+        final preferredVisit = savedVisit != null && _isBeforeManilaToday(savedVisit)
+            ? null
+            : savedVisit;
         _birthDate = birthDate ?? _birthDate;
         _preferredVisit = preferredVisit;
+        if (savedVisit != null && preferredVisit == null) {
+          _statusIsError = false;
+          _error =
+              'The planned visit date saved in this draft has passed and was cleared. Choose a new date if needed.';
+        }
       });
     } catch (error) {
       debugPrint('Could not restore donor registration draft: $error');
@@ -146,7 +168,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       final bytes = await file.readAsBytes();
       if (!mounted) return;
       if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
-        setState(() => _error = 'Documents must be non-empty and 8 MB or smaller.');
+        setState(() {
+        _statusIsError = true;
+        _error = 'Documents must be non-empty and 8 MB or smaller.';
+      });
         return;
       }
       final extension = file.name.split('.').last.toLowerCase();
@@ -157,7 +182,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         _ => '',
       };
       if (mimeType.isEmpty) {
-        setState(() => _error = 'Choose a PDF, JPG, or PNG document.');
+        setState(() {
+        _statusIsError = true;
+        _error = 'Choose a PDF, JPG, or PNG document.';
+      });
         return;
       }
       setState(() {
@@ -170,7 +198,10 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = 'Could not read the selected document: $error');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Could not read the selected document: $error';
+      });
     }
   }
 
@@ -196,7 +227,79 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           uploaded,
         ];
         _selectedDocuments.remove(entry.key);
+        _statusIsError = false;
+        _error = '${uploaded.kind} uploaded successfully.';
       });
+    }
+  }
+
+  Future<bool> _removeDocument(String kind) async {
+    final selected = _selectedDocuments[kind];
+    if (selected != null) {
+      if (!mounted) return false;
+      setState(() {
+        _selectedDocuments.remove(kind);
+        _error = '${kind == 'government_id' ? 'Government/school ID' : 'PRC donor card'} removed from this draft.';
+        _statusIsError = false;
+      });
+      return true;
+    }
+
+    final matching = _savedDocuments.where((document) => document.kind == kind);
+    if (matching.isEmpty) return false;
+    final document = matching.first;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove uploaded document?'),
+        content: Text('Remove "${document.fileName}" from your donor registration? You can upload a replacement later.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep document'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove document'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return false;
+    final backend = AppRepository.supabase;
+    if (backend == null) {
+      setState(() {
+        _statusIsError = true;
+        _error = 'The document service is unavailable.';
+      });
+      return false;
+    }
+    setState(() {
+      _submitting = true;
+      _busyLabel = 'Removing document…';
+      _statusIsError = false;
+      _error = null;
+    });
+    try {
+      await backend.deleteDonorRegistrationDocument(document);
+      if (!mounted) return false;
+      setState(() {
+        _savedDocuments = _savedDocuments
+            .where((item) => item.id != document.id)
+            .toList(growable: false);
+        _submitting = false;
+        _statusIsError = false;
+        _error = '${document.fileName} removed. Upload a replacement if it is still required.';
+      });
+      return true;
+    } catch (error) {
+      if (!mounted) return false;
+      setState(() {
+        _submitting = false;
+        _statusIsError = true;
+        _error = 'Could not remove ${document.fileName}: $error';
+      });
+      return false;
     }
   }
 
@@ -220,7 +323,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
         fileName = document.fileName;
         mimeType = document.mimeType;
       }
-      if (!mounted || bytes == null || bytes.isEmpty) return;
+      if (!mounted || bytes.isEmpty) return;
       final pdfBytes = mimeType == 'application/pdf'
           ? bytes
           : await buildImageAttachmentPdfBytes(bytes: bytes, fileName: fileName);
@@ -230,6 +333,9 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
           builder: (_) => TabangPdfPreviewPage(
             title: fileName,
             buildBytes: () async => pdfBytes,
+            onRemove: widget.application?.status == DonorApplicationStatus.verified
+                ? null
+                : () => _removeDocument(kind),
           ),
         ),
       );
@@ -274,15 +380,21 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   Future<bool> _saveDraft() async {
     final backend = AppRepository.supabase;
     if (backend == null) {
-      setState(() => _error = 'Connect to the internet to securely save this draft.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Connect to the internet to securely save this draft.';
+      });
       return false;
     }
     setState(() {
       _submitting = true;
+      _busyLabel = 'Uploading documents…';
+      _statusIsError = false;
       _error = null;
     });
     try {
       await _uploadSelectedDocuments();
+      if (mounted) setState(() => _busyLabel = 'Saving draft…');
       final saved = await backend.saveDonorRegistrationDraft({
         'hasExistingCard': _hasCard,
         'cardNumber': _cardNumber.text.trim(),
@@ -296,6 +408,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       if (!mounted) return false;
       setState(() {
         _submitting = false;
+        _statusIsError = false;
         _error = 'Draft saved securely. You can continue later without submitting.';
       });
       return true;
@@ -303,6 +416,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       if (!mounted) return false;
       setState(() {
         _submitting = false;
+        _statusIsError = true;
         _error = 'Could not save your draft: $error';
       });
       return false;
@@ -321,7 +435,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   /// verify remotely; collecting them here means a donor verified from the
   /// queue can actually be matched instead of failing on missing weight.
   Future<void> _pickBirthDate() async {
-    final now = DateTime.now();
+    final now = _manilaToday();
     final picked = await showDatePicker(
       context: context,
       initialDate: _birthDate ?? DateTime(now.year - 25, now.month, now.day),
@@ -335,7 +449,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   int? get _age {
     final dob = _birthDate;
     if (dob == null) return null;
-    final now = DateTime.now();
+    final now = _manilaToday();
     var years = now.year - dob.year;
     if (now.month < dob.month ||
         (now.month == dob.month && now.day < dob.day)) {
@@ -345,7 +459,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   }
 
   Future<void> _pickVisit() async {
-    final now = DateTime.now();
+    final now = _manilaToday();
     final picked = await showDatePicker(
       context: context,
       initialDate: _preferredVisit ?? now.add(const Duration(days: 1)),
@@ -357,11 +471,23 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
   }
 
   Future<void> _submit() async {
+    final preferredVisit = _preferredVisit;
+    if (preferredVisit != null && _isBeforeManilaToday(preferredVisit)) {
+      setState(() {
+        _preferredVisit = null;
+        _submitting = false;
+        _statusIsError = false;
+        _error =
+            'The planned visit date has passed and was cleared. Choose today or a later date if you want to include a visit date.';
+      });
+      return;
+    }
     final missing = _missingRegistrationRequirements();
     if (missing.isNotEmpty) {
       final saved = await _saveDraft();
       if (!mounted) return;
       setState(() {
+        _statusIsError = !saved;
         _error = saved
             ? 'Registration was not submitted. Your progress was saved as a draft. '
                 'Complete: ${missing.join('; ')}.'
@@ -371,61 +497,125 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       return;
     }
     if (_hasCard == null) {
-      setState(() => _error = 'Choose whether you already have a donor card.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Choose whether you already have a donor card.';
+      });
       return;
     }
     final age = _age;
     if (age == null) {
-      setState(() => _error = 'Add your date of birth.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Add your date of birth.';
+      });
       return;
     }
     if (age < EligibilityEngine.minimumAge ||
         age > EligibilityEngine.maximumAge) {
-      setState(
-        () => _error =
+      setState(() {
+        _statusIsError = true;
+        _error =
             'Donors must be between ${EligibilityEngine.minimumAge} and '
-            '${EligibilityEngine.maximumAge} years old.',
-      );
+            '${EligibilityEngine.maximumAge} years old.';
+      });
       return;
     }
     final weight = double.tryParse(_weight.text.trim());
     if (weight == null) {
-      setState(() => _error = 'Add your weight in kilograms.');
+      setState(() {
+        _statusIsError = true;
+        _error = 'Add your weight in kilograms.';
+      });
       return;
     }
     if (weight < EligibilityEngine.minimumWeightKg) {
-      setState(
-        () => _error =
+      setState(() {
+        _statusIsError = true;
+        _error =
             'Donors must weigh at least '
-            '${EligibilityEngine.minimumWeightKg.toStringAsFixed(0)} kg.',
-      );
+            '${EligibilityEngine.minimumWeightKg.toStringAsFixed(0)} kg.';
+      });
       return;
     }
     setState(() {
       _submitting = true;
+      _busyLabel = _selectedDocuments.isEmpty
+          ? 'Sending to chapter…'
+          : 'Uploading documents…';
+      _statusIsError = false;
       _error = null;
     });
 
+    // Device clocks can differ slightly from the database clock at Manila
+    // midnight. A visit date is optional, so if PostgreSQL rejects it as
+    // already past, retry the same registration once without that date.
+    var expiredVisitDateOmitted = false;
     final liveRepository = AppRepository.supabase;
     if (liveRepository != null) {
       try {
         await _uploadSelectedDocuments();
-        await liveRepository.submitDonorApplicationLive(
-          hasExistingCard: _hasCard!,
-          cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
-              ? _cardNumber.text.trim()
-              : null,
-          bloodType: _bloodType,
-          birthDate: _birthDate!,
-          weightKg: weight,
-          preferredVisit: _preferredVisit,
-          note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-        );
-      } catch (_) {
+        if (mounted) setState(() => _busyLabel = 'Sending to chapter…');
+        Future<void> submitLiveRegistration(DateTime? visitDate) async {
+          await liveRepository.submitDonorApplicationLive(
+            hasExistingCard: _hasCard!,
+            cardNumber: (_hasCard! && _cardNumber.text.trim().isNotEmpty)
+                ? _cardNumber.text.trim()
+                : null,
+            bloodType: _bloodType,
+            birthDate: _birthDate!,
+            weightKg: weight,
+            preferredVisit: visitDate,
+            note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+          );
+        }
+
+        try {
+          await submitLiveRegistration(_preferredVisit);
+        } catch (error) {
+          final isExpiredVisitDate =
+              error.toString().toLowerCase().contains('preferred_visit_in_past');
+          if (!isExpiredVisitDate || _preferredVisit == null) rethrow;
+
+          expiredVisitDateOmitted = true;
+          if (mounted) {
+            setState(() {
+              _preferredVisit = null;
+              _busyLabel = 'Retrying without the expired visit date…';
+              _statusIsError = false;
+              _error =
+                  'The selected visit date passed while the form was open. '
+                  'That optional date was cleared; your registration is being submitted.';
+            });
+          }
+          await submitLiveRegistration(null);
+        }
+      } catch (error) {
         if (!mounted) return;
+        final rawError = error.toString().toLowerCase();
+        final friendlyError = switch (true) {
+          _ when rawError.contains('preferred_visit_in_past') =>
+            'The planned visit date is earlier than today in Philippine time. '
+                'The date has been cleared; choose today or a later date and submit again.',
+          _ when rawError.contains('government_or_school_id_required') =>
+            'Upload a valid government or school ID before submitting.',
+          _ when rawError.contains('prc_donor_card_document_and_number_required') =>
+            'Upload your PRC donor card and enter its card number, or change your answer to indicate that you do not have a donor card.',
+          _ when rawError.contains('donor_age_out_of_range') =>
+            'The date of birth does not meet the chapter donor age requirements.',
+          _ when rawError.contains('donor_weight_out_of_range') =>
+            'The recorded weight does not meet the chapter donor eligibility requirements.',
+          _ when rawError.contains('donor_registration_not_allowed') =>
+            'This account is not eligible to submit a new donor registration.',
+          _ => 'Registration could not be submitted: $error',
+        };
         setState(() {
           _submitting = false;
-          _error = 'Registration could not be submitted. Check your connection and try again.';
+          if (rawError.contains('preferred_visit_in_past')) {
+            _preferredVisit = null;
+          }
+          _statusIsError = true;
+          _error = friendlyError;
         });
         return;
       }
@@ -448,6 +638,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       if (application == null) {
         setState(() {
           _submitting = false;
+          _statusIsError = true;
           _error = 'This account cannot register as a donor right now.';
         });
         return;
@@ -463,12 +654,30 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
       }
     }
     if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      TabangSnackBar(
+        content: Text(
+          expiredVisitDateOmitted
+              ? 'Donor registration submitted. The expired optional visit date was omitted, and the chapter review queue has been notified.'
+              : 'Donor registration submitted. The chapter review queue has been notified.',
+        ),
+      ),
+    );
     Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
     final hasCard = _hasCard;
+    final statusLabel = _error == null
+        ? null
+        : _statusIsError
+        ? 'Needs attention'
+        : _error!.toLowerCase().contains('draft')
+        ? 'Draft saved'
+        : _error!.toLowerCase().contains('uploaded')
+        ? 'Uploaded'
+        : 'Saved';
 
     return AlertDialog(
       title: Text(widget.application == null ? 'Register as a blood donor' : 'Update donor registration'),
@@ -710,13 +919,28 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: TabangSpace.md),
-                Text(
-                  _error!,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: TabangColors.danger,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    StatusPill(
+                      statusLabel!,
+                      tone: _statusIsError ? Tone.danger : Tone.success,
+                      dense: true,
+                    ),
+                    const SizedBox(width: TabangSpace.sm),
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _statusIsError
+                              ? TabangColors.danger
+                              : TabangColors.success,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ],
@@ -747,7 +971,7 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
                   ),
                 )
               : const Icon(Icons.send_outlined, size: 17),
-          label: Text(_submitting ? 'Saving…' : 'Send to chapter'),
+          label: Text(_submitting ? _busyLabel : 'Send to chapter'),
         ),
       ],
     );
@@ -813,12 +1037,19 @@ class _DonorRegistrationDialogState extends State<_DonorRegistrationDialog> {
               ],
             ),
           ),
-          if (attached)
+          if (attached) ...[
             IconButton(
               tooltip: 'Preview $title',
               onPressed: _submitting ? null : () => _previewDocument(kind),
               icon: const Icon(Icons.visibility_outlined, size: 17),
             ),
+            if (widget.application?.status != DonorApplicationStatus.verified)
+              IconButton(
+                tooltip: 'Remove $title',
+                onPressed: _submitting ? null : () => _removeDocument(kind),
+                icon: const Icon(Icons.delete_outline, size: 17),
+              ),
+          ],
           TextButton.icon(
             onPressed: _submitting ? null : () => _pickDocument(kind),
             icon: const Icon(Icons.attach_file, size: 16),

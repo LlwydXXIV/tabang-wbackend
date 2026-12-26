@@ -18,10 +18,12 @@ class AdminMessagesPage extends StatefulWidget {
     super.key,
     required this.user,
     this.initialThreadId,
+    this.initialNotifications = false,
   });
 
   final AppUser user;
   final String? initialThreadId;
+  final bool initialNotifications;
 
   @override
   State<AdminMessagesPage> createState() => _AdminMessagesPageState();
@@ -83,6 +85,7 @@ class _AdminMessagesPageState extends State<AdminMessagesPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialNotifications) _section = _sections.length;
     unawaited(_resolveInitialThreadWorkspace());
   }
 

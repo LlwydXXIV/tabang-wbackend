@@ -24,7 +24,7 @@ import 'package:supabase_flutter/supabase_flutter.dart'
         PostgresChangeFilterType,
         SupabaseClient;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'dart:math';
@@ -33,6 +33,32 @@ import '../models.dart';
 import 'public_table_change_hub.dart';
 import 'enum_maps.dart';
 import 'row_mappers.dart';
+
+/// Resolves the OAuth return location for the TABANG web deployments.
+///
+/// Supabase must allow both web URLs in Authentication → URL Configuration.
+/// Local development always returns to localhost:5000, while the deployed
+/// Cloudflare Pages preview returns to its own site instead of the Site URL.
+String tabangGoogleOAuthRedirect({
+  required bool isWeb,
+  Uri? currentUri,
+}) {
+  if (!isWeb) return 'ph.edu.cjc.tabang://login-callback';
+
+  final uri = currentUri ?? Uri.base;
+  final host = uri.host.toLowerCase();
+
+  if (host == 'localhost' || host == '127.0.0.1') {
+    return 'http://localhost:5000/';
+  }
+  if (host == '9ffeae78.tabang-wbackend.pages.dev') {
+    return 'https://9ffeae78.tabang-wbackend.pages.dev/';
+  }
+
+  // Support other preview URLs and future production domains without sending
+  // them to a hard-coded development host.
+  return '${uri.origin}/';
+}
 
 /// One-method seam over `client.rpc(...)`. The default implementation calls
 /// PostgREST; tests pass a fake that records calls.
@@ -433,9 +459,13 @@ class SupabaseRepository {
   }
 
   Future<void> signInWithGoogle() async {
+    final redirectTo = tabangGoogleOAuthRedirect(
+      isWeb: kIsWeb,
+      currentUri: kIsWeb ? Uri.base : null,
+    );
     final launched = await auth.signInWithOAuth(
       OAuthProvider.google,
-      redirectTo: kIsWeb ? null : 'ph.edu.cjc.tabang://login-callback',
+      redirectTo: redirectTo,
     );
 
     if (!launched) {
@@ -981,9 +1011,30 @@ class SupabaseRepository {
         .from('donor_registration_documents')
         .delete()
         .eq('id', document.id);
-    await supabaseClient.storage
-        .from('donor-registration-documents')
-        .remove([document.storagePath]);
+    try {
+      await supabaseClient.storage
+          .from('donor-registration-documents')
+          .remove([document.storagePath]);
+    } catch (error) {
+      // The metadata row is already gone, so the document is no longer visible
+      // or downloadable in TABANG. A storage cleanup failure must not report
+      // the completed removal as a failed action or leave the preview open.
+      debugPrint(
+        'Donor registration document metadata removed; storage cleanup failed: $error',
+      );
+    }
+  }
+
+  Future<DonorApplication> adminCreateDonorApplication({
+    required String userId,
+  }) async {
+    final result = await rpc.call(
+      'admin_create_donor_application',
+      params: {'p_user_id': userId},
+    );
+    return RowMappers.donorApplicationFromRow(
+      _singleRpcRow(result, 'admin_create_donor_application'),
+    );
   }
 
   Future<bool> adminUpdateDonorApplication({
@@ -1000,9 +1051,7 @@ class SupabaseRepository {
         'p_application_id': applicationId,
         'p_has_existing_card': hasExistingCard,
         'p_card_number': cardNumber,
-        'p_preferred_visit': preferredVisit == null
-            ? null
-            : preferredVisit.toIso8601String().split('T').first,
+        'p_preferred_visit': preferredVisit?.toIso8601String().split('T').first,
         'p_note': note,
         'p_staff_note': staffNote,
       },
@@ -1047,6 +1096,36 @@ class SupabaseRepository {
         .where((row) => row['revoked_at'] == null)
         .map(RowMappers.accountWarningFromRow)
         .toList(growable: false);
+  }
+
+  Future<List<Map<String, dynamic>>> suspensionContextForCurrentUser() async {
+    if (auth.currentUser?.id == null) {
+      throw StateError('Sign in to view your suspension details.');
+    }
+    final result = await rpc.call('my_suspension_context');
+    if (result is! List) {
+      throw const FormatException('Expected a list from my_suspension_context.');
+    }
+    return result.map((row) {
+      if (row is! Map) {
+        throw const FormatException('Invalid suspension context row.');
+      }
+      return Map<String, dynamic>.from(row);
+    }).toList(growable: false);
+  }
+
+  Future<bool> requestSuspensionReview({String? message}) async {
+    final result = await rpc.call(
+      'request_suspension_review',
+      params: {'p_message': message},
+    );
+    return result == true;
+  }
+
+  Future<int> unreadNotificationCount() async {
+    final result = await rpc.call('unread_notification_count');
+    if (result is num) return result.toInt();
+    return int.tryParse(result.toString()) ?? 0;
   }
 
   Future<List<AppNotification>> notificationsForUser(
@@ -1444,6 +1523,33 @@ class SupabaseRepository {
     throw const FormatException('Expected a message UUID from send_message.');
   }
 
+  Future<bool> editOwnChatMessage({
+    required String messageId,
+    required String text,
+  }) async {
+    final result = await rpc.call(
+      'edit_own_chat_message',
+      params: {'p_message_id': messageId, 'p_text': text},
+    );
+    return result == true;
+  }
+
+  Future<bool> deleteOwnChatMessage(String messageId) async {
+    final result = await rpc.call(
+      'delete_own_chat_message',
+      params: {'p_message_id': messageId},
+    );
+    return result == true;
+  }
+
+  Future<bool> hideDirectChatThread(String threadId) async {
+    final result = await rpc.call(
+      'hide_direct_chat_thread',
+      params: {'p_thread_id': threadId},
+    );
+    return result == true;
+  }
+
   Future<int> acknowledgeWarnings(String userId) async {
     final result = await rpc('acknowledge_warnings');
     return (result as num).toInt();
@@ -1504,13 +1610,19 @@ class SupabaseRepository {
   /// Safe public directory of real Supabase profiles available for chat.
   /// The RLS-protected projection table omits private profile and health data.
   Future<List<ChatContact>> chatDirectory() async {
-    final rows = await _resolvedReader.select(
-      'chat_directory_public',
-      orderBy: 'alias',
-      ascending: true,
-    );
-    return rows
-        .map(RowMappers.chatContactFromPublicDirectoryRow)
+    final result = await rpc.call('chat_directory_for_current_user');
+    if (result is! List) {
+      throw const FormatException(
+        'Expected a list from chat_directory_for_current_user.',
+      );
+    }
+    return result
+        .whereType<Map>()
+        .map(
+          (row) => RowMappers.chatContactFromPublicDirectoryRow(
+            Map<String, dynamic>.from(row),
+          ),
+        )
         .toList(growable: false);
   }
 
@@ -1760,6 +1872,123 @@ class SupabaseRepository {
     }
   }
 
+  /// Replaces or adds one of the requester's own documents while the
+  /// request is still awaiting chapter review.
+  Future<RequestDocument> requesterReplaceRequestDocument({
+    required BloodRequest request,
+    required String documentKind,
+    required String fileName,
+    required String mimeType,
+    required Uint8List bytes,
+  }) async {
+    if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+      throw ArgumentError('Choose a non-empty file no larger than 8 MB.');
+    }
+    if (!const {'application/pdf', 'image/jpeg', 'image/png'}.contains(mimeType)) {
+      throw ArgumentError('Choose a PDF, JPG, or PNG document.');
+    }
+    final kind = EnumMaps.documentKindToDb[documentKind];
+    if (kind == null) {
+      throw ArgumentError('Unsupported request document type.');
+    }
+
+    final supabaseClient = client;
+    final uid = auth.currentUser?.id;
+    if (supabaseClient == null || uid == null || uid != request.requesterId) {
+      throw StateError('Sign in as the requester to update these documents.');
+    }
+
+    final existing = await requestDocuments(request.id);
+    final previous = existing.where((document) => document.kind == documentKind);
+    final oldPath = previous.isEmpty ? null : previous.first.storagePath;
+    final extension = switch (mimeType) {
+      'application/pdf' => 'pdf',
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      _ => 'bin',
+    };
+    final safeStem = documentKind
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
+    final path = '$uid/${request.id}/'
+        '${safeStem}_${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final storage = supabaseClient.storage.from('request-documents');
+
+    await storage.uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: mimeType, upsert: false),
+    );
+
+    try {
+      final result = await rpc.call(
+        'requester_replace_request_document',
+        params: {
+          'p_request_id': request.id,
+          'p_kind': kind,
+          'p_file_name': fileName,
+          'p_storage_path': path,
+          'p_mime_type': mimeType,
+          'p_size_bytes': bytes.length,
+        },
+      );
+      final updated = RowMappers.requestDocumentFromRow(
+        _singleRpcRow(result, 'requester_replace_request_document'),
+      );
+      if (oldPath != null && oldPath != path) {
+        try {
+          await storage.remove([oldPath]);
+        } catch (cleanupError) {
+          debugPrint(
+            'Could not clean up replaced requester document: $cleanupError',
+          );
+        }
+      }
+      return updated;
+    } catch (_) {
+      try {
+        await storage.remove([path]);
+      } catch (cleanupError) {
+        debugPrint(
+          'Could not clean up failed requester document upload: $cleanupError',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Removes an optional file from a pending request. The database detaches
+  /// its metadata first; Storage RLS then permits only the owner to delete the
+  /// now-unattached object.
+  Future<bool> removeOwnRequestDocument(RequestDocument document) async {
+    final supabaseClient = client;
+    final uid = auth.currentUser?.id;
+    final documentId = document.id;
+    if (supabaseClient == null || uid == null) {
+      throw StateError('Sign in to remove a request document.');
+    }
+    if (documentId == null || documentId.isEmpty) {
+      throw StateError('This attachment has no uploaded document record.');
+    }
+    final result = await rpc.call(
+      'requester_remove_request_document',
+      params: {'p_document_id': documentId},
+    );
+    final path = result?.toString();
+    if (path == null || path.trim().isEmpty) return false;
+
+    try {
+      await supabaseClient.storage.from('request-documents').remove([path]);
+    } catch (cleanupError) {
+      // The row is already detached. Do not report the removal as failed just
+      // because an orphaned private object needs later cleanup.
+      debugPrint(
+        'Could not clean up removed requester document object: $cleanupError',
+      );
+    }
+    return true;
+  }
+
   Future<List<BloodUnit>> getAllUnits() async {
     final rows = await _resolvedReader.select(
       'blood_units',
@@ -1906,6 +2135,59 @@ class SupabaseRepository {
     final result = await rpc.call('unread_chat_message_count');
     if (result is num) return result.toInt();
     return int.tryParse(result.toString()) ?? 0;
+  }
+
+  /// Small hover-preview payload for the Messages navigation badge. This
+  /// reads only messages in the signed-in user's memberships and excludes
+  /// messages already read by that user.
+  Future<List<String>> recentUnreadChatMessagePreviews(
+    String userId, {
+    int limit = 3,
+  }) async {
+    if (userId.isEmpty || limit <= 0) return const [];
+    final memberships = await _resolvedReader.select(
+      'chat_thread_members',
+      eq: {'user_id': userId},
+    );
+    if (memberships.isEmpty) return const [];
+
+    final readAtByThread = <String, DateTime?>{
+      for (final membership in memberships)
+        membership['thread_id'] as String:
+            membership['last_read_at'] == null
+                ? null
+                : DateTime.tryParse(
+                    membership['last_read_at'].toString(),
+                  ),
+    };
+    final threadIds = readAtByThread.keys.toList(growable: false);
+    final rows = await _resolvedReader.select(
+      'chat_messages',
+      inFilter: {'thread_id': threadIds},
+      orderBy: 'sent_at',
+      ascending: false,
+      limit: 40,
+    );
+
+    final previews = <String>[];
+    for (final row in rows) {
+      if (row['deleted_at'] != null || row['sender_id'] == userId) continue;
+      final threadId = row['thread_id'] as String;
+      final readAt = readAtByThread[threadId];
+      final sentAt = DateTime.tryParse(row['sent_at'].toString());
+      if (sentAt == null || (readAt != null && !sentAt.isAfter(readAt))) {
+        continue;
+      }
+      final sender = (row['sender_alias_snapshot'] as String? ?? '').trim();
+      final message = (row['text'] as String? ?? '').trim();
+      if (message.isEmpty) continue;
+      final snippet = message.length > 90
+          ? '${message.substring(0, 87)}…'
+          : message;
+      previews.add('${sender.isEmpty ? 'New message' : sender}: $snippet');
+      if (previews.length >= limit) break;
+    }
+    return List.unmodifiable(previews);
   }
 
   Future<List<ChatThread>> threadsFor(String userId) async {
@@ -2074,7 +2356,9 @@ class SupabaseRepository {
     return RowMappers.chatThreadFromRows(
       threadRow: headerRows.single,
       members: memberRows,
-      messages: messageRows,
+      messages: messageRows
+          .where((message) => message['deleted_at'] == null)
+          .toList(growable: false),
     );
   }
 
@@ -2408,9 +2692,10 @@ class SupabaseRepository {
     double? lat,
     double? lng,
     String? note,
+    String? description,
   }) async {
     final result = await rpc.call(
-      'propose_drive',
+      'propose_drive_with_description',
       params: {
         'p_title': title,
         'p_venue': venue,
@@ -2421,9 +2706,24 @@ class SupabaseRepository {
         'p_lat': lat,
         'p_lng': lng,
         'p_note': note,
+        'p_description': description,
       },
     );
-    return _bloodDriveFromRpcResult(result, 'propose_drive');
+    return _bloodDriveFromRpcResult(result, 'propose_drive_with_description');
+  }
+
+  Future<BloodDrive> updateBloodDriveDescription({
+    required String driveId,
+    required String? description,
+  }) async {
+    final result = await rpc.call(
+      'update_blood_drive_description',
+      params: {
+        'p_drive_id': driveId,
+        'p_description': description,
+      },
+    );
+    return _bloodDriveFromRpcResult(result, 'update_blood_drive_description');
   }
 
   Future<BloodDrive> withdrawDriveProposal(String driveId) =>
@@ -2486,7 +2786,22 @@ class SupabaseRepository {
     return _bloodDriveFromRpcResult(result, 'set_blood_drive_thumbnail');
   }
 
-  /// Removes an upload when the subsequent approval RPC fails.
+  /// Public URL for a drive thumbnail stored in the public chapter bucket.
+  String? bloodDriveThumbnailUrl(String? photoPath) {
+    final path = photoPath?.trim();
+    if (path == null || path.isEmpty) return null;
+    if (path.startsWith('https://') || path.startsWith('http://')) return path;
+    const prefix = 'blood-drive-thumbnails/';
+    if (!path.startsWith(prefix)) return null;
+    final supabaseClient = client;
+    if (supabaseClient == null) return null;
+    return supabaseClient.storage
+        .from('blood-drive-thumbnails')
+        .getPublicUrl(path.substring(prefix.length));
+  }
+
+  /// Removes an upload when the subsequent approval RPC fails or a thumbnail
+  /// has been successfully replaced/cleared.
   Future<void> removeBloodDriveThumbnail(String photoPath) async {
     final supabaseClient = client;
     if (supabaseClient == null) {
@@ -2499,6 +2814,14 @@ class SupabaseRepository {
     await supabaseClient.storage
         .from('blood-drive-thumbnails')
         .remove([photoPath.substring(prefix.length)]);
+  }
+
+  Future<bool> clearBloodDriveThumbnail(String driveId) async {
+    final result = await rpc.call(
+      'clear_blood_drive_thumbnail',
+      params: {'p_drive_id': driveId},
+    );
+    return result == true;
   }
 
   Future<BloodDrive> approveDrive(
@@ -2716,6 +3039,43 @@ class SupabaseRepository {
     }
   }
 
+  /// Updates an owned request before chapter review. The server keeps
+  /// uploaded documents and derives the source from current compatible stock.
+  Future<bool> updateRequesterBloodRequest({
+    required String requestId,
+    required String patientAlias,
+    required BloodType bloodType,
+    required BloodComponent component,
+    required int unitsNeeded,
+    required String hospital,
+    required String barangay,
+    required RequestUrgency urgency,
+    required DateTime scheduledFor,
+    required bool postToDonorNetwork,
+    String? note,
+  }) async {
+    if (auth.currentUser?.id == null) {
+      throw StateError('Sign in before editing your request.');
+    }
+    final result = await rpc.call(
+      'requester_update_request',
+      params: {
+        'p_request_id': requestId,
+        'p_patient_alias': patientAlias.trim(),
+        'p_blood_type': EnumMaps.bloodTypeToDb[bloodType],
+        'p_component': EnumMaps.bloodComponentToDb[component],
+        'p_units_needed': unitsNeeded,
+        'p_hospital': hospital,
+        'p_barangay': barangay,
+        'p_urgency': EnumMaps.requestUrgencyToDb[urgency],
+        'p_scheduled_for': scheduledFor.toUtc().toIso8601String(),
+        'p_note': note?.trim().isEmpty ?? true ? null : note!.trim(),
+        'p_post_to_donor_network': postToDonorNetwork,
+      },
+    );
+    return result == true;
+  }
+
   String _newRequestUuid() {
     final random = Random.secure();
     final bytes = List<int>.generate(16, (_) => random.nextInt(256));
@@ -2783,8 +3143,16 @@ class SupabaseRepository {
     throw FormatException('Supabase returned an invalid $operation response.');
   }
 
-  bool undoRejectRequest(String requestId, {required String actorId}) =>
-      _missing('undo_request_review');
+  Future<bool> undoRejectRequest(
+    String requestId, {
+    required String actorId,
+  }) async {
+    final result = await rpc.call(
+      'undo_reject_request',
+      params: {'p_request_id': requestId},
+    );
+    return result == true;
+  }
   bool revertRequestVerification(String requestId, {required String actorId}) =>
       _missing('undo_request_review');
   RequestResponse? commitmentForDonor(

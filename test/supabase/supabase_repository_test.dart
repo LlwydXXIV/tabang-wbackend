@@ -635,7 +635,7 @@ void main() {
         expect(drive.id, driveId);
         expect(drive.approval, DriveApproval.pending);
         expect(drive.proposedById, 'staff-uuid');
-        expect(rpc.calls.single.fn, 'propose_drive');
+        expect(rpc.calls.single.fn, 'propose_drive_with_description');
         expect(rpc.calls.single.params!.containsKey('actor_id'), isFalse);
         expect(
           rpc.calls.single.params!['p_starts_at'],
@@ -785,35 +785,39 @@ void main() {
 
   group('SupabaseRepository — projection reads (3b)', () {
     late FakePostgrestReader reader;
+    late FakeRpcExecutor rpc;
     late SupabaseRepository repo;
     setUp(() {
       reader = FakePostgrestReader();
+      rpc = FakeRpcExecutor();
       repo = SupabaseRepository(
         auth: _StubAuth(),
-        rpc: FakeRpcExecutor(),
+        rpc: rpc,
         reader: reader,
       );
     });
 
-    test('chatDirectory reads only the safe public Supabase projection', () async {
-      reader.tables['chat_directory_public'] = [
+    test('chatDirectory uses the viewer-aware safe Supabase RPC', () async {
+      rpc.response = [
         {
           'user_id': '11111111-1111-4111-8111-111111111111',
           'alias': 'user#ABCDEF123456',
           'role': 'donor',
           'barangay': 'Zone 1',
+          'photo_path': '11111111-1111-4111-8111-111111111111/avatar.png',
         },
       ];
 
       final contacts = await repo.chatDirectory();
 
-      expect(reader.calls.single.table, 'chat_directory_public');
-      expect(reader.calls.single.orderBy, 'alias');
+      expect(rpc.calls.single.fn, 'chat_directory_for_current_user');
+      expect(reader.calls, isEmpty);
       expect(contacts, hasLength(1));
       expect(contacts.single.id, '11111111-1111-4111-8111-111111111111');
       expect(contacts.single.alias, 'user#ABCDEF123456');
       expect(contacts.single.role, UserRole.donor);
       expect(contacts.single.barangay, 'Zone 1');
+      expect(contacts.single.photoAsset, contains('avatar.png'));
     });
 
     test('getAllUsers returns only non-deleted Supabase profiles', () async {

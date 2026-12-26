@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show SystemNavigator;
 
 import 'core/models.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/auth/suspended_account_screen.dart';
 import 'screens/donor/donor_shell.dart';
 import 'screens/admin/admin_shell.dart';
 import 'theme.dart';
@@ -32,6 +33,17 @@ Future<void> main() async {
   );
 
   final client = Supabase.instance.client;
+  if (kIsWeb) {
+    final refreshToken = readTabAuthRefreshToken();
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      try {
+        await client.auth.setSession(refreshToken);
+      } catch (error) {
+        writeTabAuthRefreshToken(null);
+        debugPrint('Could not restore this tab session; showing sign-in: $error');
+      }
+    }
+  }
   await AppRepository.initializeSupabase(client);
 
   runApp(const TabangApp());
@@ -81,6 +93,9 @@ class _TabangAppState extends State<TabangApp> {
     // to the same role shell and the last selected tab.
     _authSubscription = repository.onAuthStateChange.listen(
       (event) async {
+        if (kIsWeb) {
+          writeTabAuthRefreshToken(repository.auth.currentSession?.refreshToken);
+        }
         final revision = ++_authStateRevision;
 
         try {
@@ -115,12 +130,16 @@ class _TabangAppState extends State<TabangApp> {
           final cachedUser = await repository.cachedCurrentUser();
           if (cachedUser != null) {
             if (!mounted || revision != _authStateRevision) return;
-            unawaited(
-              OfflineSyncService.instance.start(
-                userId: cachedUser.id,
-                repository: repository,
-              ),
-            );
+            if (cachedUser.status == AccountStatus.suspended) {
+              await OfflineSyncService.instance.stop();
+            } else {
+              unawaited(
+                OfflineSyncService.instance.start(
+                  userId: cachedUser.id,
+                  repository: repository,
+                ),
+              );
+            }
             setState(() {
               _applyUserDisplayPreferences(cachedUser.id);
               _user = cachedUser;
@@ -152,7 +171,7 @@ class _TabangAppState extends State<TabangApp> {
           }
 
           final user = await repository.currentUser();
-          if (user != null) {
+          if (user != null && user.status != AccountStatus.suspended) {
             unawaited(OfflineSyncService.instance.start(
               userId: user.id,
               repository: repository,
@@ -207,8 +226,12 @@ class _TabangAppState extends State<TabangApp> {
       2 => ThemeMode.dark,
       _ => ThemeMode.light,
     };
-    _compactNav = readUserPreferenceInt(userId, 'compactNav') == 1;
-    _railPinned = (readUserPreferenceInt(userId, 'railPinned') ?? 1) == 1;
+    final savedCompactNav = readUserPreferenceInt(userId, 'compactNav') == 1;
+    final savedRailPinned = (readUserPreferenceInt(userId, 'railPinned') ?? 1) == 1;
+    // Earlier builds allowed both preferences to be off. Treat that legacy
+    // state as slim mode now that the sidebar has no hover or pin control.
+    _compactNav = savedCompactNav || !savedRailPinned;
+    _railPinned = !_compactNav;
   }
 
   @override
@@ -240,16 +263,24 @@ class _TabangAppState extends State<TabangApp> {
     final userId = _user?.id;
     if (userId != null) {
       writeUserPreferenceInt(userId, 'compactNav', value ? 1 : 0);
+      writeUserPreferenceInt(userId, 'railPinned', value ? 0 : 1);
     }
-    setState(() => _compactNav = value);
+    setState(() {
+      _compactNav = value;
+      _railPinned = !value;
+    });
   }
 
   void _setRailPinned(bool value) {
     final userId = _user?.id;
     if (userId != null) {
       writeUserPreferenceInt(userId, 'railPinned', value ? 1 : 0);
+      writeUserPreferenceInt(userId, 'compactNav', value ? 0 : 1);
     }
-    setState(() => _railPinned = value);
+    setState(() {
+      _railPinned = value;
+      _compactNav = !value;
+    });
   }
 
   @override
@@ -321,6 +352,10 @@ class _TabangAppState extends State<TabangApp> {
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,
       );
+    }
+
+    if (user.status == AccountStatus.suspended) {
+      return SuspendedAccountScreen(user: user);
     }
 
     if (user.role.isAdminSide) {

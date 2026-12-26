@@ -218,9 +218,9 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
           if (!widget.embedded)
             PageHeader(
               title: 'Blood drives',
-              subtitle:
-                  'Propose a drive for approval, and manage the schedule once '
-                  'it is approved.',
+              subtitle: _isAdmin
+                  ? 'Publish new drives directly, and review staff proposals.'
+                  : 'Propose a drive for admin approval, then manage it once approved.',
               actions: [
                 if (_canPropose)
                   FilledButton.icon(
@@ -327,6 +327,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: _canManageThumbnails, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -338,6 +339,14 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               ],
             ),
             _driveFacts(context, drive),
+            if (drive.description?.trim().isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(top: TabangSpace.xs),
+                child: Text(
+                  drive.description!,
+                  style: TextStyle(fontSize: 12, height: 1.4, color: context.textMuted),
+                ),
+              ),
             if (proposer != null)
               Text(
                 'Proposed by ${proposer.alias}',
@@ -353,16 +362,6 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               spacing: TabangSpace.sm,
               runSpacing: TabangSpace.sm,
               children: [
-                if (_canManageThumbnails)
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : () => _uploadThumbnail(drive),
-                    icon: const Icon(Icons.image_outlined, size: 16),
-                    label: Text(
-                      drive.photoAsset == null
-                          ? 'Upload thumbnail'
-                          : 'Replace thumbnail',
-                    ),
-                  ),
                 if (_isAdmin) ...[
                   FilledButton(
                     onPressed: busy ? null : () => _approve(drive),
@@ -377,10 +376,26 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                     'An admin must approve this before it is published.',
                     style: TextStyle(fontSize: 11.5, color: context.textMuted),
                   ),
-                if (_canPropose || drive.proposedById == widget.currentUser.id)
-                  TextButton(
+                if (_canManageThumbnails)
+                  TextButton.icon(
+                    onPressed: busy ? null : () => _editDriveDescription(drive),
+                    icon: const Icon(Icons.edit_outlined, size: 15),
+                    label: const Text('Edit description'),
+                  ),
+                if (!_isAdmin &&
+                    (_canPropose ||
+                        drive.proposedById == widget.currentUser.id))
+                  TextButton.icon(
                     onPressed: busy ? null : () => _withdraw(drive),
-                    child: const Text('Withdraw'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TabangSpace.md,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.undo_outlined, size: 15),
+                    label: const Text('Withdraw'),
                   ),
               ],
             ),
@@ -399,6 +414,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: _canManageThumbnails, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -410,6 +426,14 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
               ],
             ),
             _driveFacts(context, drive),
+            if (drive.description?.trim().isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(top: TabangSpace.xs),
+                child: Text(
+                  drive.description!,
+                  style: TextStyle(fontSize: 12, height: 1.4, color: context.textMuted),
+                ),
+              ),
             if (_canManageThumbnails || _isAdmin) ...[
               const SizedBox(height: TabangSpace.sm),
               Wrap(
@@ -417,12 +441,10 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                 runSpacing: TabangSpace.sm,
                 children: [
                   if (_canManageThumbnails)
-                    OutlinedButton.icon(
-                      onPressed: busy ? null : () => _uploadThumbnail(drive),
-                      icon: const Icon(Icons.image_outlined, size: 16),
-                      label: Text(
-                        drive.photoAsset == null ? 'Upload thumbnail' : 'Replace thumbnail',
-                      ),
+                    TextButton.icon(
+                      onPressed: busy ? null : () => _editDriveDescription(drive),
+                      icon: const Icon(Icons.edit_outlined, size: 15),
+                      label: const Text('Edit description'),
                     ),
                   if (_isAdmin)
                     TextButton.icon(
@@ -448,6 +470,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: false, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -484,6 +507,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _driveThumbnail(context, drive, allowActions: false, busy: busy),
             Row(
               children: [
                 Expanded(child: _driveTitle(context, drive)),
@@ -503,6 +527,108 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _driveThumbnail(
+    BuildContext context,
+    BloodDrive drive, {
+    required bool allowActions,
+    required bool busy,
+  }) {
+    final path = drive.photoAsset?.trim();
+    final hasImage = path != null && path.isNotEmpty;
+    final imageUrl = path == null || path.isEmpty || path.startsWith('assets/')
+        ? null
+        : AppRepository.supabase?.bloodDriveThumbnailUrl(path);
+
+    Widget preview;
+    if (path == null || path.isEmpty) {
+      preview = Container(
+        width: double.infinity,
+        height: 148,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: context.surfaceAlt,
+          borderRadius: BorderRadius.circular(TabangRadius.md),
+          border: Border.all(color: context.border),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.image_not_supported_outlined, color: context.textMuted, size: 28),
+            const SizedBox(height: 5),
+            Text('No image', style: TextStyle(fontSize: 11.5, color: context.textMuted)),
+          ],
+        ),
+      );
+    } else {
+      final Widget image = path.startsWith('assets/')
+          ? Image.asset(
+              path,
+              width: double.infinity,
+              height: 148,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const SizedBox(
+                height: 148,
+                child: Center(child: Text('Image preview unavailable')),
+              ),
+            )
+          : imageUrl == null
+          ? const SizedBox(
+              height: 148,
+              child: Center(child: Text('Image preview unavailable')),
+            )
+          : Image.network(
+              imageUrl,
+              width: double.infinity,
+              height: 148,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const SizedBox(
+                height: 148,
+                child: Center(child: Text('Image preview unavailable')),
+              ),
+            );
+      preview = ClipRRect(
+        borderRadius: BorderRadius.circular(TabangRadius.md),
+        child: SizedBox(width: double.infinity, height: 148, child: image),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: TabangSpace.sm),
+      child: Stack(
+        children: [
+          preview,
+          if (allowActions)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: Material(
+                color: context.surface.withValues(alpha: 0.94),
+                borderRadius: BorderRadius.circular(TabangRadius.md),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: hasImage ? 'Replace thumbnail' : 'Import thumbnail',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: busy ? null : () => _uploadThumbnail(drive),
+                      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                    ),
+                    if (hasImage)
+                      IconButton(
+                        tooltip: 'Remove thumbnail',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: busy ? null : () => _removeThumbnail(drive),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -674,6 +800,121 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
         TabangSnackBar(
           content: Text('Could not update drive thumbnail: $error'),
         ),
+      );
+    } finally {
+      if (mounted) setState(() => _busyDriveIds.remove(drive.id));
+    }
+  }
+
+  Future<void> _editDriveDescription(BloodDrive drive) async {
+    final controller = TextEditingController(text: drive.description ?? '');
+    final next = await showDialog<String?>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit drive description'),
+        content: SizedBox(
+          width: 440,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 2000,
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, ''),
+            child: const Text('Clear'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null || !mounted) return;
+    final ok = await _runDriveAction(
+      drive: drive,
+      operation: 'update this drive description',
+      liveAction: (supabase) => supabase.updateBloodDriveDescription(
+        driveId: drive.id,
+        description: next.isEmpty ? null : next,
+      ),
+      demoAction: () => _repo.updateBloodDriveDescription(
+        drive.id,
+        actorId: widget.currentUser.id,
+        description: next.isEmpty ? null : next,
+      ),
+    );
+    if (ok == true && mounted) {
+      _report(context, next.isEmpty ? 'Drive description cleared.' : 'Drive description updated.');
+    }
+  }
+
+  Future<void> _removeThumbnail(BloodDrive drive) async {
+    if (!_canManageThumbnails ||
+        drive.photoAsset == null ||
+        _busyDriveIds.contains(drive.id)) {
+      return;
+    }
+
+    final confirmed = await confirmAction(
+      context,
+      title: 'Remove drive thumbnail?',
+      message: 'The drive will remain listed, but its image will be removed.',
+      confirmLabel: 'Remove image',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _busyDriveIds.add(drive.id));
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The connected drive service is unavailable.');
+      }
+      final oldPath = drive.photoAsset!;
+      final cleared = await backend.clearBloodDriveThumbnail(drive.id);
+      if (!cleared) {
+        // Realtime can refresh the card just before the user confirms the
+        // removal. Treat an already-cleared row as success instead of showing
+        // a Postgres-style "not changed" error from a stale card.
+        await _loadLiveDrives(showLoading: false);
+        final stillAttached = _allDrives.any(
+          (item) => item.id == drive.id && item.photoAsset != null,
+        );
+        if (stillAttached) {
+          throw StateError('The thumbnail is still attached. Refresh and retry.');
+        }
+      }
+      try {
+        await backend.removeBloodDriveThumbnail(oldPath);
+      } catch (cleanupError) {
+        debugPrint(
+          'Drive thumbnail metadata was cleared, but storage cleanup failed: '
+          '$cleanupError',
+        );
+      }
+      await _loadLiveDrives(showLoading: false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Thumbnail removed from "${drive.title}".')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not remove drive thumbnail: $error')),
       );
     } finally {
       if (mounted) setState(() => _busyDriveIds.remove(drive.id));
@@ -1031,16 +1272,33 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
   Future<void> _openAddDrive() {
     return showDialog<void>(
       context: context,
-      builder: (dialogContext) => _AddDriveDialog(onSubmit: _submitDriveDraft),
+      builder: (dialogContext) => _AddDriveDialog(
+        onSubmit: _submitDriveDraft,
+        adminPublishing: _isAdmin,
+      ),
     );
   }
 
   Future<bool> _submitDriveDraft(_DriveDraft draft) async {
     if (!mounted || _submittingProposal) return false;
+
+    if (_isAdmin) {
+      final confirmed = await confirmAction(
+        context,
+        title: 'Upload this blood drive?',
+        message:
+            'This drive will be published directly to recipient and donor Home pages. Confirm that the details and thumbnail preview are correct.',
+        confirmLabel: 'Upload and publish',
+      );
+      if (!confirmed || !mounted) return false;
+    }
+
     if (_liveMode &&
         !await showInternetRequiredDialog(
           context,
-          action: 'submit a blood-drive proposal for approval',
+          action: _isAdmin
+              ? 'upload and publish a blood drive'
+              : 'submit a blood-drive proposal for admin approval',
         )) {
       return false;
     }
@@ -1060,6 +1318,7 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
           lat: draft.lat,
           lng: draft.lng,
           note: draft.note,
+          description: draft.description,
         );
       } else {
         drive = _repo.proposeBloodDrive(
@@ -1073,13 +1332,54 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
           lat: draft.lat,
           lng: draft.lng,
           note: draft.note,
+          description: draft.description,
         );
       }
       final submittedDrive = drive;
       if (submittedDrive == null || !mounted) return false;
 
       var thumbnailWarning = false;
-      if (_liveMode && draft.thumbnailBytes != null) {
+      if (_liveMode && _isAdmin) {
+        final backend = AppRepository.supabase;
+        if (backend == null) throw StateError('Supabase is unavailable.');
+        String? uploadedPath;
+        try {
+          if (draft.thumbnailBytes != null) {
+            uploadedPath = await backend.uploadBloodDriveThumbnail(
+              driveId: submittedDrive.id,
+              bytes: draft.thumbnailBytes!,
+              extension: draft.thumbnailExtension!,
+            );
+          }
+          await backend.approveDrive(
+            submittedDrive.id,
+            photoPath: uploadedPath,
+          );
+        } catch (error, stackTrace) {
+          debugPrint('Could not publish admin-created blood drive: $error');
+          debugPrintStack(stackTrace: stackTrace);
+          if (uploadedPath != null) {
+            try {
+              await AppRepository.supabase?.removeBloodDriveThumbnail(uploadedPath);
+            } catch (cleanupError) {
+              debugPrint('Could not clean up uncommitted drive image: $cleanupError');
+            }
+          }
+          try {
+            await backend.withdrawDriveProposal(submittedDrive.id);
+          } catch (cleanupError) {
+            debugPrint('Could not withdraw failed admin-created drive: $cleanupError');
+          }
+          rethrow;
+        }
+      } else if (!_liveMode && _isAdmin) {
+        if (!_repo.approveDrive(
+          submittedDrive.id,
+          actorId: widget.currentUser.id,
+        )) {
+          throw StateError('The admin-created drive could not be published.');
+        }
+      } else if (_liveMode && draft.thumbnailBytes != null) {
         String? uploadedPath;
         try {
           final backend = AppRepository.supabase;
@@ -1094,14 +1394,14 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
             photoPath: uploadedPath,
           );
         } catch (error, stackTrace) {
-          debugPrint('Could not attach new-drive thumbnail: $error');
+          debugPrint('Could not attach proposed-drive thumbnail: $error');
           debugPrintStack(stackTrace: stackTrace);
           thumbnailWarning = true;
           if (uploadedPath != null) {
             try {
               await AppRepository.supabase?.removeBloodDriveThumbnail(uploadedPath);
             } catch (cleanupError) {
-              debugPrint('Could not clean up new-drive thumbnail: $cleanupError');
+              debugPrint('Could not clean up proposed-drive thumbnail: $cleanupError');
             }
           }
         }
@@ -1114,19 +1414,28 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
 
       _report(
         context,
-        '${submittedDrive.title} was sent for approval.'
-            '${thumbnailWarning ? ' The drive was saved, but its thumbnail could not be attached.' : ''}',
+        _isAdmin
+            ? '${submittedDrive.title} was published directly to the recipient and donor Home pages.'
+                '${thumbnailWarning ? ' The drive was published, but its thumbnail could not be attached.' : ''}'
+            : '${submittedDrive.title} was sent for admin approval.'
+                '${thumbnailWarning ? ' The proposal was saved, but its thumbnail could not be attached.' : ''}',
         undo: () => _runDriveAction(
           drive: submittedDrive,
-          operation: 'withdraw this proposal',
-          liveAction: (supabase) =>
-              supabase.withdrawDriveProposal(submittedDrive.id),
-          demoAction: () => _repo.withdrawDriveProposal(
-            submittedDrive.id,
-            actorId: widget.currentUser.id,
-          ),
+          operation: _isAdmin ? 'unpublish this drive' : 'withdraw this proposal',
+          liveAction: (supabase) => _isAdmin
+              ? supabase.undoDriveApproval(submittedDrive.id)
+              : supabase.withdrawDriveProposal(submittedDrive.id),
+          demoAction: () => _isAdmin
+              ? _repo.undoDriveApproval(
+                  submittedDrive.id,
+                  actorId: widget.currentUser.id,
+                )
+              : _repo.withdrawDriveProposal(
+                  submittedDrive.id,
+                  actorId: widget.currentUser.id,
+                ),
         ),
-        undone: 'Proposal withdrawn.',
+        undone: _isAdmin ? 'Drive unpublished.' : 'Proposal withdrawn.',
       );
       return true;
     } catch (error, stackTrace) {
@@ -1241,7 +1550,7 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
                 'Approving publishes this drive to the donor Home page and map.',
                 style: TextStyle(fontSize: 12.5, color: context.textMuted),
               ),
-              if (widget.allowThumbnail) ...[
+              if (widget.allowThumbnail && widget.drive.photoAsset == null) ...[
                 const SizedBox(height: TabangSpace.lg),
                 Text(
                   'Event thumbnail (optional)',
@@ -1333,6 +1642,60 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
                     ),
                   ),
                 ],
+              ] else if (widget.drive.photoAsset != null) ...[
+                const SizedBox(height: TabangSpace.md),
+                Builder(
+                  builder: (context) {
+                    final path = widget.drive.photoAsset!;
+                    final imageUrl = path.startsWith('assets/')
+                        ? null
+                        : AppRepository.supabase?.bloodDriveThumbnailUrl(path);
+                    final Widget preview;
+                    if (path.startsWith('assets/')) {
+                      preview = Image.asset(
+                        path,
+                        width: double.infinity,
+                        height: 150,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox(
+                          height: 150,
+                          child: Center(
+                            child: Text('Existing thumbnail preview unavailable'),
+                          ),
+                        ),
+                      );
+                    } else if (imageUrl != null && imageUrl.isNotEmpty) {
+                      preview = Image.network(
+                        imageUrl,
+                        width: double.infinity,
+                        height: 150,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox(
+                          height: 150,
+                          child: Center(
+                            child: Text('Existing thumbnail preview unavailable'),
+                          ),
+                        ),
+                      );
+                    } else {
+                      preview = const SizedBox(
+                        height: 150,
+                        child: Center(
+                          child: Text('Connect to preview the existing thumbnail'),
+                        ),
+                      );
+                    }
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(TabangRadius.md),
+                      child: preview,
+                    );
+                  },
+                ),
+                const SizedBox(height: TabangSpace.sm),
+                Text(
+                  'The staff-uploaded thumbnail is already attached. It will be reused when you approve this drive; no second upload is needed.',
+                  style: TextStyle(fontSize: 11.5, color: context.textMuted),
+                ),
               ] else ...[
                 const SizedBox(height: TabangSpace.md),
                 Text(
@@ -1377,6 +1740,7 @@ class _DriveDraft {
     this.lat,
     this.lng,
     this.note,
+    this.description,
     this.thumbnailBytes,
     this.thumbnailExtension,
     this.thumbnailName,
@@ -1394,6 +1758,7 @@ class _DriveDraft {
   final double? lat;
   final double? lng;
   final String? note;
+  final String? description;
   final Uint8List? thumbnailBytes;
   final String? thumbnailExtension;
   final String? thumbnailName;
@@ -1401,10 +1766,14 @@ class _DriveDraft {
 
 /// Venue, barangay, window, thumbnail and headcount for a proposed drive.
 class _AddDriveDialog extends StatefulWidget {
-  const _AddDriveDialog({required this.onSubmit});
+  const _AddDriveDialog({
+    required this.onSubmit,
+    required this.adminPublishing,
+  });
 
   /// Returns true when the drive was accepted, so the dialog can close.
   final Future<bool> Function(_DriveDraft draft) onSubmit;
+  final bool adminPublishing;
 
   @override
   State<_AddDriveDialog> createState() => _AddDriveDialogState();
@@ -1416,6 +1785,7 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
   final _venue = TextEditingController();
   final _donors = TextEditingController(text: '60');
   final _note = TextEditingController();
+  final _description = TextEditingController();
   bool _submitting = false;
   String? _submitError;
 
@@ -1492,7 +1862,25 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
     _venue.dispose();
     _donors.dispose();
     _note.dispose();
+    _description.dispose();
     super.dispose();
+  }
+
+  /// Map feature names and dropdown labels can use different aliases.
+  /// Always return the exact option label so the form validator and selected
+  /// dropdown value agree after a pin is placed.
+  String? _barangayOption(String? value) {
+    final raw = value?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final canonical = DigosBarangays.canonical(raw) ?? raw;
+    for (final option in DigosBarangays.all) {
+      final optionCanonical = DigosBarangays.canonical(option) ?? option;
+      if (option == canonical ||
+          optionCanonical.toLowerCase() == canonical.toLowerCase()) {
+        return option;
+      }
+    }
+    return null;
   }
 
   /// Opens the map picker; a chosen point fills [_pin] and, when it lands
@@ -1503,9 +1891,13 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
       builder: (context) => _LocationPickerDialog(initial: _pin),
     );
     if (result == null) return;
+    final detected = _barangayOption(result.barangay) ??
+        _barangayOption(DigosVectorMap.barangayAt(result.point));
     setState(() {
       _pin = result.point;
-      if (result.barangay != null) _barangay = result.barangay;
+      // Keep the value identical to one of the dropdown's options; this also
+      // resets the keyed FormField so validation no longer sees a stale null.
+      _barangay = detected;
     });
   }
 
@@ -1523,8 +1915,9 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'The drive is sent to the chapter admin for approval before '
-                  'donors see it.',
+                  widget.adminPublishing
+                      ? 'Your upload will publish this drive directly to recipient and donor Home pages.'
+                      : 'Your proposal will be sent to a chapter admin for approval before donors see it.',
                   style: TextStyle(fontSize: 12.5, color: context.textMuted),
                 ),
                 const SizedBox(height: TabangSpace.md),
@@ -1600,7 +1993,9 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                     ),
                   ),
                 Text(
-                  'The selected image is previewed here and uploads with the proposal.',
+                  widget.adminPublishing
+                      ? 'The selected image is previewed here and uploads with the published drive.'
+                      : 'The selected image is previewed here and uploads with the proposal.',
                   style: TextStyle(fontSize: 11, color: context.textMuted),
                 ),
                 const SizedBox(height: TabangSpace.md),
@@ -1654,7 +2049,8 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                 ],
                 const SizedBox(height: TabangSpace.sm),
                 TabangDropdown<String>(
-                  initialValue: _barangay,
+                  key: ValueKey<String?>(_barangay),
+                  value: _barangay,
                   isDense: true,
                   decoration: const InputDecoration(
                     labelText: 'Barangay',
@@ -1743,6 +2139,18 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                 ),
                 const SizedBox(height: TabangSpace.sm),
                 TextFormField(
+                  controller: _description,
+                  maxLines: 4,
+                  maxLength: 2000,
+                  decoration: const InputDecoration(
+                    labelText: 'Drive description (optional)',
+                    hintText: 'What is happening at this blood drive?',
+                    alignLabelWithHint: true,
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: TabangSpace.sm),
+                TextFormField(
                   controller: _note,
                   maxLines: 2,
                   decoration: const InputDecoration(
@@ -1792,6 +2200,7 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                             ? null
                             : DigosVectorMap.fromMapFrame(_pin!).longitude,
                         note: _note.text,
+                        description: _description.text.trim(),
                         thumbnailBytes: _thumbnailBytes,
                         thumbnailExtension: _thumbnailExtension,
                         thumbnailName: _thumbnailName,
@@ -1823,7 +2232,9 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Send for approval'),
+              : Text(
+                  widget.adminPublishing ? 'Upload to Home page' : 'Send for approval',
+                ),
         ),
       ],
     );

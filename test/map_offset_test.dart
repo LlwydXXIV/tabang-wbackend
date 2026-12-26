@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:tabang/core/offline_sync_service.dart';
 import 'package:tabang/widgets/digos_vector_map.dart';
 
 void main() {
@@ -119,11 +120,17 @@ void main() {
 
     test('steps a shared-venue drive off the facility pin', () {
       final facility = DigosVectorMap.toMapFrame(digosFacilityPins.first.point);
-      final marker = DigosVectorMap.driveMarkerPoint(facility);
+      final marker = DigosVectorMap.driveMarkerPoint(
+        facility,
+        facilities: digosFacilityPins,
+      );
       expect(marker.latitude, lessThan(facility.latitude));
       expect(marker.longitude, greaterThan(facility.longitude));
       // Repeating the call is stable as well.
-      final again = DigosVectorMap.driveMarkerPoint(facility);
+      final again = DigosVectorMap.driveMarkerPoint(
+        facility,
+        facilities: digosFacilityPins,
+      );
       expect(again.latitude, closeTo(marker.latitude, 1e-12));
       expect(again.longitude, closeTo(marker.longitude, 1e-12));
     });
@@ -229,10 +236,15 @@ void main() {
       tester,
     ) async {
       final previousTilesEnabled = DigosVectorMap.tilesEnabled;
+      final previousOnline = OfflineSyncService.instance.isOnline;
       DigosVectorMap.tilesEnabled = false;
+      OfflineSyncService.instance.setConnectionStateForTesting(isOnline: true);
       final controller = MapController();
       addTearDown(() {
         DigosVectorMap.tilesEnabled = previousTilesEnabled;
+        OfflineSyncService.instance.setConnectionStateForTesting(
+          isOnline: previousOnline,
+        );
         controller.dispose();
       });
 

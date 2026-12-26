@@ -461,6 +461,141 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _editLiveMessage(ChatMessage message) async {
+    if (message.senderId != widget.user.id || message.sentAsChapter) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    final controller = TextEditingController(text: message.text);
+    try {
+      final editedText = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Edit message'),
+          content: SizedBox(
+            width: 420,
+            child: TextField(
+              controller: controller,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 6,
+              maxLength: 4000,
+              decoration: const InputDecoration(
+                labelText: 'Message',
+                alignLabelWithHint: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final value = controller.text.trim();
+                if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+              },
+              child: const Text('Save changes'),
+            ),
+          ],
+        ),
+      );
+      if (editedText == null || editedText == message.text || !mounted) return;
+      await backend.editOwnChatMessage(
+        messageId: message.id,
+        text: editedText,
+      );
+      final threadId = _selectedThreadId;
+      if (threadId != null) await _refreshLiveThreadSnapshot(threadId);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          TabangSnackBar(content: Text('Could not edit message: $error')),
+        );
+      }
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  Future<void> _deleteLiveMessage(ChatMessage message) async {
+    if (message.senderId != widget.user.id || message.sentAsChapter) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete message?'),
+        content: const Text(
+          'This removes the message from the conversation for both participants.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete message'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final backend = AppRepository.supabase;
+    final threadId = _selectedThreadId;
+    if (backend == null || threadId == null) return;
+    try {
+      await backend.deleteOwnChatMessage(message.id);
+      await _refreshLiveThreadSnapshot(threadId);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          TabangSnackBar(content: Text('Could not delete message: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _hideLiveThread(ChatThread thread) async {
+    if (thread.isGroup) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete conversation?'),
+        content: const Text(
+          'The conversation will be removed from your Messages list. The other participant keeps their copy. Starting a new conversation later can reopen it.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete conversation'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    try {
+      await backend.hideDirectChatThread(thread.id);
+      if (!mounted) return;
+      if (_selectedThreadId == thread.id) {
+        setState(() => _selectedThreadId = null);
+      }
+      await _loadLiveThreads();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          TabangSnackBar(content: Text('Could not delete conversation: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _markLiveThreadRead(ChatThread thread) async {
     final live = AppRepository.supabase;
     if (live == null || !thread.hasUnreadFor(widget.user.id)) return;
@@ -999,9 +1134,29 @@ class _ChatPageState extends State<ChatPage> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              trailing: thread.hasUnreadFor(widget.user.id)
-                                  ? const Icon(Icons.mark_chat_unread, size: 17)
-                                  : null,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (thread.hasUnreadFor(widget.user.id))
+                                    const Icon(Icons.mark_chat_unread, size: 17),
+                                  if (!thread.isGroup)
+                                    PopupMenuButton<String>(
+                                      tooltip: 'Conversation options',
+                                      onSelected: (value) {
+                                        if (value == 'delete') {
+                                          unawaited(_hideLiveThread(thread));
+                                        }
+                                      },
+                                      itemBuilder: (context) => const [
+                                        PopupMenuItem(
+                                          value: 'delete',
+                                          child: Text('Delete conversation'),
+                                        ),
+                                      ],
+                                      icon: const Icon(Icons.more_vert, size: 18),
+                                    ),
+                                ],
+                              ),
                               onTap: () {
                                 setState(() => _selectedThreadId = thread.id);
                                 _markLiveThreadRead(thread);
@@ -1130,8 +1285,8 @@ class _ChatPageState extends State<ChatPage> {
                                           if (!mine)
                                             Text(
                                               senderRoleLabel == null
-                                                  ? message.senderAlias
-                                                  : '${message.senderAlias} · $senderRoleLabel',
+                                                  ? _senderLabel(message)
+                                                  : '${_senderLabel(message)} · $senderRoleLabel',
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .labelSmall
@@ -1144,15 +1299,50 @@ class _ChatPageState extends State<ChatPage> {
                                                     fontWeight: FontWeight.w700,
                                                   ),
                                             ),
-                                          Text(
-                                            message.text,
-                                            style: TextStyle(
-                                              color: dark
-                                                  ? const Color(0xFFF7F7F7)
-                                                  : scheme.onSurface,
-                                              fontSize: 14,
-                                              height: 1.45,
-                                            ),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  message.text,
+                                                  style: TextStyle(
+                                                    color: dark
+                                                        ? const Color(0xFFF7F7F7)
+                                                        : scheme.onSurface,
+                                                    fontSize: 14,
+                                                    height: 1.45,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (mine && !message.sentAsChapter)
+                                                PopupMenuButton<String>(
+                                                  tooltip: 'Message options',
+                                                  padding: EdgeInsets.zero,
+                                                  constraints: const BoxConstraints(
+                                                    minWidth: 36,
+                                                    minHeight: 32,
+                                                  ),
+                                                  iconSize: 16,
+                                                  onSelected: (value) {
+                                                    if (value == 'edit') {
+                                                      unawaited(_editLiveMessage(message));
+                                                    } else if (value == 'delete') {
+                                                      unawaited(_deleteLiveMessage(message));
+                                                    }
+                                                  },
+                                                  itemBuilder: (context) => const [
+                                                    PopupMenuItem(
+                                                      value: 'edit',
+                                                      child: Text('Edit message'),
+                                                    ),
+                                                    PopupMenuItem(
+                                                      value: 'delete',
+                                                      child: Text('Delete message'),
+                                                    ),
+                                                  ],
+                                                ),
+                                            ],
                                           ),
                                         ],
                                       ),
@@ -1299,6 +1489,23 @@ class _ChatPageState extends State<ChatPage> {
   UserRole? _otherRole(ChatThread thread) =>
       thread.isGroup ? null : _roleForUser(_otherId(thread));
 
+  String _senderLabel(ChatMessage message) {
+    if (!widget.staffRoomOnly ||
+        !widget.user.role.isAdminSide ||
+        message.sentAsChapter) {
+      return message.senderAlias;
+    }
+    if (message.senderId == widget.user.id) return widget.user.alias;
+    final contact = _liveContactsById[message.senderId];
+    if (contact?.role.isAdminSide == true &&
+        contact!.alias.trim().isNotEmpty) {
+      return contact.alias;
+    }
+    final localUser = _repo.userById(message.senderId);
+    if (localUser?.role.isAdminSide == true) return localUser!.alias;
+    return message.senderAlias;
+  }
+
   String? _staffRoleLabel(UserRole? role) {
     if (role == UserRole.admin) return 'Admin';
     if (role == UserRole.staff) return 'Staff';
@@ -1313,6 +1520,15 @@ class _ChatPageState extends State<ChatPage> {
   String _displayName(ChatThread thread) {
     if (thread.isGroup) return thread.groupName ?? 'Group';
     if (_isChapter(thread)) return TabangRepository.chapterName;
+    if (widget.staffRoomOnly && widget.user.role.isAdminSide) {
+      final contact = _liveContactForThread(thread);
+      if (contact?.role.isAdminSide == true &&
+          contact!.alias.trim().isNotEmpty) {
+        return contact.alias;
+      }
+      final localUser = _otherUser(thread);
+      if (localUser?.role.isAdminSide == true) return localUser!.alias;
+    }
     final other = _otherUser(thread);
     if (thread.identityRevealed && other != null) return other.fullName;
     return _otherAlias(thread);
@@ -1787,7 +2003,7 @@ class _ChatPageState extends State<ChatPage> {
                       last == null
                           ? 'No messages yet'
                           : thread.isGroup
-                          ? '${last.senderAlias}: ${last.text}'
+                          ? '${_senderLabel(last)}: ${last.text}'
                           : last.text,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -2386,8 +2602,8 @@ class _ChatPageState extends State<ChatPage> {
                       chapterIdentity
                           ? TabangRepository.chapterName
                           : staffIdentity
-                          ? '${message.senderAlias} · ${senderRole!.label}'
-                          : message.senderAlias,
+                          ? '${_senderLabel(message)} · ${senderRole!.label}'
+                          : _senderLabel(message),
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,

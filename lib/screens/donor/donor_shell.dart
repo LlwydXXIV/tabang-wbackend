@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
@@ -26,9 +29,8 @@ import 'requests_page.dart';
 /// Layout rules:
 ///  * phones and small tablets get a Material 3 bottom navigation bar plus a
 ///    compact identity header;
-///  * wider windows get a rail that opens on hover and can be pinned;
-///  * mid-size windows can expand the rail with an explicit control, so the
-///    navigation never depends on a mouse hovering.
+///  * wider windows use the Settings-selected slim or extended rail;
+///  * desktop rail width does not change on hover.
 ///
 /// The previous build used a hover-only sidebar that collapsed to 72 px. That
 /// was invisible on touch and awkward on a trackpad. Every destination remains
@@ -51,13 +53,12 @@ class DonorShell extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
-  /// Slim rails: labels hidden on the phone bottom bar, and the side rail
-  /// stays at icon width. The sidebar pin exits slim rails and reopens the
-  /// full labelled rail, so the pin always works.
+  /// Slim rails hide bottom-bar labels and keep the desktop side rail at
+  /// icon width. The Settings preference can instead keep the full rail open.
   final bool compactNav;
   final ValueChanged<bool>? onCompactNavChanged;
 
-  /// Whether the desktop rail stays pinned open for the signed-in account.
+  /// Whether Settings keeps the desktop rail extended for the signed-in account.
   final bool railPinned;
   final ValueChanged<bool>? onRailPinnedChanged;
 
@@ -69,6 +70,75 @@ class _DonorShellState extends State<DonorShell> {
   final TabangRepository _repo = TabangRepository.instance;
 
   int _index = 0;
+  int _unreadNotificationCount = 0;
+  Future<void> Function()? _detachNotifications;
+  bool _notificationLoadInFlight = false;
+  bool _notificationReloadQueued = false;
+  int _liveUnreadCount = 0;
+  List<String> _recentUnreadMessages = const [];
+  Future<void> Function()? _detachLiveUnreadMessages;
+  Future<void> Function()? _detachLiveUnreadMemberships;
+  String _liveUnreadThreadIdsKey = '';
+  String? _liveUnreadUserId;
+  bool _liveUnreadLoadInFlight = false;
+  bool _liveUnreadReloadQueued = false;
+
+  String get _messageTooltip {
+    if (_recentUnreadMessages.isEmpty) return 'Messages';
+    return 'Unread messages · $_liveUnreadCount\n'
+        '${_recentUnreadMessages.map((message) => '• $message').join('\n')}';
+  }
+
+  Future<void> _loadNotificationSummary() async {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    if (_notificationLoadInFlight) {
+      _notificationReloadQueued = true;
+      return;
+    }
+    _notificationLoadInFlight = true;
+    final userId = widget.user.id;
+    try {
+      final unreadCount = await backend.unreadNotificationCount();
+      if (!mounted || widget.user.id != userId) return;
+      setState(() {
+        _unreadNotificationCount = unreadCount;
+        if (_pages.containsKey(0)) _pages[0] = _buildPage(0);
+      });
+    } catch (error) {
+      debugPrint('Could not refresh notification badge: $error');
+    } finally {
+      _notificationLoadInFlight = false;
+      if (mounted && _notificationReloadQueued) {
+        _notificationReloadQueued = false;
+        unawaited(_loadNotificationSummary());
+      }
+    }
+  }
+
+  void _watchNotifications() {
+    final previous = _detachNotifications;
+    _detachNotifications = null;
+    if (previous != null) unawaited(previous());
+    _unreadNotificationCount = 0;
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    final userId = widget.user.id;
+    try {
+      _detachNotifications = backend.listenToNotifications(
+        userId: userId,
+        channelKey: 'donor-shell:$userId:${identityHashCode(this)}',
+        onChange: () {
+          if (mounted) unawaited(_loadNotificationSummary());
+        },
+      );
+      unawaited(_loadNotificationSummary());
+    } catch (error) {
+      debugPrint('Could not subscribe to notification badge: $error');
+    }
+  }
 
   String get _navigationStorageKey => 'donor.${widget.user.id}.index';
 
@@ -82,12 +152,10 @@ class _DonorShellState extends State<DonorShell> {
   /// back to it after the last highlight cleared.
   int _requestsFocusToken = 0;
 
-  /// Mirrors [DonorShell.railPinned] so the control still works when the shell
-  /// is embedded without a preference owner (widget tests, previews).
+  /// Mirrors the desktop rail preference when the shell is embedded without
+  /// a root preference owner (widget tests and previews).
   late bool _pinned = widget.railPinned;
 
-  /// Temporarily expands an unpinned desktop rail while the pointer is over it.
-  bool _hovering = false;
 
   /// The bottom bar slides away while the page scrolls toward its end and
   /// comes back on the first scroll up or tab change.
@@ -176,7 +244,10 @@ class _DonorShellState extends State<DonorShell> {
       active ? _destinations[index].activeIcon : _destinations[index].icon,
     );
     if (index == 4) {
-      return _UnreadBadge(count: unreadMessages, child: icon);
+      return Tooltip(
+        message: _messageTooltip,
+        child: _UnreadBadge(count: unreadMessages, child: icon),
+      );
     }
     if (newIndices.contains(index)) return _NewDot(child: icon);
     return icon;
@@ -186,6 +257,11 @@ class _DonorShellState extends State<DonorShell> {
   void initState() {
     super.initState();
     _repo.addListener(_refresh);
+    if (AppRepository.isLive) {
+      _listenToLiveUnreadMemberships();
+      unawaited(_loadLiveUnreadCount());
+    }
+    _watchNotifications();
     _index = readAppSessionInt(_navigationStorageKey) ?? 0;
     if (_index < 0 || _index >= _destinations.length) _index = 0;
     _pages[_index] = _buildPage(_index);
@@ -194,11 +270,28 @@ class _DonorShellState extends State<DonorShell> {
       // Home is already on screen at startup, so its dot would never clear.
       _repo.markTabSeen(widget.user.id, 'home');
       var user = _repo.userById(widget.user.id) ?? widget.user;
-      if (!user.onboardingCompleted) {
+      var authoritativeProfileLoaded = !AppRepository.isLive;
+      if (AppRepository.isLive) {
+        try {
+          final refreshed = await AppRepository.supabase?.fetchProfile();
+          if (!mounted) return;
+          if (refreshed != null) {
+            user = refreshed;
+            authoritativeProfileLoaded = true;
+          }
+        } catch (error) {
+          // Never open onboarding or warning dialogs from a stale cached
+          // profile when the live account status could not be verified.
+          debugPrint('Could not verify account before startup dialogs: $error');
+        }
+      }
+      if (!mounted || user.status == AccountStatus.suspended) return;
+      if (authoritativeProfileLoaded && !user.onboardingCompleted) {
         await showWelcomeGuide(context, user);
         if (!mounted) return;
         user = _repo.userById(widget.user.id) ?? user;
       }
+      if (!mounted || user.status == AccountStatus.suspended) return;
       await showSignInWarningReminder(context, user: user);
     });
   }
@@ -206,6 +299,15 @@ class _DonorShellState extends State<DonorShell> {
   @override
   void dispose() {
     _repo.removeListener(_refresh);
+    final detachMessages = _detachLiveUnreadMessages;
+    _detachLiveUnreadMessages = null;
+    if (detachMessages != null) unawaited(detachMessages());
+    final detachMemberships = _detachLiveUnreadMemberships;
+    _detachLiveUnreadMemberships = null;
+    if (detachMemberships != null) unawaited(detachMemberships());
+    final detachNotifications = _detachNotifications;
+    _detachNotifications = null;
+    if (detachNotifications != null) unawaited(detachNotifications());
     _navScroll.dispose();
     super.dispose();
   }
@@ -221,6 +323,20 @@ class _DonorShellState extends State<DonorShell> {
 
     if (!identical(oldWidget.user, widget.user)) {
       if (oldWidget.user.id != widget.user.id) {
+        _watchNotifications();
+        final detachMessages = _detachLiveUnreadMessages;
+        _detachLiveUnreadMessages = null;
+        if (detachMessages != null) unawaited(detachMessages());
+        final detachMemberships = _detachLiveUnreadMemberships;
+        _detachLiveUnreadMemberships = null;
+        if (detachMemberships != null) unawaited(detachMemberships());
+        _liveUnreadUserId = null;
+        _liveUnreadThreadIdsKey = '';
+        _liveUnreadCount = 0;
+        if (AppRepository.isLive) {
+          _listenToLiveUnreadMemberships();
+          unawaited(_loadLiveUnreadCount());
+        }
         _index = readAppSessionInt(_navigationStorageKey) ?? 0;
         if (_index < 0 || _index >= _destinations.length) _index = 0;
         _pages
@@ -237,9 +353,8 @@ class _DonorShellState extends State<DonorShell> {
 
     if (oldWidget.railPinned != widget.railPinned) {
       final wasExpanded =
-          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
-      final willExpand =
-          !widget.compactNav && (widget.railPinned || _hovering);
+          !oldWidget.compactNav && oldWidget.railPinned;
+      final willExpand = !widget.compactNav && widget.railPinned;
       _pinned = widget.railPinned;
       if (wasExpanded != willExpand) {
         _railSettled = false;
@@ -257,6 +372,103 @@ class _DonorShellState extends State<DonorShell> {
     }
   }
 
+  void _listenToLiveUnreadMemberships() {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+
+    final userId = widget.user.id;
+    if (_liveUnreadUserId == userId &&
+        _detachLiveUnreadMemberships != null) {
+      return;
+    }
+
+    final previous = _detachLiveUnreadMemberships;
+    _detachLiveUnreadMemberships = null;
+    if (previous != null) unawaited(previous());
+    _liveUnreadUserId = userId;
+
+    try {
+      _detachLiveUnreadMemberships = backend.listenToUserChatMemberships(
+        userId: userId,
+        channelKey: '$userId:${identityHashCode(this)}',
+        onChange: _queueLiveUnreadReload,
+      );
+    } catch (error) {
+      debugPrint('Could not subscribe to unread chat memberships: $error');
+    }
+  }
+
+  void _queueLiveUnreadReload() {
+    if (!mounted) return;
+    if (_liveUnreadLoadInFlight) {
+      _liveUnreadReloadQueued = true;
+      return;
+    }
+    unawaited(_loadLiveUnreadCount());
+  }
+
+  Future<void> _loadLiveUnreadCount() async {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+
+    if (_liveUnreadLoadInFlight) {
+      _liveUnreadReloadQueued = true;
+      return;
+    }
+    _liveUnreadLoadInFlight = true;
+    final userId = widget.user.id;
+    try {
+      final threadIds = await backend.chatThreadIdsFor(userId);
+      final unreadResults = await Future.wait<Object>([
+        backend.unreadChatMessageCount(),
+        backend.recentUnreadChatMessagePreviews(userId),
+      ]);
+      final count = unreadResults[0] as int;
+      final previews = unreadResults[1] as List<String>;
+      if (!mounted || widget.user.id != userId) return;
+
+      if (_liveUnreadCount != count ||
+          !listEquals(_recentUnreadMessages, previews)) {
+        setState(() {
+          _liveUnreadCount = count;
+          _recentUnreadMessages = previews;
+        });
+      }
+
+      final sortedIds = threadIds.toList()..sort();
+      final idsKey = sortedIds.join('|');
+      if (_liveUnreadThreadIdsKey != idsKey) {
+        _liveUnreadThreadIdsKey = idsKey;
+        final previous = _detachLiveUnreadMessages;
+        _detachLiveUnreadMessages = null;
+        if (previous != null) unawaited(previous());
+
+        if (threadIds.isNotEmpty) {
+          try {
+            _detachLiveUnreadMessages = backend.listenToChatThreads(
+              threadIds: threadIds,
+              channelKey: 'donor-shell:$userId:${identityHashCode(this)}',
+              onChange: (_) => _queueLiveUnreadReload(),
+            );
+          } catch (error) {
+            debugPrint('Could not subscribe to unread chat messages: $error');
+          }
+        }
+      }
+    } catch (error) {
+      debugPrint('Could not refresh unread chat count: $error');
+    } finally {
+      _liveUnreadLoadInFlight = false;
+      if (mounted && _liveUnreadReloadQueued) {
+        _liveUnreadReloadQueued = false;
+        unawaited(_loadLiveUnreadCount());
+      }
+    }
+  }
+
+
   void _select(int index) {
     if (index < 0 || index >= _destinations.length) return;
     final tabKey = _tabKeys[index];
@@ -273,6 +485,18 @@ class _DonorShellState extends State<DonorShell> {
       _navHidden = false;
       _pages.putIfAbsent(index, () => _buildPage(index));
     });
+  }
+
+  /// Opens Messages directly on the Notifications section.
+  void _openNotifications() {
+    setState(() {
+      _chatInitialThreadId = null;
+      _pages[4] = CommunityMessagesPage(
+        user: widget.user,
+        initialSection: 1,
+      );
+    });
+    _select(4);
   }
 
   /// Opens the Requests tab, optionally scrolling to one request. Rebuilds the
@@ -411,7 +635,12 @@ class _DonorShellState extends State<DonorShell> {
   Widget _buildPage(int index) {
     switch (index) {
       case 0:
-        return DiscoverPage(user: widget.user, onNavigate: _select);
+        return DiscoverPage(
+          user: widget.user,
+          onNavigate: _select,
+          unreadNotificationCount: _unreadNotificationCount,
+          onOpenNotifications: _openNotifications,
+        );
       case 1:
         return BloodBankPage(
           user: widget.user,
@@ -454,16 +683,16 @@ class _DonorShellState extends State<DonorShell> {
     final width = MediaQuery.sizeOf(context).width;
     // Phones, portrait tablets and small laptops get the bottom bar. The rail
     // only appears when there is room for its labels plus a usable content
-    // column; the rail expands only when explicitly pinned.
+    // column; Settings selects the slim or extended layout without hover expansion.
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
     // `railExpanded` is the width target; `showLabels` waits for the slide to
-    // finish before labels are built. Only pinning expands the rail.
+    // finish before labels are built. Settings determines whether it is slim or extended; there is no hover expansion.
     final slim = widget.compactNav;
-    final railExpanded = wide && !slim && (_pinned || _hovering);
+    final railExpanded = wide && !slim && _pinned;
     final showLabels = railExpanded && _railSettled;
-    // The full rail width is reserved only while pinned.
-    // The inset changes on pin/slim changes, never during the rail animation.
+    // The full rail width is reserved only in the extended Settings mode.
+    // The inset changes on preference changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 236.0 : 74.0;
     final unreadMessages = _repoUnreadCount;
     final newIndices = _newIndices;
@@ -606,16 +835,7 @@ class _DonorShellState extends State<DonorShell> {
                 left: 0,
                 top: 0,
                 bottom: 0,
-                child: MouseRegion(
-                  onEnter: (_) {
-                    if (wide && !slim && !_pinned && !_hovering) {
-                      setState(() => _hovering = true);
-                    }
-                  },
-                  onExit: (_) {
-                    if (_hovering) setState(() => _hovering = false);
-                  },
-                  child: _Sidebar(
+                child: _Sidebar(
                     user: widget.user,
                     unreadMessages: unreadMessages,
                     newIndices: newIndices,
@@ -624,8 +844,6 @@ class _DonorShellState extends State<DonorShell> {
                     railExpanded: railExpanded,
                     expanded: showLabels,
                     wide: wide,
-                    showPinControl: wide,
-                    pinned: _pinned,
                     onSlideEnd: () {
                       if (!mounted) return;
                       if (_railSettled != railExpanded) {
@@ -636,23 +854,8 @@ class _DonorShellState extends State<DonorShell> {
                     onOpenProfile: _openProfile,
                     onOpenSettings: _openSettings,
                     onOpenHelp: _openHelp,
-                    onTogglePin: () {
-                      final wasSlim = widget.compactNav;
-                      setState(() {
-                        final wasExpanded = wide && !wasSlim && _pinned;
-                        _pinned = !_pinned;
-                        final willExpand = wide && !wasSlim && _pinned;
-                        _railSettled = willExpand == wasExpanded;
-                      });
-                      widget.onRailPinnedChanged?.call(_pinned);
-                      if (_pinned && wasSlim) {
-                        widget.onCompactNavChanged?.call(false);
-                        setState(() => _railSettled = false);
-                      }
-                    },
                     onToggleExpand: null,
                   ),
-                ),
               ),
             ],
           ),
@@ -661,8 +864,9 @@ class _DonorShellState extends State<DonorShell> {
     );
   }
 
-  int get _repoUnreadCount =>
-      TabangRepository.instance.unreadMessageCountFor(widget.user.id);
+  int get _repoUnreadCount => AppRepository.isLive
+      ? _liveUnreadCount
+      : TabangRepository.instance.unreadMessageCountFor(widget.user.id);
 }
 
 class _Destination {
@@ -855,14 +1059,11 @@ class _Sidebar extends StatelessWidget {
     required this.railExpanded,
     required this.expanded,
     required this.wide,
-    required this.showPinControl,
-    required this.pinned,
     required this.onSlideEnd,
     required this.onSelect,
     required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onOpenHelp,
-    required this.onTogglePin,
     required this.onToggleExpand,
   });
 
@@ -886,13 +1087,8 @@ class _Sidebar extends StatelessWidget {
   final bool expanded;
   final bool wide;
 
-  /// Pin control for the wide rail. Pressing it exits slim rails, so the
-  /// full labelled rail can always be reopened from the collapsed state.
-  final bool showPinControl;
-  final bool pinned;
   final VoidCallback onSlideEnd;
   final ValueChanged<int> onSelect;
-  final VoidCallback onTogglePin;
   final VoidCallback? onToggleExpand;
 
   @override
@@ -915,21 +1111,6 @@ class _Sidebar extends StatelessWidget {
           return Column(
             children: [
               _buildBrand(context, expanded: contentExpanded),
-          // The pin is the only way back from an unpinned, collapsed rail.
-          // It used to live inside the expanded brand row, so collapsing the
-          // rail removed the control that could pin it open again. Keep a
-          // compact copy under the logo whenever the labels are hidden.
-          if (!contentExpanded && wide && showPinControl)
-            IconButton(
-              tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                size: 16,
-                color: pinned ? TabangColors.crimson : context.textMuted,
-              ),
-              onPressed: onTogglePin,
-            ),
           const SizedBox(height: TabangSpace.xs),
           Expanded(
             child: ListView.builder(
@@ -997,18 +1178,7 @@ class _Sidebar extends StatelessWidget {
                 ],
               ),
             ),
-            if (wide && showPinControl)
-              IconButton(
-                tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  size: 16,
-                  color: pinned ? TabangColors.crimson : context.textMuted,
-                ),
-                onPressed: onTogglePin,
-              )
-            else if (onToggleExpand != null)
+            if (onToggleExpand != null)
               IconButton(
                 tooltip: 'Collapse navigation',
                 visualDensity: VisualDensity.compact,

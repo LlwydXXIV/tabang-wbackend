@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import '../../core/app_repo.dart';
 
 import 'package:file_picker/file_picker.dart';
@@ -10,6 +8,7 @@ import '../../core/auth.dart';
 import '../../core/eligibility.dart';
 import '../../core/document_permissions.dart';
 import '../../core/models.dart';
+import '../../core/manila_calendar.dart';
 import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
@@ -122,14 +121,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
       if (mounted) {
         setState(() {
           _liveUsers = users;
+          // Keep the complete registration history visible. Staff/admin
+          // must be able to correct verified and rejected applications too.
           _liveApplications = applications
-              .where(
-                (application) =>
-                    !application.isCancelled &&
-                    (application.status == DonorApplicationStatus.pending ||
-                        application.status ==
-                            DonorApplicationStatus.documentsRequested),
-              )
+              .where((application) => !application.isCancelled)
               .toList(growable: false);
           _loadError = null;
           _loading = false;
@@ -693,23 +688,45 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
           child: SizedBox(
             width: double.infinity,
-            child: SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(
-                  value: 0,
-                  icon: Icon(Icons.people_outline, size: 15),
-                  label: Text('Accounts', softWrap: false),
+            child: DropdownButtonFormField<int>(
+              initialValue: _section,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Management section',
+                isDense: true,
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: TabangSpace.md,
+                  vertical: TabangSpace.sm,
                 ),
-                ButtonSegment(
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 0,
+                  child: Row(
+                    children: [
+                      Icon(Icons.people_outline, size: 17),
+                      SizedBox(width: TabangSpace.sm),
+                      Text('Accounts'),
+                    ],
+                  ),
+                ),
+                DropdownMenuItem(
                   value: 1,
-                  icon: Icon(Icons.gavel_outlined, size: 15),
-                  label: Text('Moderation', softWrap: false),
+                  child: Row(
+                    children: [
+                      Icon(Icons.gavel_outlined, size: 17),
+                      SizedBox(width: TabangSpace.sm),
+                      Text('Moderation'),
+                    ],
+                  ),
                 ),
               ],
-              selected: {_section},
-              showSelectedIcon: false,
-              onSelectionChanged: (selection) =>
-                  setState(() => _section = selection.first),
+              onChanged: (value) {
+                if (value != null && value != _section) {
+                  setState(() => _section = value);
+                }
+              },
             ),
           ),
         ),
@@ -938,7 +955,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
               const SizedBox(width: TabangSpace.sm),
               Expanded(
                 child: Text(
-                  'Donor registrations awaiting staff',
+                  'Donor registrations',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -956,10 +973,10 @@ class _UserManagementPageState extends State<UserManagementPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            'This queue includes recipients applying to become donors as well as '
-            'existing donors renewing a card. Only a pending application can be '
-            'verified; approval promotes an eligible recipient into the donor role. '
-            'Complete the in-person interview and screening first.',
+            'This list includes pending, document-requested, verified and rejected '
+            'registrations. Staff/admin can still correct the submitted details '
+            'and uploaded documents after a decision. Only pending applications '
+            'can be verified; complete the in-person screening first.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
@@ -1017,11 +1034,12 @@ class _UserManagementPageState extends State<UserManagementPage> {
               ),
               StatusPill(
                 application.status.label,
-                tone:
-                    application.status ==
-                        DonorApplicationStatus.documentsRequested
-                    ? Tone.info
-                    : Tone.warning,
+                tone: switch (application.status) {
+                  DonorApplicationStatus.pending => Tone.warning,
+                  DonorApplicationStatus.documentsRequested => Tone.info,
+                  DonorApplicationStatus.verified => Tone.success,
+                  DonorApplicationStatus.rejected => Tone.danger,
+                },
                 dense: true,
               ),
             ],
@@ -1066,38 +1084,45 @@ class _UserManagementPageState extends State<UserManagementPage> {
             spacing: TabangSpace.sm,
             runSpacing: TabangSpace.sm,
             children: [
-              FilledButton.icon(
-                onPressed: () => _decideApplication(
-                  context,
-                  application,
-                  DonorApplicationStatus.verified,
-                  note: 'Verified at the chapter.',
-                ),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TabangSpace.md,
+              if (application.status == DonorApplicationStatus.pending) ...[
+                FilledButton.icon(
+                  onPressed: () => _decideApplication(
+                    context,
+                    application,
+                    DonorApplicationStatus.verified,
+                    note: 'Verified at the chapter.',
                   ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TabangSpace.md,
+                    ),
+                  ),
+                  icon: const Icon(Icons.verified_outlined, size: 16),
+                  label: const Text('Verify donor'),
                 ),
-                icon: const Icon(Icons.verified_outlined, size: 16),
-                label: const Text('Verify donor'),
-              ),
+                OutlinedButton.icon(
+                  onPressed: () => _decideApplication(
+                    context,
+                    application,
+                    DonorApplicationStatus.documentsRequested,
+                    note: 'Please present your ID and complete the screening.',
+                    requestedDocuments: kDonorRequirements,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TabangSpace.md,
+                    ),
+                  ),
+                  icon: const Icon(Icons.request_page_outlined, size: 16),
+                  label: const Text('Request documents'),
+                ),
+              ],
               OutlinedButton.icon(
-                onPressed: () => _decideApplication(
-                  context,
-                  application,
-                  DonorApplicationStatus.documentsRequested,
-                  note: 'Please present your ID and complete the screening.',
-                  requestedDocuments: kDonorRequirements,
-                ),
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: TabangSpace.md,
-                  ),
-                ),
-                icon: const Icon(Icons.request_page_outlined, size: 16),
-                label: const Text('Request documents'),
+                onPressed: () => _editDonorApplication(context, application),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit registration'),
               ),
               TextButton.icon(
                 onPressed: () => _showApplicationDetails(context, application),
@@ -1307,8 +1332,9 @@ class _UserManagementPageState extends State<UserManagementPage> {
 
   Future<bool> _previewDonorRegistrationDocument(
     BuildContext context,
-    DonorRegistrationDocument document,
-  ) async {
+    DonorRegistrationDocument document, {
+    Future<bool> Function()? onRemove,
+  }) async {
     try {
       final backend = AppRepository.supabase;
       if (backend == null) throw StateError('The document service is unavailable.');
@@ -1316,23 +1342,52 @@ class _UserManagementPageState extends State<UserManagementPage> {
       final pdfBytes = document.mimeType == 'application/pdf'
           ? bytes
           : await buildImageAttachmentPdfBytes(bytes: bytes, fileName: document.fileName);
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => TabangPdfPreviewPage(
             title: document.fileName,
             buildBytes: () async => pdfBytes,
+            onRemove: onRemove,
           ),
         ),
       );
       return true;
     } catch (error) {
-      if (!context.mounted) return;
+      if (!context.mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(content: Text('Could not preview document: $error')),
       );
       return false;
     }
+  }
+
+  Future<bool> _removeDonorRegistrationDocument(
+    BuildContext context,
+    DonorRegistrationDocument document,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove uploaded document?'),
+        content: Text('Remove "${document.fileName}" from this donor registration?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return false;
+    final backend = AppRepository.supabase;
+    if (backend == null) throw StateError('The document service is unavailable.');
+    await backend.deleteDonorRegistrationDocument(document);
+    return true;
   }
 
   Future<DonorRegistrationDocument?> _replaceDonorRegistrationDocument(
@@ -1400,6 +1455,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
       );
       if (!context.mounted) return null;
       await _loadUsers();
+      if (!context.mounted) return uploaded;
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(content: Text('Updated ${file.name}. The applicant was notified.')),
       );
@@ -1410,6 +1466,46 @@ class _UserManagementPageState extends State<UserManagementPage> {
         TabangSnackBar(content: Text('Could not update document: $error')),
       );
       return null;
+    }
+  }
+
+  bool _canCreateDonorRegistration(AppUser user) {
+    return user.status != AccountStatus.suspended &&
+        !user.role.isAdminSide &&
+        (user.role == UserRole.user ||
+            user.role == UserRole.recipient ||
+            user.role == UserRole.donor);
+  }
+
+  Future<void> _createDonorApplication(
+    BuildContext context,
+    AppUser user,
+  ) async {
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The donor registration service is unavailable.');
+      }
+      final application = await backend.adminCreateDonorApplication(
+        userId: user.id,
+      );
+      await _loadUsers();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const TabangSnackBar(
+          content: Text(
+            'Donor registration record opened. Review the information and required documents before verification.',
+          ),
+        ),
+      );
+      await _showApplicationDetails(context, application);
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text('Could not open donor registration: $error'),
+        ),
+      );
     }
   }
 
@@ -1443,18 +1539,43 @@ class _UserManagementPageState extends State<UserManagementPage> {
                     if (hasCard)
                       TextField(controller: cardNumber, decoration: const InputDecoration(labelText: 'PRC donor card number')),
                     const SizedBox(height: TabangSpace.sm),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: dialogContext,
-                          initialDate: preferredVisit ?? DateTime.now().add(const Duration(days: 1)),
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(const Duration(days: 120)),
-                        );
-                        if (picked != null) setDialogState(() => preferredVisit = picked);
-                      },
-                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                      label: Text(preferredVisit == null ? 'Set preferred visit' : 'Visit: ${formatDate(preferredVisit!)}'),
+                    Wrap(
+                      spacing: TabangSpace.sm,
+                      runSpacing: TabangSpace.xs,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final today = manilaToday();
+                            final existingVisit = preferredVisit;
+                            final initialVisit = existingVisit == null ||
+                                    isBeforeManilaToday(existingVisit)
+                                ? today
+                                : DateUtils.dateOnly(existingVisit);
+                            final picked = await showDatePicker(
+                              context: dialogContext,
+                              initialDate: initialVisit,
+                              firstDate: today,
+                              lastDate: today.add(const Duration(days: 120)),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => preferredVisit = picked);
+                            }
+                          },
+                          icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                          label: Text(
+                            preferredVisit == null
+                                ? 'Set preferred visit'
+                                : 'Visit: ${formatDate(preferredVisit!)}',
+                          ),
+                        ),
+                        if (preferredVisit != null)
+                          TextButton.icon(
+                            onPressed: () =>
+                                setDialogState(() => preferredVisit = null),
+                            icon: const Icon(Icons.close, size: 15),
+                            label: const Text('Clear date'),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     TextField(controller: note, maxLines: 3, maxLength: 1000, decoration: const InputDecoration(labelText: 'Applicant note')),
@@ -1500,12 +1621,154 @@ class _UserManagementPageState extends State<UserManagementPage> {
     }
   }
 
+  Future<Uint8List> _buildMemberProfilePdfPacket(AppUser user) async {
+    final application = _applicationForUser(user.id);
+    final backend = AppRepository.supabase;
+    var documents = <DonorRegistrationDocument>[];
+    String? documentLoadError;
+    if (AppRepository.isLive && backend != null) {
+      try {
+        documents = await backend.donorRegistrationDocuments(user.id);
+      } catch (error) {
+        documentLoadError = error.toString();
+      }
+    }
+
+    DonorRegistrationDocument? documentOfKind(String kind) {
+      for (final document in documents) {
+        if (document.kind == kind && document.hasPreview) return document;
+      }
+      return null;
+    }
+
+    final governmentId = documentOfKind('government_id');
+    final prcCard = documentOfKind('prc_donor_card');
+    final requiresPrcCard = application?.hasExistingCard == true;
+    final requiredDocumentsPresent = application != null &&
+        governmentId != null &&
+        (!requiresPrcCard || prcCard != null);
+
+    final attachmentPdfs = <Uint8List>[];
+    final attachmentErrors = <String>[];
+    if (backend != null) {
+      for (final document in documents.where((item) => item.hasPreview)) {
+        try {
+          final bytes = await backend.downloadDonorRegistrationDocument(
+            document.storagePath,
+          );
+          if (document.mimeType == 'application/pdf' ||
+              document.fileName.toLowerCase().endsWith('.pdf')) {
+            attachmentPdfs.add(bytes);
+          } else {
+            attachmentPdfs.add(
+              await buildImageAttachmentPdfBytes(
+                bytes: bytes,
+                fileName: document.fileName,
+              ),
+            );
+          }
+        } catch (error) {
+          attachmentErrors.add(document.fileName);
+        }
+      }
+    }
+
+    final documentsComplete = requiredDocumentsPresent &&
+        documentLoadError == null &&
+        attachmentErrors.isEmpty;
+    final fields = [
+      ...memberProfilePdfFields(user),
+      TabangPdfField(
+        'Donor registration status',
+        application?.status.label ?? 'No donor registration on file',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Document completeness',
+        documentsComplete ? 'COMPLETE' : 'INCOMPLETE',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'Government ID document',
+        governmentId?.fileName ?? '',
+      ),
+      TabangPdfField(
+        'Government ID status',
+        governmentId == null ? 'MISSING — upload required' : 'Uploaded',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'PRC donor card document',
+        prcCard?.fileName ?? '',
+        requiredForExport: false,
+      ),
+      TabangPdfField(
+        'PRC donor card status',
+        !requiresPrcCard
+            ? 'Not applicable'
+            : prcCard == null
+            ? 'MISSING — applicant indicated an existing donor card'
+            : 'Uploaded',
+        requiredForExport: false,
+      ),
+      if (documentLoadError != null)
+        TabangPdfField(
+          'Document retrieval',
+          'Could not load uploaded documents: $documentLoadError',
+          requiredForExport: false,
+        ),
+      if (attachmentErrors.isNotEmpty)
+        TabangPdfField(
+          'Documents not attached',
+          attachmentErrors.join(', '),
+          requiredForExport: false,
+        ),
+    ];
+
+    final coverPdf = await buildTabangFormPdfBytes(
+      title: 'TABANG Member Profile and Documents',
+      subtitle:
+          'Confidential member profile and donor registration document packet. Missing documents are shown as blank sections with their required status.',
+      fields: fields,
+    );
+    if (attachmentPdfs.isEmpty) return coverPdf;
+
+    try {
+      return await mergeTabangPdfPacket(
+        coverPdf: coverPdf,
+        attachmentPdfs: attachmentPdfs,
+      );
+    } catch (error) {
+      final fallbackFields = [
+        for (final field in fields)
+          if (field.label != 'Document completeness') field,
+        TabangPdfField(
+          'Document completeness',
+          'INCOMPLETE — uploaded document pages could not be merged',
+          requiredForExport: false,
+        ),
+        TabangPdfField(
+          'Attachment preview error',
+          error.toString(),
+          requiredForExport: false,
+        ),
+      ];
+      final fallbackPdf = await buildTabangFormPdfBytes(
+        title: 'TABANG Member Profile and Documents',
+        subtitle:
+            'Uploaded document pages could not be merged into this preview. See the document names and completeness status below.',
+        fields: fallbackFields,
+      );
+      return fallbackPdf;
+    }
+  }
+
   void _previewMemberProfile(BuildContext context, AppUser user) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TabangPdfPreviewPage(
           title: 'Member document preview',
-          buildBytes: () => buildMemberProfilePdfBytes(user),
+          buildBytes: () => _buildMemberProfilePdfPacket(user),
         ),
       ),
     );
@@ -1712,8 +1975,28 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                         await _previewDonorRegistrationDocument(
                                       dialogContext,
                                       document!,
+                                      onRemove: () async {
+                                        final removed =
+                                            await _removeDonorRegistrationDocument(
+                                          dialogContext,
+                                          document!,
+                                        );
+                                        if (removed && dialogContext.mounted) {
+                                          setDialogState(() {
+                                            documents.removeWhere(
+                                              (item) => item.id == document!.id,
+                                            );
+                                            reviewedDocumentIds.remove(document!.id);
+                                            previewedDocumentIds.remove(document.id);
+                                            documentsError = null;
+                                          });
+                                        }
+                                        return removed;
+                                      },
                                     );
-                                    if (didPreview && dialogContext.mounted) {
+                                    if (didPreview &&
+                                        dialogContext.mounted &&
+                                        documents.any((item) => item.id == document!.id)) {
                                       setDialogState(
                                         () => previewedDocumentIds.add(document!.id),
                                       );
@@ -1721,6 +2004,37 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                   },
                                   icon: const Icon(Icons.visibility_outlined, size: 17),
                                 ),
+                                if (AppRepository.isLive &&
+                                    canPrintMemberDocuments(widget.currentUser.role))
+                                  IconButton(
+                                    tooltip: 'Remove ${document.fileName}',
+                                    onPressed: () async {
+                                      try {
+                                        final removed = await _removeDonorRegistrationDocument(
+                                          dialogContext,
+                                          document!,
+                                        );
+                                        if (removed && dialogContext.mounted) {
+                                          setDialogState(() {
+                                            documents.removeWhere(
+                                              (item) => item.id == document!.id,
+                                            );
+                                            reviewedDocumentIds.remove(document!.id);
+                                            previewedDocumentIds.remove(document.id);
+                                            documentsError = null;
+                                          });
+                                        }
+                                      } catch (error) {
+                                        if (!dialogContext.mounted) return;
+                                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                          TabangSnackBar(
+                                            content: Text('Could not remove document: $error'),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(Icons.delete_outline, size: 17),
+                                  ),
                                 Tooltip(
                                   message: !previewedDocumentIds.contains(document.id)
                                       ? 'Preview the document before confirming'
@@ -1911,9 +2225,40 @@ class _UserManagementPageState extends State<UserManagementPage> {
     );
   }
 
+  DonorApplication? _applicationForUser(String userId) {
+    final applications = AppRepository.isLive
+        ? _liveApplications
+        : _repo.donorApplications;
+    for (final application in applications) {
+      if (application.userId == userId) return application;
+    }
+    return null;
+  }
+
+  List<String> _missingProfileFields(AppUser user) {
+    final missing = <String>[];
+    if (user.fullName.trim().isEmpty) missing.add('full name');
+    if (user.email.trim().isEmpty) missing.add('email');
+    if (user.phone.trim().isEmpty) missing.add('contact number');
+    if (user.barangay.trim().isEmpty) missing.add('barangay');
+    if (user.role == UserRole.donor) {
+      if (user.bloodType == null) missing.add('blood type');
+      if (user.birthDate == null) missing.add('date of birth');
+      if (user.weightKg == null) missing.add('weight');
+    }
+    return missing;
+  }
+
   Widget _buildUserCard(BuildContext context, AppUser user) {
     final eligibility = EligibilityEngine.evaluate(user);
     final isDonor = user.role == UserRole.donor;
+    final donorApplication = _applicationForUser(user.id);
+    final registrationMissing = AppRepository.isLive &&
+        !user.role.isAdminSide &&
+        (user.role == UserRole.user ||
+            user.role == UserRole.recipient ||
+            isDonor) &&
+        donorApplication == null;
 
     return SurfaceCard(
       onTap: () => _showUserDetails(context, user),
@@ -1966,6 +2311,18 @@ class _UserManagementPageState extends State<UserManagementPage> {
                           tone: Tone.neutral,
                           dense: true,
                         ),
+                        if (registrationMissing)
+                          const StatusPill(
+                            'No donor registration',
+                            tone: Tone.warning,
+                            dense: true,
+                          ),
+                        if (_missingProfileFields(user).isNotEmpty)
+                          StatusPill(
+                            'Profile incomplete',
+                            tone: Tone.warning,
+                            dense: true,
+                          ),
                         if (user.warningCount > 0)
                           StatusPill(
                             '${user.warningCount} warning'
@@ -1980,6 +2337,17 @@ class _UserManagementPageState extends State<UserManagementPage> {
                       '${user.alias} · ${user.email} · ${user.barangay}',
                       style: TextStyle(fontSize: 12, color: context.textMuted),
                     ),
+                    if (_missingProfileFields(user).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Text(
+                          'Missing: ${_missingProfileFields(user).join(', ')}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: TabangColors.danger,
+                          ),
+                        ),
+                      ),
                     if (isDonor) ...[
                       const SizedBox(height: 3),
                       Wrap(
@@ -2053,7 +2421,11 @@ class _UserManagementPageState extends State<UserManagementPage> {
       return;
     }
     try {
-      await printMemberProfilePdf(user);
+      final bytes = await _buildMemberProfilePdfPacket(user);
+      await printTabangPdfBytes(
+        bytes: bytes,
+        fileName: 'tabang-member-${user.id}.pdf',
+      );
     } catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2076,8 +2448,32 @@ class _UserManagementPageState extends State<UserManagementPage> {
     final mayFlag = user.id != widget.currentUser.id &&
         (!user.role.isAdminSide ||
             widget.currentUser.role == UserRole.admin);
+    final donorApplication = _applicationForUser(user.id);
     final actions = <Widget>[
       _messageButton(context, user),
+      if (_canManage(user))
+        OutlinedButton.icon(
+          onPressed: () => _editUserProfile(context, user),
+          icon: const Icon(Icons.manage_accounts_outlined, size: 14),
+          label: const Text('Edit profile'),
+        ),
+      if (AppRepository.isLive &&
+          _canManage(user) &&
+          donorApplication != null)
+        OutlinedButton.icon(
+          onPressed: () => _editDonorApplication(context, donorApplication),
+          icon: const Icon(Icons.assignment_outlined, size: 14),
+          label: const Text('Edit donor registration'),
+        ),
+      if (AppRepository.isLive &&
+          _canManage(user) &&
+          donorApplication == null &&
+          _canCreateDonorRegistration(user))
+        OutlinedButton.icon(
+          onPressed: () => _createDonorApplication(context, user),
+          icon: const Icon(Icons.post_add_outlined, size: 14),
+          label: const Text('Create donor registration'),
+        ),
       if (canPrintMemberDocuments(widget.currentUser.role))
         _memberProfilePdfAction(context, user, compact: true),
       if (mayFlag)

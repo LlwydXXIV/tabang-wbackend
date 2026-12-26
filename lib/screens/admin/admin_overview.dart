@@ -21,7 +21,13 @@ import '../../widgets/user_record_dialog.dart';
 /// by [TabangRepository.summary] and friends, so the numbers always agree with
 /// the tables on the other admin pages.
 class AdminOverviewPage extends StatefulWidget {
-  const AdminOverviewPage({super.key, this.user, this.onOpenInventory});
+  const AdminOverviewPage({
+    super.key,
+    this.user,
+    this.onOpenInventory,
+    this.onOpenNotifications,
+    this.unreadNotificationCount = 0,
+  });
 
   /// The signed-in staff/admin, used to show that account's capabilities.
   final AppUser? user;
@@ -29,6 +35,8 @@ class AdminOverviewPage extends StatefulWidget {
   /// Jumps to the Inventory & requests page; wired by [AdminShell] so the
   /// exception cards are a drill-through, not a dead end.
   final VoidCallback? onOpenInventory;
+  final VoidCallback? onOpenNotifications;
+  final int unreadNotificationCount;
 
   @override
   State<AdminOverviewPage> createState() => _AdminOverviewPageState();
@@ -337,6 +345,21 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             title: 'Statistics',
             subtitle: 'Supply, donor engagement and barangay coverage for Digos City.',
             actions: [
+              IconButton(
+                tooltip: widget.unreadNotificationCount > 0
+                    ? 'Notifications · ${widget.unreadNotificationCount} unread'
+                    : 'Notifications',
+                onPressed: widget.onOpenNotifications,
+                icon: Badge(
+                  isLabelVisible: widget.unreadNotificationCount > 0,
+                  backgroundColor: TabangColors.crimson,
+                  label: Text(
+                    widget.unreadNotificationCount > 99 ? '99+' : '${widget.unreadNotificationCount}',
+                    style: const TextStyle(fontSize: 9, color: Colors.white),
+                  ),
+                  child: const Icon(Icons.notifications_outlined),
+                ),
+              ),
               IconButton(
                 tooltip: 'Refresh overview',
                 onPressed: refreshing ? null : _reloadOverview,

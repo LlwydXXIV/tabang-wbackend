@@ -3,9 +3,44 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'package:pdfrx/pdfrx.dart';
+import 'package:pdfrx/pdfrx.dart' as pdfrx;
 
 import 'models.dart';
+
+Future<pw.ThemeData>? _tabangPdfThemeFuture;
+Future<void>? _pdfrxInitialization;
+
+Future<pw.ThemeData> _loadTabangPdfTheme() {
+  return _tabangPdfThemeFuture ??= _buildTabangPdfTheme();
+}
+
+Future<pw.ThemeData> _buildTabangPdfTheme() async {
+  try {
+    final fonts = await Future.wait([
+      PdfGoogleFonts.notoSansRegular(),
+      PdfGoogleFonts.notoSansBold(),
+      PdfGoogleFonts.notoSansSymbols2Regular(),
+    ]);
+    final theme = pw.ThemeData.withFont(
+      base: fonts[0],
+      bold: fonts[1],
+      fontFallback: [fonts[2], fonts[0]],
+    );
+    // Also provide the Unicode theme to other PDF documents created by the
+    // printing package, not only TABANG form PDFs.
+    pw.ThemeData.buildThemeData = () => theme;
+    return theme;
+  } catch (_) {
+    // Keep PDF generation available offline. Do not cache the fallback so a
+    // later online attempt can load and embed the Unicode fonts.
+    _tabangPdfThemeFuture = null;
+    return pw.ThemeData.base();
+  }
+}
+
+Future<void> _ensurePdfrxInitialized() {
+  return _pdfrxInitialization ??= pdfrx.pdfrxFlutterInitialize();
+}
 
 /// A label/value pair in a printable TABANG form.
 class TabangPdfField {
@@ -46,6 +81,7 @@ Future<Uint8List> buildTabangFormPdfBytes({
 
   document.addPage(
     pw.MultiPage(
+      theme: await _loadTabangPdfTheme(),
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.fromLTRB(38, 42, 38, 42),
       maxPages: 100,
@@ -325,6 +361,34 @@ List<TabangPdfField> bloodRequestPdfFields(BloodRequest request) => [
   ),
 ];
 
+/// Builds a staff request packet whose required-document fields remain blank
+/// until each attached file has been opened and explicitly confirmed.
+List<TabangPdfField> bloodRequestReviewPacketFields(
+  BloodRequest request, {
+  AppUser? requester,
+  List<RequestDocument>? documents,
+  Set<String> reviewedDocumentKinds = const <String>{},
+}) {
+  const prefix = 'Required document: ';
+  return bloodRequestDetailPdfFields(
+    request,
+    requester: requester,
+    documents: documents,
+  ).map((field) {
+    // The requester form requires a published slot. Older requests without
+    // one stay preview-only until chapter staff complete that detail.
+    if (field.label == 'Booked slot' && field.value.trim().isEmpty) {
+      return TabangPdfField(field.label, '');
+    }
+    if (!field.label.startsWith(prefix)) return field;
+    final kind = field.label.substring(prefix.length);
+    if (!reviewedDocumentKinds.contains(kind)) {
+      return TabangPdfField(field.label, '');
+    }
+    return field;
+  }).toList(growable: false);
+}
+
 /// Request PDF fields include the requester profile shown in staff details.
 List<TabangPdfField> bloodRequestDetailPdfFields(
   BloodRequest request, {
@@ -447,15 +511,15 @@ Future<Uint8List> mergeTabangPdfPacket({
   required Uint8List coverPdf,
   required List<Uint8List> attachmentPdfs,
 }) async {
-  await pdfrxFlutterInitialize();
-  final sources = <PdfDocument>[];
-  PdfDocument? output;
+  await _ensurePdfrxInitialized();
+  final sources = <pdfrx.PdfDocument>[];
+  pdfrx.PdfDocument? output;
   try {
-    sources.add(await PdfDocument.openData(coverPdf));
+    sources.add(await pdfrx.PdfDocument.openData(coverPdf));
     for (final bytes in attachmentPdfs) {
-      sources.add(await PdfDocument.openData(bytes));
+      sources.add(await pdfrx.PdfDocument.openData(bytes));
     }
-    output = await PdfDocument.createNew(sourceName: 'tabang-request-packet.pdf');
+    output = await pdfrx.PdfDocument.createNew(sourceName: 'tabang-request-packet.pdf');
     output.pages = sources.expand((document) => document.pages).toList();
     return await output.encodePdf();
   } finally {

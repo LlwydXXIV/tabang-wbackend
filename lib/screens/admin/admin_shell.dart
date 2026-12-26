@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
@@ -47,7 +48,7 @@ class AdminShell extends StatefulWidget {
   final bool compactNav;
   final ValueChanged<bool>? onCompactNavChanged;
 
-  /// Whether the desktop rail stays pinned open for the signed-in account.
+  /// Whether Settings keeps the desktop rail extended for the signed-in account.
   final bool railPinned;
   final ValueChanged<bool>? onRailPinnedChanged;
 
@@ -59,13 +60,72 @@ class _AdminShellState extends State<AdminShell> {
   final TabangRepository _repo = TabangRepository.instance;
 
   int _index = 0;
+  int _unreadNotificationCount = 0;
+  Future<void> Function()? _detachNotifications;
+  bool _notificationLoadInFlight = false;
+  bool _notificationReloadQueued = false;
 
-  /// Mirrors [AdminShell.railPinned] when the shell is embedded without a
-  /// preference owner.
+  String get _messageTooltip {
+    if (_recentUnreadMessages.isEmpty) return 'Messages';
+    return 'Unread messages · $_liveUnreadCount\n'
+        '${_recentUnreadMessages.map((message) => '• $message').join('\n')}';
+  }
+
+  Future<void> _loadNotificationSummary() async {
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    if (_notificationLoadInFlight) {
+      _notificationReloadQueued = true;
+      return;
+    }
+    _notificationLoadInFlight = true;
+    final userId = widget.user.id;
+    try {
+      final unreadCount = await backend.unreadNotificationCount();
+      if (!mounted || widget.user.id != userId) return;
+      setState(() {
+        _unreadNotificationCount = unreadCount;
+        if (_pages.containsKey(0)) _pages[0] = _buildPage(0);
+      });
+    } catch (error) {
+      debugPrint('Could not refresh notification badge: $error');
+    } finally {
+      _notificationLoadInFlight = false;
+      if (mounted && _notificationReloadQueued) {
+        _notificationReloadQueued = false;
+        unawaited(_loadNotificationSummary());
+      }
+    }
+  }
+
+  void _watchNotifications() {
+    final previous = _detachNotifications;
+    _detachNotifications = null;
+    if (previous != null) unawaited(previous());
+    _unreadNotificationCount = 0;
+    if (!AppRepository.isLive) return;
+    final backend = AppRepository.supabase;
+    if (backend == null) return;
+    final userId = widget.user.id;
+    try {
+      _detachNotifications = backend.listenToNotifications(
+        userId: userId,
+        channelKey: 'admin-shell:$userId:${identityHashCode(this)}',
+        onChange: () {
+          if (mounted) unawaited(_loadNotificationSummary());
+        },
+      );
+      unawaited(_loadNotificationSummary());
+    } catch (error) {
+      debugPrint('Could not subscribe to notification badge: $error');
+    }
+  }
+
+  /// Mirrors the desktop rail preference when the shell is embedded without
+  /// a root preference owner.
   late bool _pinned = widget.railPinned;
 
-  /// Temporarily expands an unpinned desktop rail while the pointer is over it.
-  bool _hovering = false;
 
   /// Which inner Operations section the next visit should show. Reset when the
   /// user picks Operations directly; set to 1 for the Overview drill-through.
@@ -223,6 +283,7 @@ class _AdminShellState extends State<AdminShell> {
   final Map<int, Widget> _pages = {};
 
   int _liveUnreadCount = 0;
+  List<String> _recentUnreadMessages = const [];
   Future<void> Function()? _detachLiveUnreadMessages;
   Future<void> Function()? _detachLiveUnreadMemberships;
   String _liveUnreadThreadIdsKey = '';
@@ -238,6 +299,7 @@ class _AdminShellState extends State<AdminShell> {
       _listenToLiveUnreadMemberships();
       unawaited(_loadLiveUnreadCount());
     }
+    _watchNotifications();
     _index = readAppSessionInt(_navigationStorageKey) ?? 0;
     if (_index < 0 || _index >= _destinations.length) _index = 0;
     _operationsSection = readAppSessionInt(_operationsStorageKey) ?? 0;
@@ -251,11 +313,28 @@ class _AdminShellState extends State<AdminShell> {
       // clear otherwise.
       _repo.markTabSeen(widget.user.id, 'overview');
       var user = _repo.userById(widget.user.id) ?? widget.user;
-      if (!user.onboardingCompleted) {
+      var authoritativeProfileLoaded = !AppRepository.isLive;
+      if (AppRepository.isLive) {
+        try {
+          final refreshed = await AppRepository.supabase?.fetchProfile();
+          if (!mounted) return;
+          if (refreshed != null) {
+            user = refreshed;
+            authoritativeProfileLoaded = true;
+          }
+        } catch (error) {
+          // Never open onboarding or warning dialogs from a stale cached
+          // profile when the live account status could not be verified.
+          debugPrint('Could not verify account before startup dialogs: $error');
+        }
+      }
+      if (!mounted || user.status == AccountStatus.suspended) return;
+      if (authoritativeProfileLoaded && !user.onboardingCompleted) {
         await showWelcomeGuide(context, user);
         if (!mounted) return;
         user = _repo.userById(widget.user.id) ?? user;
       }
+      if (!mounted || user.status == AccountStatus.suspended) return;
       await showSignInWarningReminder(context, user: user);
     });
   }
@@ -269,6 +348,9 @@ class _AdminShellState extends State<AdminShell> {
     final detachMemberships = _detachLiveUnreadMemberships;
     _detachLiveUnreadMemberships = null;
     if (detachMemberships != null) unawaited(detachMemberships());
+    final detachNotifications = _detachNotifications;
+    _detachNotifications = null;
+    if (detachNotifications != null) unawaited(detachNotifications());
     _navScroll.dispose();
     super.dispose();
   }
@@ -327,11 +409,20 @@ class _AdminShellState extends State<AdminShell> {
     final userId = widget.user.id;
     try {
       final threadIds = await backend.chatThreadIdsFor(userId);
-      final count = await backend.unreadChatMessageCount();
+      final unreadResults = await Future.wait<Object>([
+        backend.unreadChatMessageCount(),
+        backend.recentUnreadChatMessagePreviews(userId),
+      ]);
+      final count = unreadResults[0] as int;
+      final previews = unreadResults[1] as List<String>;
       if (!mounted || widget.user.id != userId) return;
 
-      if (_liveUnreadCount != count) {
-        setState(() => _liveUnreadCount = count);
+      if (_liveUnreadCount != count ||
+          !listEquals(_recentUnreadMessages, previews)) {
+        setState(() {
+          _liveUnreadCount = count;
+          _recentUnreadMessages = previews;
+        });
       }
 
       final sortedIds = threadIds.toList()..sort();
@@ -371,6 +462,7 @@ class _AdminShellState extends State<AdminShell> {
 
     if (!identical(oldWidget.user, widget.user)) {
       if (oldWidget.user.id != widget.user.id) {
+        _watchNotifications();
         if (AppRepository.isLive) {
           final detachMessages = _detachLiveUnreadMessages;
           _detachLiveUnreadMessages = null;
@@ -403,9 +495,8 @@ class _AdminShellState extends State<AdminShell> {
 
     if (oldWidget.railPinned != widget.railPinned) {
       final wasExpanded =
-          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
-      final willExpand =
-          !widget.compactNav && (widget.railPinned || _hovering);
+          !oldWidget.compactNav && oldWidget.railPinned;
+      final willExpand = !widget.compactNav && widget.railPinned;
       _pinned = widget.railPinned;
       if (wasExpanded != willExpand) {
         _railSettled = false;
@@ -441,6 +532,21 @@ class _AdminShellState extends State<AdminShell> {
 
   /// Opens Operations directly on the inventory section, without adding a
   /// second top-level Inventory destination to the staff sidebar.
+  void _openNotifications() {
+    _repo.markTabSeen(widget.user.id, 'messages');
+    setState(() {
+      _index = 2;
+      writeAppSessionInt(_navigationStorageKey, 2);
+      _navHidden = false;
+      _chatKey = UniqueKey();
+      _pages[2] = AdminMessagesPage(
+        key: _chatKey,
+        user: widget.user,
+        initialNotifications: true,
+      );
+    });
+  }
+
   void _openOperationsInventory() {
     _repo.markTabSeen(widget.user.id, 'operations');
     setState(() {
@@ -539,7 +645,10 @@ class _AdminShellState extends State<AdminShell> {
       active ? _destinations[index].activeIcon : _destinations[index].icon,
     );
     if (index == 2) {
-      return _UnreadBadge(count: unreadMessages, child: icon);
+      return Tooltip(
+        message: _messageTooltip,
+        child: _UnreadBadge(count: unreadMessages, child: icon),
+      );
     }
     if (newIndices.contains(index)) return _NewDot(child: icon);
     return icon;
@@ -550,13 +659,13 @@ class _AdminShellState extends State<AdminShell> {
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
-    // Slim rails stay collapsed; only the pin expands the rail.
-    // The rail pin exits slim instead of being hidden.
+    // Slim rails stay icon-only. Settings can keep the full rail extended;
+    // otherwise it stays icon-only.
     final slim = widget.compactNav;
-    final railExpanded = wide && !slim && (_pinned || _hovering);
+    final railExpanded = wide && !slim && _pinned;
     final showLabels = railExpanded && _railSettled;
-    // The full rail width is reserved only while pinned.
-    // The inset changes on pin/slim changes, never during the rail animation.
+    // The full rail width is reserved only when Settings keeps it extended.
+    // The inset changes on preference changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 232.0 : 68.0;
     final unreadMessages = _repoUnreadCount;
     final newIndices = _newIndices;
@@ -696,16 +805,7 @@ class _AdminShellState extends State<AdminShell> {
               left: 0,
               top: 0,
               bottom: 0,
-              child: MouseRegion(
-                onEnter: (_) {
-                  if (wide && !slim && !_pinned && !_hovering) {
-                    setState(() => _hovering = true);
-                  }
-                },
-                onExit: (_) {
-                  if (_hovering) setState(() => _hovering = false);
-                },
-                child: _AdminSidebar(
+              child: _AdminSidebar(
                   user: widget.user,
                   unreadMessages: unreadMessages,
                   newIndices: newIndices,
@@ -713,8 +813,6 @@ class _AdminShellState extends State<AdminShell> {
                   selectedIndex: _index,
                   railExpanded: railExpanded,
                   expanded: showLabels,
-                  showPinControl: wide,
-                  pinned: _pinned,
                   onSlideEnd: () {
                     if (!mounted) return;
                     if (_railSettled != railExpanded) {
@@ -725,22 +823,7 @@ class _AdminShellState extends State<AdminShell> {
                   onOpenProfile: _openProfile,
                   onOpenSettings: _openSettings,
                   onOpenHelp: _openHelp,
-                  onTogglePin: () {
-                    final wasSlim = widget.compactNav;
-                    setState(() {
-                      final wasExpanded = wide && !wasSlim && _pinned;
-                      _pinned = !_pinned;
-                      final willExpand = wide && !wasSlim && _pinned;
-                      _railSettled = willExpand == wasExpanded;
-                    });
-                    widget.onRailPinnedChanged?.call(_pinned);
-                    if (_pinned && wasSlim) {
-                      widget.onCompactNavChanged?.call(false);
-                      setState(() => _railSettled = false);
-                    }
-                  },
                 ),
-              ),
             ),
           ],
         ),
@@ -758,6 +841,8 @@ class _AdminShellState extends State<AdminShell> {
         return AdminOverviewPage(
           user: widget.user,
           onOpenInventory: _openOperationsInventory,
+          onOpenNotifications: _openNotifications,
+          unreadNotificationCount: _unreadNotificationCount,
         );
       case 1:
         return OperationsWorkspacePage(
@@ -972,14 +1057,11 @@ class _AdminSidebar extends StatelessWidget {
     required this.selectedIndex,
     required this.railExpanded,
     required this.expanded,
-    required this.showPinControl,
-    required this.pinned,
     required this.onSlideEnd,
     required this.onSelect,
     required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onOpenHelp,
-    required this.onTogglePin,
   });
 
   final AppUser user;
@@ -997,13 +1079,8 @@ class _AdminSidebar extends StatelessWidget {
   /// Labels are laid out only once the slide has finished.
   final bool expanded;
 
-  /// Pin control for the wide rail. Pressing it exits slim rails, so the
-  /// full labelled rail can always be reopened from the collapsed state.
-  final bool showPinControl;
-  final bool pinned;
   final VoidCallback onSlideEnd;
   final ValueChanged<int> onSelect;
-  final VoidCallback onTogglePin;
 
   @override
   Widget build(BuildContext context) {
@@ -1078,34 +1155,10 @@ class _AdminSidebar extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (showPinControl)
-                    IconButton(
-                      tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-                      icon: Icon(
-                        pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                        size: 15,
-                        color: Colors.white70,
-                      ),
-                      onPressed: onTogglePin,
-                    ),
                 ],
               ],
             ),
           ),
-          // Keep the pin reachable after the rail collapses. Previously the
-          // control only existed in the expanded brand row, so an unpinned
-          // rail could not be pinned open again without hovering.
-          if (!contentExpanded && showPinControl)
-            IconButton(
-              tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                size: 16,
-                color: Colors.white70,
-              ),
-              onPressed: onTogglePin,
-            ),
           const SizedBox(height: TabangSpace.sm),
           Expanded(
             child: ListView.builder(

@@ -7,15 +7,21 @@ import 'chat_page.dart';
 /// Community Messages keeps conversations and the account notification inbox
 /// inside the same destination.
 class CommunityMessagesPage extends StatefulWidget {
-  const CommunityMessagesPage({super.key, required this.user, this.initialThreadId});
+  const CommunityMessagesPage({
+    super.key,
+    required this.user,
+    this.initialThreadId,
+    this.initialSection = 0,
+  });
   final AppUser user;
   final String? initialThreadId;
+  final int initialSection;
   @override
   State<CommunityMessagesPage> createState() => _CommunityMessagesPageState();
 }
 
 class _CommunityMessagesPageState extends State<CommunityMessagesPage> {
-  int _section = 0;
+  late int _section = widget.initialSection.clamp(0, 1);
 
   @override
   Widget build(BuildContext context) {

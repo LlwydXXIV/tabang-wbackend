@@ -9,6 +9,7 @@ import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/operations_map_filter.dart';
 import '../../core/document_permissions.dart';
+import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
@@ -20,6 +21,7 @@ import '../../widgets/map_split_handle.dart';
 import '../../widgets/request_document_list.dart';
 import '../../widgets/request_list_card.dart';
 import '../../widgets/request_review_dialogs.dart';
+import '../../widgets/tabang_pdf_preview_page.dart';
 import '../../widgets/user_record_dialog.dart';
 
 List<DigosFacilityPin> _facilityPinsFromRows(
@@ -124,6 +126,7 @@ class OperationsMapPage extends StatefulWidget {
 class _OperationsMapPageState extends State<OperationsMapPage> {
   final TabangRepository _repo = TabangRepository.instance;
   final MapController _mapController = MapController();
+  final Map<String, Set<String>> _reviewedRequestDocumentKeys = {};
 
   bool _liveLoading = false;
   String? _liveError;
@@ -196,6 +199,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   /// 0 = requests, 1 = donors.
   int _paneTab = 0;
+  bool _showRejectedRequests = false;
 
   /// The operations map always follows the application theme from Settings.
   bool _mapDark = false;
@@ -375,9 +379,14 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   List<BloodRequest> _visibleRequestsFor(String search) {
     final q = search.trim().toLowerCase();
-    final source = _liveMode
+    final allRequests = _liveMode ? _allRequests : _repo.requests;
+    final source = _showRejectedRequests
+        ? allRequests.where(
+            (request) => request.status == RequestStatus.rejected,
+          )
+        : _liveMode
         ? _repo.prioritizedRequests(
-            _allRequests.where(
+            allRequests.where(
               (request) =>
                   request.status == RequestStatus.pendingReview ||
                   request.status == RequestStatus.open ||
@@ -414,7 +423,11 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   /// Minimum height a panel is laid out at while it animates away; below this
   /// it is clipped rather than reflowed into its own header.
-  static const double _minPaneLayoutHeight = 200;
+  // The panel header occupies slightly more than 200 px on phones when
+  // the split animation passes through its minimum visible list height.
+  // Keep enough vertical room during that transition to avoid a RenderFlex
+  // overflow while the map and list exchange space.
+  static const double _minPaneLayoutHeight = 216;
 
   /// Width of the request panel on a wide window.
   static const double _widePanelWidth = 330;
@@ -641,14 +654,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
     return DigosMapPane(
       controller: _mapController,
-      donorCounts: _liveMode
-          ? _eligibleDonorCounts
-          : _repo.donorCountsByBarangay(),
+      donorCounts: _liveMode ? _eligibleDonorCounts : const {},
       // A null requestCounts makes the shared map paint the donor-density
       // ramp; the legend switch decides which ramp is live.
-      requestCounts: _showDonorDensity ? null : _requestCounts,
-      drives: _driveMarkers,
-      facilities: _liveMode ? _liveFacilities : digosFacilityPins,
+      requestCounts: _liveMode && !_showDonorDensity ? _requestCounts : null,
+      drives: _liveMode ? _driveMarkers : const [],
+      facilities: _liveMode ? _liveFacilities : const [],
       selectedBarangay: selected,
       selectedSummary: summary,
       mapDark: _mapDark,
@@ -858,7 +869,9 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         final requests = _visibleRequestsFor(query);
         final donors = _visibleDonors;
     final heading = _paneTab == 0
-        ? (_selected == null ? 'Open requests' : 'Requests in $_selected')
+        ? _showRejectedRequests
+            ? (_selected == null ? 'Rejected requests' : 'Rejected in $_selected')
+            : (_selected == null ? 'Open requests' : 'Requests in $_selected')
         : (_selected == null ? 'Donors' : 'Donors in $_selected');
     final count = _paneTab == 0 ? requests.length : donors.length;
 
@@ -957,13 +970,36 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
               ),
               if (_paneTab == 0) ...[
                 const SizedBox(height: TabangSpace.sm),
+                Wrap(
+                  spacing: TabangSpace.xs,
+                  runSpacing: TabangSpace.xs,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Open queue'),
+                      selected: !_showRejectedRequests,
+                      onSelected: (_) => setState(
+                        () => _showRejectedRequests = false,
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Rejected'),
+                      selected: _showRejectedRequests,
+                      onSelected: (_) => setState(
+                        () => _showRejectedRequests = true,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TabangSpace.sm),
                 TextField(
                   onChanged: (value) => _query.value = value,
                   style: const TextStyle(fontSize: 13),
-                  decoration: const InputDecoration(
-                    hintText: 'Search request # or barangay',
+                  decoration: InputDecoration(
+                    hintText: _showRejectedRequests
+                        ? 'Search rejected request # or barangay'
+                        : 'Search request # or barangay',
                     isDense: true,
-                    prefixIcon: Icon(Icons.search, size: 16),
+                    prefixIcon: const Icon(Icons.search, size: 16),
                   ),
                 ),
               ],
@@ -976,8 +1012,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
               ? (requests.isEmpty
                     ? EmptyState(
                         art: TabangArt.requests,
-                        title: 'Nothing open',
-                        message: _selected == null
+                        title: _showRejectedRequests
+                            ? 'No rejected requests'
+                            : 'Nothing open',
+                        message: _showRejectedRequests
+                            ? 'Rejected requests that can be restored will appear here.'
+                            : _selected == null
                             ? 'No request needs staff action right now.'
                             : 'No request needs staff action in $_selected.',
                       )
@@ -1082,7 +1122,16 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           ? () => _showRequestDetails(context, request)
           : null,
       actions: [
-        if (widget.user.role.canFulfillRequests) ...[
+        if (request.status == RequestStatus.rejected &&
+            widget.user.role.canFulfillRequests)
+          OutlinedButton.icon(
+            onPressed: () => _restoreRejectedRequest(context, request),
+            style: textStyle,
+            icon: const Icon(Icons.restore, size: 15),
+            label: const Text('Restore'),
+          ),
+        if (widget.user.role.canFulfillRequests &&
+            request.status != RequestStatus.rejected) ...[
           if (request.isAwaitingReview) ...[
             TextButton(
               onPressed: () => _reject(context, request),
@@ -1140,166 +1189,431 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     showRejectRequestDialog(context, request, actor: widget.user);
   }
 
+  Future<void> _restoreRejectedRequest(
+    BuildContext context,
+    BloodRequest request,
+  ) async {
+    if (!widget.user.role.canFulfillRequests) return;
+    try {
+      final bool restored;
+      if (_liveMode) {
+        final backend = AppRepository.supabase;
+        if (backend == null) {
+          throw StateError('The live request service is unavailable.');
+        }
+        restored = await backend.undoRejectRequest(
+          request.id,
+          actorId: widget.user.id,
+        );
+      } else {
+        restored = _repo.undoRejectRequest(
+          request.id,
+          actorId: widget.user.id,
+        );
+      }
+      if (!restored) {
+        throw StateError('The rejected request was not restored.');
+      }
+      if (!mounted || !context.mounted) return;
+      setState(() => _showRejectedRequests = false);
+      if (_liveMode) {
+        if (widget.onRefresh != null) {
+          widget.onRefresh!();
+        } else {
+          await _loadLiveData();
+        }
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text(
+            'Request ${request.id} was restored to the review queue.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      final message = error.toString().toLowerCase().contains(
+            'request_rejected_read_only',
+          )
+          ? 'The rejected request is protected. Refresh the queue and try Restore again.'
+          : 'Could not restore the rejected request: $error';
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text(message)),
+      );
+    }
+  }
+
   void _showRequestDetails(BuildContext context, BloodRequest request) {
     final responders = _responsesFor(request.id);
     final selectedCount = responders
         .where((r) => r.status == ResponseStatus.selected)
         .length;
+    final requester = _userById(request.requesterId);
+
+    String documentReviewKey(RequestDocument document) => [
+      document.kind,
+      document.fileName,
+      document.storagePath ?? '',
+    ].join('|');
+
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Request ${request.id}'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Patient: ${request.patientAlias}'),
-              Text(
-                'Need: ${request.bloodType.label} · '
-                '${request.component.label} · ${request.unitsNeeded} unit(s)',
-              ),
-              Text(
-                'Urgency: ${request.urgency.label} · ${request.urgency.detail}',
-              ),
-              Text('Status: ${request.status.label}'),
-              Text(
-                'Responses: $selectedCount selected · '
-                '${responders.length} response(s)',
-              ),
-              Text('Hospital: ${request.hospital}'),
-              Text('Barangay: ${request.barangay}'),
-              Text('Source: ${request.source.label}'),
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 4,
-                  runSpacing: 2,
-                  children: [
-                    const Text('Requested by'),
-                    UserMention(userId: request.requesterId),
-                    if (responders.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      const Text('· Responders:'),
-                      for (final response in responders)
-                        UserMention(
-                          userId: response.donorId,
-                          fallback: response.donorAlias,
+      builder: (dialogContext) {
+        final reviewedDocumentKeys = _reviewedRequestDocumentKeys.putIfAbsent(
+          request.id,
+          () => <String>{},
+        );
+
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final reviewedKinds = RequestDocuments.required
+                .where(
+                  (kind) => request.documents.any(
+                    (document) =>
+                        document.kind == kind &&
+                        document.hasPreview &&
+                        reviewedDocumentKeys.contains(
+                          documentReviewKey(document),
                         ),
-                    ],
-                  ],
-                ),
-              ),
-              if (request.scheduledFor != null)
-                Text('Booked slot: ${formatDateTime(request.scheduledFor!)}'),
-              if (request.documents.isNotEmpty) ...[
-                const SizedBox(height: TabangSpace.sm),
-                Text(
-                  'Documents',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: dialogContext.textColor,
                   ),
-                ),
-                const SizedBox(height: 4),
-                RequestDocumentList(
-                  documents: request.documents,
-                  currentUser: widget.user,
-                  dense: true,
-                ),
-              ],
-              if (request.assignedUnitIds.isNotEmpty)
-                Text('Held units: ${request.assignedUnitIds.join(', ')}'),
-              if (request.staffFulfilmentNote != null) ...[
-                const SizedBox(height: TabangSpace.sm),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(TabangSpace.sm),
-                  decoration: BoxDecoration(
-                    color: dialogContext.infoBg,
-                    borderRadius: BorderRadius.circular(TabangRadius.xs),
+                )
+                .toSet();
+            final reviewedDocuments = request.documents
+                .where(
+                  (document) => reviewedDocumentKeys.contains(
+                    documentReviewKey(document),
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        size: 15,
-                        color: dialogContext.isDark
-                            ? TabangColors.infoOnDark
-                            : TabangColors.info,
+                )
+                .toList(growable: false);
+            final packetFields = bloodRequestReviewPacketFields(
+              request,
+              requester: requester,
+              documents: reviewedDocuments,
+              reviewedDocumentKinds: reviewedKinds,
+            );
+            final missingPacketFields =
+                missingRequiredTabangPdfFields(packetFields);
+            final packetReady = missingPacketFields.isEmpty;
+            final missingItems = missingPacketFields.map((field) {
+              const documentPrefix = 'Required document: ';
+              if (field.startsWith(documentPrefix)) {
+                final kind = field.substring(documentPrefix.length);
+                final attachmentExists = request.documents.any(
+                  (document) => document.kind == kind && document.hasPreview,
+                );
+                return attachmentExists
+                    ? 'Review and confirm $kind'
+                    : 'Attach $kind';
+              }
+              return field;
+            }).toList(growable: false);
+
+            Future<void> openRequestPdf() async {
+              final fields = [
+                ...packetFields,
+                TabangPdfField(
+                  'Further action required',
+                  missingItems.isEmpty ? 'None' : missingItems.join('; '),
+                  requiredForExport: false,
+                ),
+                TabangPdfField(
+                  'Chapter document review',
+                  packetReady
+                      ? 'All required documents reviewed and confirmed'
+                      : '${reviewedKinds.length} of '
+                            '${RequestDocuments.required.length} required '
+                            'documents reviewed and confirmed',
+                  requiredForExport: false,
+                ),
+              ];
+
+              if (!packetReady) {
+                Navigator.of(dialogContext).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TabangPdfPreviewPage(
+                      title: 'Blood request preview',
+                      buildBytes: () => buildTabangFormPdfBytes(
+                        title: 'Blood request record',
+                        subtitle:
+                            'Request ${request.id} · Staff copy · Preview only',
+                        fields: fields,
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          request.staffFulfilmentNote!,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.45,
-                            color: dialogContext.textColor,
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
-              if (request.reviewNote != null &&
-                  request.reviewNote!.trim().isNotEmpty)
-                Text('Review note: ${request.reviewNote}'),
-              if (request.note != null && request.note!.trim().isNotEmpty)
-                Text('Note: ${request.note}'),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              final requester = _userById(request.requesterId);
-              if (requester != null) {
-                showUserRecordDialog(
-                  dialogContext,
-                  requester,
-                  allowPdfExport: canPrintMemberDocuments(widget.user.role),
+                );
+                return;
+              }
+
+              try {
+                await printTabangFormPdf(
+                  title: 'Blood request record',
+                  subtitle: 'Request ${request.id} · Staff copy',
+                  fileName: 'tabang-blood-request.pdf',
+                  fields: fields,
+                );
+              } catch (error) {
+                if (!dialogContext.mounted) return;
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  TabangSnackBar(
+                    content: Text('Could not prepare the request PDF: $error'),
+                  ),
                 );
               }
-            },
-            child: const Text('Requester details'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-          if (widget.user.role.canFulfillRequests && request.canBeRejected) ...[
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                _reject(context, request);
-              },
-              child: const Text('Reject'),
-            ),
-            if (request.isAwaitingReview)
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  _verify(context, request);
-                },
-                child: const Text('Verify'),
-              )
-            else if (request.canBeFulfilled)
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  _fulfil(context, request);
-                },
-                child: const Text('Mark fulfilled'),
+            }
+
+            return AlertDialog(
+              title: Text('Request ${request.id}'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Patient: ${request.patientAlias}'),
+                      Text(
+                        'Need: ${request.bloodType.label} · '
+                        '${request.component.label} · ${request.unitsNeeded} unit(s)',
+                      ),
+                      Text(
+                        'Urgency: ${request.urgency.label} · ${request.urgency.detail}',
+                      ),
+                      Text('Status: ${request.status.label}'),
+                      Text(
+                        'Responses: $selectedCount selected · '
+                        '${responders.length} response(s)',
+                      ),
+                      Text('Hospital: ${request.hospital}'),
+                      Text('Barangay: ${request.barangay}'),
+                      Text('Source: ${request.source.label}'),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 4,
+                          runSpacing: 2,
+                          children: [
+                            const Text('Requested by'),
+                            UserMention(userId: request.requesterId),
+                            if (responders.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              const Text('· Responders:'),
+                              for (final response in responders)
+                                UserMention(
+                                  userId: response.donorId,
+                                  fallback: response.donorAlias,
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (request.scheduledFor != null)
+                        Text(
+                          'Booked slot: ${formatDateTime(request.scheduledFor!)}',
+                        ),
+                      if (request.documents.isNotEmpty) ...[
+                        const SizedBox(height: TabangSpace.sm),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Documents',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: dialogContext.textColor,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${reviewedKinds.length}/${RequestDocuments.required.length} reviewed',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: packetReady
+                                    ? TabangColors.success
+                                    : dialogContext.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        RequestDocumentList(
+                          documents: request.documents,
+                          currentUser: widget.user,
+                          dense: true,
+                          isDocumentReviewed: (document) =>
+                              reviewedDocumentKeys.contains(
+                                documentReviewKey(document),
+                              ),
+                          onReviewChanged: (document, reviewed) {
+                            setDialogState(() {
+                              final key = documentReviewKey(document);
+                              if (reviewed) {
+                                reviewedDocumentKeys.add(key);
+                              } else {
+                                reviewedDocumentKeys.remove(key);
+                              }
+                            });
+                          },
+                        ),
+                      ],
+                      if (!packetReady) ...[
+                        const SizedBox(height: TabangSpace.sm),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(TabangSpace.sm),
+                          decoration: BoxDecoration(
+                            color: dialogContext.surfaceAlt,
+                            borderRadius: BorderRadius.circular(TabangRadius.xs),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'PDF preview only — still needed',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: dialogContext.textColor,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              for (final item in missingItems)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: Text(
+                                    '• $item',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: dialogContext.textMuted,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (request.assignedUnitIds.isNotEmpty)
+                        Text('Held units: ${request.assignedUnitIds.join(', ')}'),
+                      if (request.staffFulfilmentNote != null) ...[
+                        const SizedBox(height: TabangSpace.sm),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(TabangSpace.sm),
+                          decoration: BoxDecoration(
+                            color: dialogContext.infoBg,
+                            borderRadius: BorderRadius.circular(TabangRadius.xs),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.info_outline,
+                                size: 15,
+                                color: dialogContext.isDark
+                                    ? TabangColors.infoOnDark
+                                    : TabangColors.info,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  request.staffFulfilmentNote!,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    height: 1.45,
+                                    color: dialogContext.textColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (request.reviewNote != null &&
+                          request.reviewNote!.trim().isNotEmpty)
+                        Text('Review note: ${request.reviewNote}'),
+                      if (request.note != null && request.note!.trim().isNotEmpty)
+                        Text('Note: ${request.note}'),
+                    ],
+                  ),
+                ),
               ),
-          ],
-        ],
-      ),
+              actions: [
+                Tooltip(
+                  message: packetReady
+                      ? 'All required request details and documents are confirmed.'
+                      : 'Preview only. Still needed: ${missingItems.join(', ')}.',
+                  child: TextButton.icon(
+                    onPressed: openRequestPdf,
+                    icon: Icon(
+                      packetReady
+                          ? Icons.picture_as_pdf_outlined
+                          : Icons.visibility_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      packetReady ? 'Print / Save PDF' : 'Preview PDF',
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: requester == null
+                      ? null
+                      : () {
+                          showUserRecordDialog(
+                            dialogContext,
+                            requester,
+                            allowPdfExport:
+                                canPrintMemberDocuments(widget.user.role),
+                          );
+                        },
+                  icon: Icon(
+                    packetReady
+                        ? Icons.verified_outlined
+                        : Icons.pending_actions_outlined,
+                    size: 16,
+                    color: packetReady
+                        ? TabangColors.success
+                        : dialogContext.textMuted,
+                  ),
+                  label: const Text('Requester details'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close'),
+                ),
+                if (widget.user.role.canFulfillRequests &&
+                    request.canBeRejected) ...[
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialogContext);
+                      _reject(context, request);
+                    },
+                    child: const Text('Reject'),
+                  ),
+                  if (request.isAwaitingReview)
+                    FilledButton(
+                      onPressed: () {
+                        Navigator.pop(dialogContext);
+                        _verify(context, request);
+                      },
+                      child: const Text('Verify'),
+                    )
+                  else if (request.canBeFulfilled)
+                    FilledButton(
+                      onPressed: () {
+                        Navigator.pop(dialogContext);
+                        _fulfil(context, request);
+                      },
+                      child: const Text('Mark fulfilled'),
+                    ),
+                ],
+              ],
+            );
+          },
+        );
+      },
     );
   }
 

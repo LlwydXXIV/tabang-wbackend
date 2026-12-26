@@ -166,6 +166,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Home notification shortcut opens the notification action', (
+    tester,
+  ) async {
+    await usePhone(tester);
+    final user = repo.userById('USR-038')!;
+    var opened = false;
+
+    await tester.pumpWidget(
+      host(
+        DiscoverPage(
+          user: user,
+          unreadNotificationCount: 4,
+          onOpenNotifications: () => opened = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shortcut = find.byTooltip('Notifications · 4 unread');
+    expect(shortcut, findsOneWidget);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('empty live Home feed shows non-bookable preview data', (
     tester,
   ) async {
@@ -391,7 +417,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('collapsed sidebar keeps its icons centred in the rail', (
+  testWidgets('admin Home notification shortcut opens its action', (
+    tester,
+  ) async {
+    await usePhone(tester);
+    var opened = false;
+
+    await tester.pumpWidget(
+      host(
+        AdminOverviewPage(
+          unreadNotificationCount: 2,
+          onOpenNotifications: () => opened = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shortcut = find.byTooltip('Notifications · 2 unread');
+    expect(shortcut, findsOneWidget);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('slim sidebar keeps its icons centred without a pin', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 800);
@@ -406,6 +456,8 @@ void main() {
           user: repo.userById('USR-001')!,
           themeMode: ThemeMode.light,
           onThemeModeChanged: (_) {},
+          compactNav: true,
+          railPinned: false,
         ),
       ),
     );
@@ -413,72 +465,34 @@ void main() {
 
     expect(
       tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
-      236,
-      reason: 'a pinned full rail reserves its full width',
-    );
-
-    // Pinned by default at desktop width; unpin to reach the icon-only rail.
-    await tester.tap(find.byTooltip('Unpin sidebar'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
-    expect(
-      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
       74,
-      reason: 'an unpinned slim rail keeps only its narrow gutter',
+      reason: 'slim mode reserves only the icon rail width',
     );
+    expect(find.byTooltip('Pin sidebar'), findsNothing);
+    expect(find.byTooltip('Unpin sidebar'), findsNothing);
 
-    // The rail item and its icon must share a centre. The old build kept the
-    // selection accent bar in the collapsed layout, which pushed the icon (and
-    // the pill) off-centre. Blood Bank is used because the selected
-    // destination renders its filled icon variant.
     final itemRect = tester.getRect(find.byTooltip('Blood Bank'));
     final iconRect = tester.getRect(find.byIcon(Icons.inventory_2_outlined));
     expect((iconRect.center.dx - itemRect.center.dx).abs(), lessThan(1.5));
     expect((iconRect.center.dy - itemRect.center.dy).abs(), lessThan(1.5));
     expect(itemRect.width, lessThan(80));
-    expect(tester.takeException(), isNull);
 
-    // Hovering opens an unpinned rail as an overlay. Labels must wait until
-    // the actual animated width is large enough, and the page must retain its
-    // slim inset instead of being pushed by a temporary hover.
-    final pinControl = find.byTooltip('Pin sidebar');
+    // The desktop rail no longer expands on hover; the saved Settings mode
+    // controls its width, so the viewport inset remains stable.
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: tester.getCenter(pinControl));
+    await mouse.addPointer(location: const Offset(30, 120));
     addTearDown(mouse.removePointer);
-    await mouse.moveTo(tester.getCenter(pinControl));
-    await tester.pump(const Duration(milliseconds: 70));
-    expect(tester.takeException(), isNull);
+    await mouse.moveTo(const Offset(30, 120));
     await tester.pumpAndSettle();
-    expect(find.text('Digos City'), findsOneWidget);
+    expect(find.text('Digos City'), findsNothing);
     expect(
       tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
       74,
-      reason: 'hover expansion stays an overlay when the rail is not pinned',
     );
-    await mouse.moveTo(const Offset(500, 120));
-    await tester.pumpAndSettle();
-    expect(find.text('Digos City'), findsNothing);
-    expect(tester.takeException(), isNull);
-
-    // Collapsing the rail used to remove the only pin control with it, so an
-    // unpinned rail could never be pinned open again. The compact pin stays
-    // reachable under the logo.
-    expect(find.byTooltip('Pin sidebar'), findsOneWidget);
-    await tester.tap(find.byTooltip('Pin sidebar'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
-
-    expect(
-      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
-      236,
-      reason: 'repinning shifts the content beside the full rail',
-    );
-    expect(find.byTooltip('Unpin sidebar'), findsOneWidget);
-    // The branded header only renders once the rail has slid back open.
-    expect(find.text('Digos City'), findsOneWidget);
-    expect(find.byTooltip('Pin sidebar'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('admin rail can be pinned open again from the collapsed state', (
+  testWidgets('admin sidebar follows Settings width without a pin', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 800);
@@ -493,6 +507,32 @@ void main() {
           user: repo.userById('USR-011')!,
           themeMode: ThemeMode.light,
           onThemeModeChanged: (_) {},
+          compactNav: true,
+          railPinned: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getRect(find.byKey(const ValueKey('adminShellPageViewport'))).left,
+      68,
+      reason: 'slim admin mode reserves only the icon rail width',
+    );
+    expect(find.byTooltip('Pin sidebar'), findsNothing);
+    expect(find.byTooltip('Unpin sidebar'), findsNothing);
+
+    // Switching the root preference to extended updates the shell without a
+    // sidebar pin interaction.
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TabangTheme.light,
+        home: AdminShell(
+          user: repo.userById('USR-011')!,
+          themeMode: ThemeMode.light,
+          onThemeModeChanged: (_) {},
+          compactNav: false,
+          railPinned: true,
         ),
       ),
     );
@@ -501,31 +541,15 @@ void main() {
     expect(
       tester.getRect(find.byKey(const ValueKey('adminShellPageViewport'))).left,
       232,
-      reason: 'a pinned full admin rail reserves its full width',
+      reason: 'extended admin mode reserves the full navigation rail',
     );
-
-    await tester.tap(find.byTooltip('Unpin sidebar'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
-    expect(
-      tester.getRect(find.byKey(const ValueKey('adminShellPageViewport'))).left,
-      68,
-      reason: 'an unpinned admin rail keeps only its slim width',
-    );
-    expect(find.byTooltip('Pin sidebar'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Pin sidebar'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
-    expect(
-      tester.getRect(find.byKey(const ValueKey('adminShellPageViewport'))).left,
-      232,
-      reason: 'repinning shifts admin content beside the full rail',
-    );
-    expect(find.byTooltip('Unpin sidebar'), findsOneWidget);
     expect(find.text('Chapter console'), findsOneWidget);
+    expect(find.byTooltip('Pin sidebar'), findsNothing);
+    expect(find.byTooltip('Unpin sidebar'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('staff phone bar fits now that Moderation moved into Users', (
+  testWidgets('staff phone navigation fits without a notifications tab', (
     tester,
   ) async {
     await usePhone(tester);
@@ -541,9 +565,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Four destinations fit a phone, so the bar needs no scroll indicator; the
-    // moderation queue is reached from inside Users instead.
+    // Removing Notifications leaves four destinations, which fit at phone
+    // width without requiring a horizontal scrollbar.
     expect(find.byKey(const ValueKey('adminPhoneNavScrollbar')), findsNothing);
+    expect(find.text('Overview'), findsWidgets);
+    expect(find.text('Operations'), findsWidgets);
+    expect(find.text('Messages'), findsWidgets);
     expect(find.text('Users'), findsWidgets);
     expect(find.text('Moderation'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -765,57 +792,25 @@ void main() {
       );
     }
 
-    // The rail pin lives in the sidebar; Settings only carries the slim
-    // switch, so there is no disabled control to click on.
     expect(switchFor('Slim navigation rails').value, isFalse);
-    expect(find.text('Keep the sidebar pinned open'), findsNothing);
-    expect(find.text('slim=off pin=on'), findsOneWidget);
+    expect(switchFor('Keep sidebar extended').value, isTrue);
+    expect(find.text('slim=off extended=on'), findsOneWidget);
 
     await tester.tap(find.text('Slim navigation rails'));
     await tester.pumpAndSettle();
     expect(switchFor('Slim navigation rails').value, isTrue);
-    // Enabling slim rails unpins the sidebar so the two controls agree.
-    expect(find.text('slim=on pin=off'), findsOneWidget);
+    expect(switchFor('Keep sidebar extended').value, isFalse);
+    expect(find.text('slim=on extended=off'), findsOneWidget);
 
-    await tester.tap(find.text('Slim navigation rails'));
+    await tester.tap(find.text('Keep sidebar extended'));
     await tester.pumpAndSettle();
     expect(switchFor('Slim navigation rails').value, isFalse);
-    // The rail stays unpinned until the sidebar pin is used.
-    expect(find.text('slim=off pin=off'), findsOneWidget);
+    expect(switchFor('Keep sidebar extended').value, isTrue);
+    expect(find.text('slim=off extended=on'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sidebar pin reopens the rail from slim mode', (tester) async {
-    tester.view.physicalSize = const Size(1200, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: TabangTheme.light,
-        home: _ShellHost(user: repo.userById('USR-001')!),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // Slim rails on, sidebar unpinned: icon-only rail, pin still reachable.
-    expect(
-      tester.getRect(find.byKey(const ValueKey('donorShellPageViewport'))).left,
-      74,
-      reason: 'slim mode never reserves the expanded rail width',
-    );
-    expect(find.byTooltip('Pin sidebar'), findsOneWidget);
-    expect(find.text('Digos City'), findsNothing);
-
-    await tester.tap(find.byTooltip('Pin sidebar'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 400));
-
-    // Pinning exits slim, so the rail slides open with its labels.
-    expect(find.text('Digos City'), findsOneWidget);
-    expect(find.byTooltip('Unpin sidebar'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('offline status notice fades after ten seconds', (
+  testWidgets('offline status banner remains visible while disconnected', (
     tester,
   ) async {
     final offline = OfflineSyncService.instance;
@@ -860,8 +855,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 320));
     expect(
       tester.getSize(notice).height,
-      0,
-      reason: 'the notice should fade out and release its layout space',
+      greaterThan(0),
+      reason: 'the offline warning remains visible until the connection returns',
     );
     expect(tester.takeException(), isNull);
   });
@@ -956,7 +951,7 @@ class _SettingsHostState extends State<_SettingsHost> {
     return Column(
       children: [
         Text(
-          'slim=${compactNav ? 'on' : 'off'} pin=${railPinned ? 'on' : 'off'}',
+          'slim=${compactNav ? 'on' : 'off'} extended=${railPinned ? 'on' : 'off'}',
         ),
         Expanded(
           child: SettingsPage(
@@ -970,36 +965,6 @@ class _SettingsHostState extends State<_SettingsHost> {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Root-like owner for a real shell, so the sidebar pin can be exercised the
-/// way the app wires it: compactNav and railPinned shared with one owner.
-class _ShellHost extends StatefulWidget {
-  const _ShellHost({required this.user});
-
-  final AppUser user;
-
-  @override
-  State<_ShellHost> createState() => _ShellHostState();
-}
-
-class _ShellHostState extends State<_ShellHost> {
-  ThemeMode theme = ThemeMode.light;
-  bool compactNav = true;
-  bool railPinned = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return DonorShell(
-      user: widget.user,
-      themeMode: theme,
-      onThemeModeChanged: (value) => setState(() => theme = value),
-      compactNav: compactNav,
-      onCompactNavChanged: (value) => setState(() => compactNav = value),
-      railPinned: railPinned,
-      onRailPinnedChanged: (value) => setState(() => railPinned = value),
     );
   }
 }

@@ -19,6 +19,66 @@
   <title>TABANG</title>
   <link rel="manifest" href="manifest.json">
 
+  <!--
+    Supabase Flutter v2 opens a same-origin BroadcastChannel for auth events
+    even when persistSession is false. Namespace BroadcastChannels by this
+    browsing context so signing in/out in one localhost tab never changes
+    another tab. window.name survives a reload, while each new tab gets its
+    own identifier.
+  -->
+  <script>
+    (function () {
+      const marker = 'tabang-authenticated-tab-v2:';
+      const navigationEntries = performance.getEntriesByType('navigation');
+      const isReload = navigationEntries.length > 0 &&
+        navigationEntries[0].type === 'reload';
+      const currentName = window.name || '';
+      const hasTabIdentity =
+        currentName.startsWith(marker) && currentName.length > marker.length;
+
+      // A real reload stays in this browser context. A duplicated/new tab has
+      // navigation type "navigate" even when the browser copied window.name
+      // and sessionStorage, so it gets a new identity and a clean auth session.
+      if (!isReload || !hasTabIdentity) {
+        const tabId = window.crypto && typeof window.crypto.randomUUID === 'function'
+          ? window.crypto.randomUUID()
+          : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+        window.name = marker + tabId;
+
+        if (!isReload) {
+          try {
+            window.sessionStorage.removeItem('sb-wjmjicuoeazjpjjkrnmt-auth-token');
+            window.sessionStorage.removeItem('tabang.auth-refresh-token.v1');
+            const navigationKeys = [];
+            for (let index = 0; index < window.sessionStorage.length; index++) {
+              const key = window.sessionStorage.key(index);
+              if (key && key.startsWith('tabang.navigation.')) {
+                navigationKeys.push(key);
+              }
+            }
+            navigationKeys.forEach((key) => window.sessionStorage.removeItem(key));
+          } catch (error) {
+            console.warn('TABANG could not clear a copied tab session:', error);
+          }
+        }
+      }
+
+      const NativeBroadcastChannel = window.BroadcastChannel;
+      if (typeof NativeBroadcastChannel === 'function') {
+        try {
+          const tabId = window.name.slice(marker.length);
+          window.BroadcastChannel = class TabangTabBroadcastChannel extends NativeBroadcastChannel {
+            constructor(channelName) {
+              super(String(channelName) + ':tabang-tab:' + tabId);
+            }
+          };
+        } catch (error) {
+          console.warn('TABANG could not isolate browser broadcast channels:', error);
+        }
+      }
+    })();
+  </script>
+
   <!-- No mapping SDK or API key. The base map uses keyless OSM raster tiles;
        the barangay geometry, labels and pins are drawn locally on a Flutter
        canvas, so the city still renders offline. -->

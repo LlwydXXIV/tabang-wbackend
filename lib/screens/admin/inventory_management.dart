@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
+import '../../core/document_permissions.dart';
 import '../../core/models.dart';
 import '../../core/pdf_export.dart';
 import '../../core/repository.dart';
@@ -292,7 +293,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       if (!mounted) return;
       final raw = error.toString();
       final message = raw.contains('unit_expired')
-          ? 'Expired stock cannot be dispatched or returned to Available. Quarantined status remains available for review.'
+          ? 'Expired blood units are locked and cannot be edited or reclassified.'
           : raw.contains('release_reservation_first')
           ? 'Release this unit reservation before changing its status.'
           : raw.contains('staff_only')
@@ -499,9 +500,6 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
 
   Widget _buildUnitsTab(BuildContext context) {
     final units = _units;
-    final allUnits = AppRepository.isLive
-        ? (widget.liveUnits ?? const <BloodUnit>[])
-        : _repo.units;
     final now = DateTime.now();
 
     return Column(
@@ -624,7 +622,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   Widget _buildUnitCard(BuildContext context, BloodUnit unit, DateTime now) {
     final days = unit.daysUntilExpiry(now);
     final effective = unit.effectiveStatus(now);
-    final expiring = days >= 0 && days <= 5 && unit.isUsableAt(now);
+    final expired = effective == UnitStatus.expired;
+    final expiring = !expired && days >= 0 && days <= 5 && unit.isUsableAt(now);
     final holder = unit.reservedBy == null
         ? null
         : _userById(unit.reservedBy);
@@ -634,35 +633,44 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
         ? 0.0
         : (remaining.inMinutes / total.inMinutes).clamp(0.0, 1.0).toDouble();
 
-    final menu = PopupMenuButton<UnitStatus>(
-      tooltip: unit.reservedBy == null
-          ? 'Change status'
-          : 'Release the reservation before changing status',
-      icon: Icon(Icons.more_horiz, size: 18, color: context.textMuted),
-      onSelected: unit.reservedBy == null
-          ? (status) => _changeUnitStatus(unit, status)
-          : null,
-      itemBuilder: (context) => UnitStatus.values
-          .where(
-            (s) =>
-                s != effective &&
-                s != UnitStatus.reserved &&
-                s != UnitStatus.expired &&
-                !(s == UnitStatus.available && unit.isExpiredAt(now)) &&
-                !(s == UnitStatus.dispatched &&
-                    (effective == UnitStatus.expired || unit.isExpiredAt(now))),
-          )
-          .map(
-            (s) => PopupMenuItem(
-              value: s,
-              child: Text(
-                'Mark ${s.label.toLowerCase()}',
-                style: const TextStyle(fontSize: 13),
-              ),
+    final menu = expired
+        ? const Tooltip(
+            message: 'Expired units are locked and cannot be edited',
+            child: Icon(
+              Icons.event_busy_outlined,
+              size: 18,
+              color: TabangColors.danger,
             ),
           )
-          .toList(),
-    );
+        : PopupMenuButton<UnitStatus>(
+            tooltip: unit.reservedBy == null
+                ? 'Change status'
+                : 'Release the reservation before changing status',
+            icon: Icon(Icons.more_horiz, size: 18, color: context.textMuted),
+            onSelected: unit.reservedBy == null
+                ? (status) => _changeUnitStatus(unit, status)
+                : null,
+            itemBuilder: (context) => UnitStatus.values
+                .where(
+                  (s) =>
+                      s != effective &&
+                      s != UnitStatus.reserved &&
+                      s != UnitStatus.expired &&
+                      !(s == UnitStatus.available && unit.isExpiredAt(now)) &&
+                      !(s == UnitStatus.dispatched &&
+                          (effective == UnitStatus.expired || unit.isExpiredAt(now))),
+                )
+                .map(
+                  (s) => PopupMenuItem(
+                    value: s,
+                    child: Text(
+                      'Mark ${s.label.toLowerCase()}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                )
+                .toList(),
+          );
 
     return SurfaceCard(
       onTap: () => _showUnitDetails(context, unit, now),
@@ -726,7 +734,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                 context,
                 Icons.schedule,
                 unit.timeLeft(now),
-                color: expiring ? TabangColors.danger : null,
+                color: expired || expiring ? TabangColors.danger : null,
               ),
             ],
           ),
@@ -767,7 +775,9 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           ProportionBar(
             value: remainingFraction,
             max: 1,
-            color: expiring ? TabangColors.danger : TabangColors.success,
+            color: expired || expiring
+                ? TabangColors.danger
+                : TabangColors.success,
           ),
         ],
       ),
@@ -794,6 +804,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
   }
 
   void _showUnitDetails(BuildContext context, BloodUnit unit, DateTime now) {
+    final expired = unit.isExpiredAt(now);
     final effective = unit.effectiveStatus(now);
     final holder = unit.reservedBy == null
         ? null
@@ -867,7 +878,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
             ),
           ),
           if (widget.currentUser.role.canManageInventory &&
-              unit.reservedBy != null)
+              unit.reservedBy != null &&
+              !expired)
             TextButton(
               onPressed: () async {
                 try {
@@ -893,7 +905,8 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               child: const Text('Release to stock'),
             ),
           if (widget.currentUser.role.canManageInventory &&
-              unit.reservedBy == null)
+              unit.reservedBy == null &&
+              !expired)
             TextButton(
               onPressed: () async {
                 try {
@@ -1263,7 +1276,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
-          final documentKey = (RequestDocument document) =>
+          String documentKey(RequestDocument document) =>
               '${document.kind}::${document.fileName}';
           final detailFields = isBookedSlotDetail
               ? bookedSlotDetailPdfFields(
@@ -1630,7 +1643,9 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
           ),
         ),
         actions: [
-          if (canPrintMemberDocuments(widget.currentUser.role))
+          if (canPrintMemberDocuments(widget.currentUser.role) &&
+              request.status != RequestStatus.rejected &&
+              request.status != RequestStatus.cancelled)
             TextButton.icon(
               onPressed: () {
                 Navigator.pop(dialogContext);
@@ -1702,6 +1717,15 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               },
               child: const Text('Reject'),
             ),
+          if (canAct && request.status == RequestStatus.rejected)
+            OutlinedButton.icon(
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+                await _restoreRejectedRequest(context, request);
+              },
+              icon: const Icon(Icons.undo, size: 16),
+              label: const Text('Unreject / restore slot'),
+            ),
           if (canAct && request.isAwaitingReview)
             FilledButton(
               onPressed: () {
@@ -1767,7 +1791,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     DropdownButtonFormField<BloodType>(
-                      value: bloodType,
+                      initialValue: bloodType,
                       decoration: const InputDecoration(labelText: 'Blood type'),
                       items: BloodType.values
                           .map((value) => DropdownMenuItem(
@@ -1785,7 +1809,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     DropdownButtonFormField<BloodComponent>(
-                      value: component,
+                      initialValue: component,
                       decoration: const InputDecoration(labelText: 'Blood component'),
                       items: BloodComponent.values
                           .map((value) => DropdownMenuItem(
@@ -1822,7 +1846,7 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
                     ),
                     const SizedBox(height: TabangSpace.sm),
                     DropdownButtonFormField<RequestUrgency>(
-                      value: urgency,
+                      initialValue: urgency,
                       decoration: const InputDecoration(labelText: 'Urgency'),
                       items: RequestUrgency.values
                           .map((value) => DropdownMenuItem(
@@ -2556,6 +2580,17 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
               ),
             ],
           ),
+          if (canAct && rejected) ...[
+            const SizedBox(height: TabangSpace.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _restoreRejectedRequest(context, request),
+                icon: const Icon(Icons.undo, size: 15),
+                label: const Text('Unreject / restore slot'),
+              ),
+            ),
+          ],
           if (canAct && !rejected && !cancelled) ...[
             const SizedBox(height: TabangSpace.sm),
             Align(
@@ -2590,6 +2625,60 @@ class _InventoryManagementPageState extends State<InventoryManagementPage> {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  /// Restores a rejected request to the review queue. A rejected slot remains
+  /// read-only until this explicit staff/admin action succeeds.
+  Future<void> _restoreRejectedRequest(
+    BuildContext context,
+    BloodRequest request,
+  ) async {
+    if (request.status != RequestStatus.rejected ||
+        !widget.currentUser.role.canFulfillRequests) {
+      return;
+    }
+
+    final confirmed = await confirmAction(
+      context,
+      title: 'Restore rejected request?',
+      message:
+          'This returns the request to the chapter review queue, makes its information editable again, and notifies the requester.',
+      confirmLabel: 'Restore request',
+    );
+    if (!confirmed || !context.mounted) return;
+
+    var restored = false;
+    try {
+      if (AppRepository.isLive) {
+        restored = await AppRepository.supabase!.undoRejectRequest(
+          request.id,
+          actorId: widget.currentUser.id,
+        );
+        if (restored) await widget.onRequestChanged?.call();
+      } else {
+        restored = _repo.undoRejectRequest(
+          request.id,
+          actorId: widget.currentUser.id,
+        );
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text('Could not restore the rejected slot: $error')),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      TabangSnackBar(
+        content: Text(
+          restored
+              ? 'Request ${request.id} restored to the review queue. Editing is available again.'
+              : 'Request ${request.id} could not be restored.',
+        ),
       ),
     );
   }
