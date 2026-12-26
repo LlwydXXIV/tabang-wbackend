@@ -34,6 +34,32 @@ import 'public_table_change_hub.dart';
 import 'enum_maps.dart';
 import 'row_mappers.dart';
 
+/// Resolves the OAuth return location for the TABANG web deployments.
+///
+/// Supabase must allow both web URLs in Authentication → URL Configuration.
+/// Local development always returns to localhost:5000, while the deployed
+/// Cloudflare Pages preview returns to its own site instead of the Site URL.
+String tabangGoogleOAuthRedirect({
+  required bool isWeb,
+  Uri? currentUri,
+}) {
+  if (!isWeb) return 'ph.edu.cjc.tabang://login-callback';
+
+  final uri = currentUri ?? Uri.base;
+  final host = uri.host.toLowerCase();
+
+  if (host == 'localhost' || host == '127.0.0.1') {
+    return 'http://localhost:5000/';
+  }
+  if (host == '9ffeae78.tabang-wbackend.pages.dev') {
+    return 'https://9ffeae78.tabang-wbackend.pages.dev/';
+  }
+
+  // Support other preview URLs and future production domains without sending
+  // them to a hard-coded development host.
+  return '${uri.origin}/';
+}
+
 /// One-method seam over `client.rpc(...)`. The default implementation calls
 /// PostgREST; tests pass a fake that records calls.
 abstract class RpcExecutor {
@@ -433,12 +459,10 @@ class SupabaseRepository {
   }
 
   Future<void> signInWithGoogle() async {
-    // Web sign-in returns to the same origin that started OAuth, which keeps
-    // localhost, preview deployments and production on their own TABANG host.
-    // Add each permitted origin to Supabase Auth's Redirect URLs allowlist.
-    final redirectTo = kIsWeb
-        ? Uri.base.origin
-        : 'ph.edu.cjc.tabang://login-callback';
+    final redirectTo = tabangGoogleOAuthRedirect(
+      isWeb: kIsWeb,
+      currentUri: kIsWeb ? Uri.base : null,
+    );
     final launched = await auth.signInWithOAuth(
       OAuthProvider.google,
       redirectTo: redirectTo,
