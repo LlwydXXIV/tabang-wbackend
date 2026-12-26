@@ -1810,6 +1810,23 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
     super.dispose();
   }
 
+  /// Map feature names and dropdown labels can use different aliases.
+  /// Always return the exact option label so the form validator and selected
+  /// dropdown value agree after a pin is placed.
+  String? _barangayOption(String? value) {
+    final raw = value?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final canonical = DigosBarangays.canonical(raw) ?? raw;
+    for (final option in DigosBarangays.all) {
+      final optionCanonical = DigosBarangays.canonical(option) ?? option;
+      if (option == canonical ||
+          optionCanonical.toLowerCase() == canonical.toLowerCase()) {
+        return option;
+      }
+    }
+    return null;
+  }
+
   /// Opens the map picker; a chosen point fills [_pin] and, when it lands
   /// inside a barangay, auto-detects [_barangay].
   Future<void> _pickLocation() async {
@@ -1818,12 +1835,13 @@ class _AddDriveDialogState extends State<_AddDriveDialog> {
       builder: (context) => _LocationPickerDialog(initial: _pin),
     );
     if (result == null) return;
+    final detected = _barangayOption(result.barangay) ??
+        _barangayOption(DigosVectorMap.barangayAt(result.point));
     setState(() {
       _pin = result.point;
-      // Replace the previous barangay with the detected one for this exact
-      // pin. If the tap falls outside Digos polygons, clear the old value
-      // instead of leaving a stale barangay behind.
-      _barangay = result.barangay ?? DigosVectorMap.barangayAt(result.point);
+      // Keep the value identical to one of the dropdown's options; this also
+      // resets the keyed FormField so validation no longer sees a stale null.
+      _barangay = detected;
     });
   }
 
