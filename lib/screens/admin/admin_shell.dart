@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
@@ -843,8 +844,6 @@ class _AdminShellState extends State<AdminShell> {
                   selectedIndex: _index,
                   railExpanded: railExpanded,
                   expanded: showLabels,
-                  showPinControl: wide,
-                  pinned: _pinned,
                   onSlideEnd: () {
                     if (!mounted) return;
                     if (_railSettled != railExpanded) {
@@ -855,20 +854,6 @@ class _AdminShellState extends State<AdminShell> {
                   onOpenProfile: _openProfile,
                   onOpenSettings: _openSettings,
                   onOpenHelp: _openHelp,
-                  onTogglePin: () {
-                    final wasSlim = widget.compactNav;
-                    setState(() {
-                      final wasExpanded = wide && !wasSlim && _pinned;
-                      _pinned = !_pinned;
-                      final willExpand = wide && !wasSlim && _pinned;
-                      _railSettled = willExpand == wasExpanded;
-                    });
-                    widget.onRailPinnedChanged?.call(_pinned);
-                    if (_pinned && wasSlim) {
-                      widget.onCompactNavChanged?.call(false);
-                      setState(() => _railSettled = false);
-                    }
-                  },
                 ),
               ),
             ),
@@ -1104,14 +1089,11 @@ class _AdminSidebar extends StatelessWidget {
     required this.selectedIndex,
     required this.railExpanded,
     required this.expanded,
-    required this.showPinControl,
-    required this.pinned,
     required this.onSlideEnd,
     required this.onSelect,
     required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onOpenHelp,
-    required this.onTogglePin,
   });
 
   final AppUser user;
@@ -1129,13 +1111,8 @@ class _AdminSidebar extends StatelessWidget {
   /// Labels are laid out only once the slide has finished.
   final bool expanded;
 
-  /// Pin control for the wide rail. Pressing it exits slim rails, so the
-  /// full labelled rail can always be reopened from the collapsed state.
-  final bool showPinControl;
-  final bool pinned;
   final VoidCallback onSlideEnd;
   final ValueChanged<int> onSelect;
-  final VoidCallback onTogglePin;
 
   @override
   Widget build(BuildContext context) {
@@ -1210,34 +1187,10 @@ class _AdminSidebar extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (showPinControl)
-                    IconButton(
-                      tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-                      icon: Icon(
-                        pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                        size: 15,
-                        color: Colors.white70,
-                      ),
-                      onPressed: onTogglePin,
-                    ),
                 ],
               ],
             ),
           ),
-          // Keep the pin reachable after the rail collapses. Previously the
-          // control only existed in the expanded brand row, so an unpinned
-          // rail could not be pinned open again without hovering.
-          if (!contentExpanded && showPinControl)
-            IconButton(
-              tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                size: 16,
-                color: Colors.white70,
-              ),
-              onPressed: onTogglePin,
-            ),
           const SizedBox(height: TabangSpace.sm),
           Expanded(
             child: ListView.builder(
