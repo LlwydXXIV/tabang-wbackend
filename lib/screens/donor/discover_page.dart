@@ -259,7 +259,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                 tooltip: widget.unreadNotificationCount > 0
                     ? 'Notifications · $widget.unreadNotificationCount unread'
                     : 'Notifications',
-                onPressed: onOpenNotifications,
+                onPressed: widget.onOpenNotifications,
                 icon: Badge(
                   isLabelVisible: widget.unreadNotificationCount > 0,
                   backgroundColor: TabangColors.crimson,
