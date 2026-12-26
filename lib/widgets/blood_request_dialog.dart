@@ -922,8 +922,8 @@ Future<void> showBloodRequestDialog(
   noteController.dispose();
 }
 
-/// Lets the owner correct request details while the request is awaiting
-/// chapter review. Existing uploaded medical documents remain attached.
+/// Lets the owner correct request details and attachments while the request
+/// is awaiting chapter review. Rejected and staff-reviewed requests are locked.
 Future<bool> showEditBloodRequestDialog(
   BuildContext context,
   AppUser user,
