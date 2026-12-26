@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_repo.dart';
@@ -876,8 +877,6 @@ class _DonorShellState extends State<DonorShell> {
                     railExpanded: railExpanded,
                     expanded: showLabels,
                     wide: wide,
-                    showPinControl: wide,
-                    pinned: _pinned,
                     onSlideEnd: () {
                       if (!mounted) return;
                       if (_railSettled != railExpanded) {
@@ -888,20 +887,6 @@ class _DonorShellState extends State<DonorShell> {
                     onOpenProfile: _openProfile,
                     onOpenSettings: _openSettings,
                     onOpenHelp: _openHelp,
-                    onTogglePin: () {
-                      final wasSlim = widget.compactNav;
-                      setState(() {
-                        final wasExpanded = wide && !wasSlim && _pinned;
-                        _pinned = !_pinned;
-                        final willExpand = wide && !wasSlim && _pinned;
-                        _railSettled = willExpand == wasExpanded;
-                      });
-                      widget.onRailPinnedChanged?.call(_pinned);
-                      if (_pinned && wasSlim) {
-                        widget.onCompactNavChanged?.call(false);
-                        setState(() => _railSettled = false);
-                      }
-                    },
                     onToggleExpand: null,
                   ),
                 ),
@@ -1108,14 +1093,11 @@ class _Sidebar extends StatelessWidget {
     required this.railExpanded,
     required this.expanded,
     required this.wide,
-    required this.showPinControl,
-    required this.pinned,
     required this.onSlideEnd,
     required this.onSelect,
     required this.onOpenProfile,
     required this.onOpenSettings,
     required this.onOpenHelp,
-    required this.onTogglePin,
     required this.onToggleExpand,
   });
 
@@ -1139,13 +1121,8 @@ class _Sidebar extends StatelessWidget {
   final bool expanded;
   final bool wide;
 
-  /// Pin control for the wide rail. Pressing it exits slim rails, so the
-  /// full labelled rail can always be reopened from the collapsed state.
-  final bool showPinControl;
-  final bool pinned;
   final VoidCallback onSlideEnd;
   final ValueChanged<int> onSelect;
-  final VoidCallback onTogglePin;
   final VoidCallback? onToggleExpand;
 
   @override
@@ -1168,21 +1145,6 @@ class _Sidebar extends StatelessWidget {
           return Column(
             children: [
               _buildBrand(context, expanded: contentExpanded),
-          // The pin is the only way back from an unpinned, collapsed rail.
-          // It used to live inside the expanded brand row, so collapsing the
-          // rail removed the control that could pin it open again. Keep a
-          // compact copy under the logo whenever the labels are hidden.
-          if (!contentExpanded && wide && showPinControl)
-            IconButton(
-              tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                size: 16,
-                color: pinned ? TabangColors.crimson : context.textMuted,
-              ),
-              onPressed: onTogglePin,
-            ),
           const SizedBox(height: TabangSpace.xs),
           Expanded(
             child: ListView.builder(
@@ -1250,18 +1212,7 @@ class _Sidebar extends StatelessWidget {
                 ],
               ),
             ),
-            if (wide && showPinControl)
-              IconButton(
-                tooltip: pinned ? 'Unpin sidebar' : 'Pin sidebar',
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                  size: 16,
-                  color: pinned ? TabangColors.crimson : context.textMuted,
-                ),
-                onPressed: onTogglePin,
-              )
-            else if (onToggleExpand != null)
+            if (onToggleExpand != null)
               IconButton(
                 tooltip: 'Collapse navigation',
                 visualDensity: VisualDensity.compact,
