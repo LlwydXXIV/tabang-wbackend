@@ -1010,8 +1010,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
               ? (requests.isEmpty
                     ? EmptyState(
                         art: TabangArt.requests,
-                        title: 'Nothing open',
-                        message: _selected == null
+                        title: _showRejectedRequests
+                            ? 'No rejected requests'
+                            : 'Nothing open',
+                        message: _showRejectedRequests
+                            ? 'Rejected requests that can be restored will appear here.'
+                            : _selected == null
                             ? 'No request needs staff action right now.'
                             : 'No request needs staff action in $_selected.',
                       )
@@ -1116,7 +1120,16 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
           ? () => _showRequestDetails(context, request)
           : null,
       actions: [
-        if (widget.user.role.canFulfillRequests) ...[
+        if (request.status == RequestStatus.rejected &&
+            widget.user.role.canFulfillRequests)
+          OutlinedButton.icon(
+            onPressed: () => _restoreRejectedRequest(context, request),
+            style: textStyle,
+            icon: const Icon(Icons.restore, size: 15),
+            label: const Text('Restore'),
+          ),
+        if (widget.user.role.canFulfillRequests &&
+            request.status != RequestStatus.rejected) ...[
           if (request.isAwaitingReview) ...[
             TextButton(
               onPressed: () => _reject(context, request),
@@ -1172,6 +1185,51 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   void _reject(BuildContext context, BloodRequest request) {
     showRejectRequestDialog(context, request, actor: widget.user);
+  }
+
+  Future<void> _restoreRejectedRequest(
+    BuildContext context,
+    BloodRequest request,
+  ) async {
+    if (!_liveMode || !widget.user.role.canFulfillRequests) return;
+    try {
+      final backend = AppRepository.supabase;
+      if (backend == null) {
+        throw StateError('The live request service is unavailable.');
+      }
+      final restored = await backend.undoRejectRequest(
+        request.id,
+        actorId: widget.user.id,
+      );
+      if (!restored) {
+        throw StateError('The rejected request was not restored.');
+      }
+      if (!mounted || !context.mounted) return;
+      setState(() => _showRejectedRequests = false);
+      if (widget.onRefresh != null) {
+        widget.onRefresh!();
+      } else {
+        await _loadLiveData();
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(
+          content: Text(
+            'Request ${request.legacyId ?? request.id} was restored to the review queue.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      final message = error.toString().toLowerCase().contains(
+            'request_rejected_read_only',
+          )
+          ? 'The rejected request is protected. Refresh the queue and try Restore again.'
+          : 'Could not restore the rejected request: $error';
+      ScaffoldMessenger.of(context).showSnackBar(
+        TabangSnackBar(content: Text(message)),
+      );
+    }
   }
 
   void _showRequestDetails(BuildContext context, BloodRequest request) {
