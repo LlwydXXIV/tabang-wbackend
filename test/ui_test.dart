@@ -57,9 +57,16 @@ bool _isDecodableImage(ByteData data) {
 class _MessagesDirectoryAuth extends Fake implements GoTrueClient {}
 
 class _MessagesDirectoryRpc implements RpcExecutor {
+  List<Map<String, dynamic>> response = const [];
+  final List<String> calls = [];
+
   @override
   Future<dynamic> call(String fn, {Map<String, dynamic>? params}) async {
-    throw StateError('Unexpected RPC in recipient-directory test: $fn');
+    calls.add(fn);
+    if (fn != 'chat_directory_for_current_user') {
+      throw StateError('Unexpected RPC in recipient-directory test: $fn');
+    }
+    return response;
   }
 }
 
@@ -853,19 +860,21 @@ void main() {
     tester,
   ) async {
     final reader = _MessagesDirectoryReader()
-      ..tables['chat_thread_members'] = const <Map<String, dynamic>>[]
-      ..tables['chat_directory_public'] = [
+      ..tables['chat_thread_members'] = const <Map<String, dynamic>>[];
+    final rpc = _MessagesDirectoryRpc()
+      ..response = [
         {
           'user_id': '11111111-1111-4111-8111-111111111111',
           'alias': 'donor0910',
           'role': 'donor',
           'barangay': null,
+          'photo_path': null,
         },
       ];
     await AppRepository.initializeSupabaseForTesting(
       SupabaseRepository(
         auth: _MessagesDirectoryAuth(),
-        rpc: _MessagesDirectoryRpc(),
+        rpc: rpc,
         reader: reader,
       ),
     );
@@ -896,7 +905,8 @@ void main() {
 
     expect(find.text('donor0910'), findsOneWidget);
     expect(find.text('Juan Dela Cruz'), findsNothing);
-    expect(reader.selectedTables, contains('chat_directory_public'));
+    expect(rpc.calls, contains('chat_directory_for_current_user'));
+    expect(reader.selectedTables, isNot(contains('chat_directory_public')));
     expect(reader.selectedTables, isNot(contains('profiles')));
 
     await tester.tap(find.text('Close'));
