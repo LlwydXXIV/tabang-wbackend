@@ -1265,7 +1265,9 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     bool dark, {
     required bool showLiveData,
   }) {
-    final donorCounts = showLiveData ? widget.donorCounts : const <String, int>{};
+    final donorCounts = showLiveData
+        ? widget.donorCounts
+        : const <String, int>{};
     final requestCounts = showLiveData ? widget.requestCounts : null;
     final selected = widget.selectedBarangay;
 
@@ -1288,12 +1290,14 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     _baseBarangayLayerCache = PolygonLayer(
       simplificationTolerance: 1.15,
       polygons: List<Polygon>.unmodifiable(
-        _features.map((feature) => _barangayPolygon(
-          feature,
-          dark,
-          null,
-          showLiveData: showLiveData,
-        )),
+        _features.map(
+          (feature) => _barangayPolygon(
+            feature,
+            dark,
+            null,
+            showLiveData: showLiveData,
+          ),
+        ),
       ),
     );
     return _baseBarangayLayerCache!;
