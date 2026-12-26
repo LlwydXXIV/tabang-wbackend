@@ -915,33 +915,3 @@ class _SettingsHostState extends State<_SettingsHost> {
     );
   }
 }
-
-/// Root-like owner for a real shell, so the sidebar pin can be exercised the
-/// way the app wires it: compactNav and railPinned shared with one owner.
-class _ShellHost extends StatefulWidget {
-  const _ShellHost({required this.user});
-
-  final AppUser user;
-
-  @override
-  State<_ShellHost> createState() => _ShellHostState();
-}
-
-class _ShellHostState extends State<_ShellHost> {
-  ThemeMode theme = ThemeMode.light;
-  bool compactNav = true;
-  bool railPinned = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return DonorShell(
-      user: widget.user,
-      themeMode: theme,
-      onThemeModeChanged: (value) => setState(() => theme = value),
-      compactNav: compactNav,
-      onCompactNavChanged: (value) => setState(() => compactNav = value),
-      railPinned: railPinned,
-      onRailPinnedChanged: (value) => setState(() => railPinned = value),
-    );
-  }
-}
