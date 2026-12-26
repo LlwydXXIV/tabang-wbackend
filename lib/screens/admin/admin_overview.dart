@@ -21,7 +21,12 @@ import '../../widgets/user_record_dialog.dart';
 /// by [TabangRepository.summary] and friends, so the numbers always agree with
 /// the tables on the other admin pages.
 class AdminOverviewPage extends StatefulWidget {
-  const AdminOverviewPage({super.key, this.user, this.onOpenInventory});
+  const AdminOverviewPage({
+    super.key,
+    this.user,
+    this.onOpenInventory,
+    this.onOpenNotifications,
+  });
 
   /// The signed-in staff/admin, used to show that account's capabilities.
   final AppUser? user;
@@ -29,6 +34,7 @@ class AdminOverviewPage extends StatefulWidget {
   /// Jumps to the Inventory & requests page; wired by [AdminShell] so the
   /// exception cards are a drill-through, not a dead end.
   final VoidCallback? onOpenInventory;
+  final VoidCallback? onOpenNotifications;
 
   @override
   State<AdminOverviewPage> createState() => _AdminOverviewPageState();
@@ -337,6 +343,11 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             title: 'Statistics',
             subtitle: 'Supply, donor engagement and barangay coverage for Digos City.',
             actions: [
+              IconButton(
+                tooltip: 'Notifications',
+                onPressed: widget.onOpenNotifications,
+                icon: const Icon(Icons.notifications_outlined),
+              ),
               IconButton(
                 tooltip: 'Refresh overview',
                 onPressed: refreshing ? null : _reloadOverview,
