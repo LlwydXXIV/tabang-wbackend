@@ -499,7 +499,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('staff phone bar fits now that Moderation moved into Users', (
+  testWidgets('staff phone navigation remains reachable by scrolling', (
     tester,
   ) async {
     await usePhone(tester);
