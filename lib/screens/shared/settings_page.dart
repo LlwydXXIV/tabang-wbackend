@@ -287,16 +287,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 'Follow your device appearance setting',
               ),
               const SizedBox(height: TabangSpace.md),
-              // The sidebar pin lives in the rail header; this switch only
-              // decides how the rail looks. Turning slim rails on also unpins
-              // the sidebar, so the two controls can never contradict each
-              // other, and pinning the sidebar turns slim rails back off.
+              // These account-level settings control the desktop rail.
+              // Slim mode takes priority; extended mode keeps labels visible.
               _switchRow(
                 context,
                 'Slim navigation rails',
-                'Hide the names under icons on the bottom bar, and keep the '
-                    'side rail at icon width. Pin the sidebar open with the '
-                    'pin in its header.',
+                'Keep the side rail at icon width and hide bottom-bar labels. Turn '
+                    'this off to show the full rail labels; enable the '
+                    'extended-sidebar setting to keep them visible.',
                 _compactNav,
                 (value) {
                   setState(() {
@@ -311,8 +309,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   TabangBreakpoints.navigationRail)
                 _switchRow(
                   context,
-                  'Keep sidebar expanded',
-                  'Keep the full navigation rail open instead of opening it on hover.',
+                  'Keep sidebar extended',
+                  'Keep the full navigation rail extended. When off, it expands only while you point at it.',
                   _railPinned,
                   (value) {
                     setState(() {
