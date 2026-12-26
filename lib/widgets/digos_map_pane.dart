@@ -30,7 +30,7 @@ class DigosMapPane extends StatefulWidget {
     required this.legend,
     required this.compact,
     this.requestCounts,
-        this.facilities = const [],
+    this.facilities = const [],
     this.title = 'Digos City Barangay Map',
     this.chips = const [],
     this.selectedSummary,
