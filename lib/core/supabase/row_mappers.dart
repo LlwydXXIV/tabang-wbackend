@@ -321,12 +321,9 @@ class RowMappers {
 
   // ------------------------------------------------------- RequestDocument
 
-  /// Row from `public.request_documents`.
-  ///
-  /// `bytes` is always null: the payload lives in Storage, addressed by
-  /// `storage_path`. The model has no `storagePath` field yet, so the path is
-  /// dropped here — a known gap, noted in the PR description, not silently
-  /// smuggled into `previewAsset`.
+  /// Maps the request document metadata row. The file bytes stay in
+  /// private Storage; callers download them only when they open the preview.
+  /// [id] and [storagePath] are retained for safe replacement and removal.
   static RequestDocument requestDocumentFromRow(Map<String, dynamic> row) {
     return RequestDocument(
       id: row['id'] as String?,
