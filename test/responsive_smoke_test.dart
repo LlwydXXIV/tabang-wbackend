@@ -166,6 +166,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Home notification shortcut opens the notification action', (
+    tester,
+  ) async {
+    await usePhone(tester);
+    final user = repo.userById('USR-038')!;
+    var opened = false;
+
+    await tester.pumpWidget(
+      host(
+        DiscoverPage(
+          user: user,
+          unreadNotificationCount: 4,
+          onOpenNotifications: () => opened = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shortcut = find.byTooltip('Notifications · 4 unread');
+    expect(shortcut, findsOneWidget);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('empty live Home feed shows non-bookable preview data', (
     tester,
   ) async {
@@ -388,6 +414,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Statistics'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('admin Home notification shortcut opens its action', (
+    tester,
+  ) async {
+    await usePhone(tester);
+    var opened = false;
+
+    await tester.pumpWidget(
+      host(
+        AdminOverviewPage(
+          unreadNotificationCount: 2,
+          onOpenNotifications: () => opened = true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final shortcut = find.byTooltip('Notifications · 2 unread');
+    expect(shortcut, findsOneWidget);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(opened, isTrue);
     expect(tester.takeException(), isNull);
   });
 
