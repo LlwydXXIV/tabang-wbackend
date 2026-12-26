@@ -663,37 +663,74 @@ class _RequestsPageState extends State<RequestsPage> {
                   const SizedBox(height: TabangSpace.lg),
 
                   if (_isDonor)
-                    SegmentedButton<_DonorRequestsTab>(
-                      segments: const [
-                        ButtonSegment(
-                          value: _DonorRequestsTab.serve,
-                          icon: Icon(Icons.campaign_outlined, size: 16),
-                          label: Text('Requests'),
+                    if (context.isPhone)
+                      TabangDropdown<_DonorRequestsTab>(
+                        initialValue: _donorTab,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Requests view',
+                          isDense: true,
                         ),
-                        ButtonSegment(
-                          value: _DonorRequestsTab.mine,
-                          icon: Icon(Icons.assignment_ind_outlined, size: 16),
-                          label: Text('Mine'),
-                        ),
-                        ButtonSegment(
-                          value: _DonorRequestsTab.donate,
-                          icon: Icon(
-                            Icons.volunteer_activism_outlined,
-                            size: 16,
+                        items: const [
+                          DropdownMenuItem(
+                            value: _DonorRequestsTab.serve,
+                            child: Text('Requests'),
                           ),
-                          label: Text('Donate'),
-                        ),
-                      ],
-                      selected: {_donorTab},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (selection) {
-                        setState(() => _donorTab = selection.first);
-                        if (selection.first == _DonorRequestsTab.donate &&
-                            AppRepository.isLive) {
-                          unawaited(_loadLiveDonationData(showLoading: true));
-                        }
-                      },
-                    ),
+                          DropdownMenuItem(
+                            value: _DonorRequestsTab.mine,
+                            child: Text('My requests'),
+                          ),
+                          DropdownMenuItem(
+                            value: _DonorRequestsTab.donate,
+                            child: Text('Donation & drives'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setState(() => _donorTab = value);
+                          if (value == _DonorRequestsTab.donate &&
+                              AppRepository.isLive) {
+                            unawaited(
+                              _loadLiveDonationData(showLoading: true),
+                            );
+                          }
+                        },
+                      )
+                    else
+                      SegmentedButton<_DonorRequestsTab>(
+                        segments: const [
+                          ButtonSegment(
+                            value: _DonorRequestsTab.serve,
+                            icon: Icon(Icons.campaign_outlined, size: 16),
+                            label: Text('Requests'),
+                          ),
+                          ButtonSegment(
+                            value: _DonorRequestsTab.mine,
+                            icon: Icon(Icons.assignment_ind_outlined, size: 16),
+                            label: Text('Mine'),
+                          ),
+                          ButtonSegment(
+                            value: _DonorRequestsTab.donate,
+                            icon: Icon(
+                              Icons.volunteer_activism_outlined,
+                              size: 16,
+                            ),
+                            label: Text('Donate'),
+                          ),
+                        ],
+                        selected: {_donorTab},
+                        showSelectedIcon: false,
+                        onSelectionChanged: (selection) {
+                          final value = selection.first;
+                          setState(() => _donorTab = value);
+                          if (value == _DonorRequestsTab.donate &&
+                              AppRepository.isLive) {
+                            unawaited(
+                              _loadLiveDonationData(showLoading: true),
+                            );
+                          }
+                        },
+                      ),
                   const SizedBox(height: TabangSpace.lg),
 
                   // Dropdown filters, matching the staff Inventory filter bars.
