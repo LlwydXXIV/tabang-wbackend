@@ -280,6 +280,42 @@ Future<void> showBloodRequestDialog(
           }
         }
 
+        Future<void> previewDocument(String kind) async {
+          final document = documents[kind];
+          final bytes = document?.bytes;
+          if (document == null || bytes == null || bytes.isEmpty) return;
+
+          try {
+            final pdfBytes = document.fileName.toLowerCase().endsWith('.pdf')
+                ? bytes
+                : await buildImageAttachmentPdfBytes(
+                    bytes: bytes,
+                    fileName: document.fileName,
+                  );
+            if (!dialogContext.mounted) return;
+            await Navigator.of(dialogContext).push(
+              MaterialPageRoute<void>(
+                builder: (_) => TabangPdfPreviewPage(
+                  title: document.fileName,
+                  buildBytes: () async => pdfBytes,
+                  onRemove: () async {
+                    if (!dialogContext.mounted) return false;
+                    setDialogState(() => documents.remove(kind));
+                    return true;
+                  },
+                ),
+              ),
+            );
+          } catch (error) {
+            if (!dialogContext.mounted) return;
+            ScaffoldMessenger.of(dialogContext).showSnackBar(
+              TabangSnackBar(
+                content: Text('Could not preview ${document.fileName}: $error'),
+              ),
+            );
+          }
+        }
+
         List<TabangPdfField> draftPdfFields() {
           final attachmentSummary = documents.entries
               .map((entry) => '${entry.key}: ${entry.value.fileName}')
@@ -630,6 +666,7 @@ Future<void> showBloodRequestDialog(
                         required: document != RequestDocuments.typingResult,
                         document: documents[document],
                         onPick: () => pickDocument(document),
+                        onPreview: () => previewDocument(document),
                         onRemove: () =>
                             setDialogState(() => documents.remove(document)),
                       ),
@@ -1225,6 +1262,7 @@ class _DocumentUploadTile extends StatelessWidget {
     required this.required,
     required this.document,
     required this.onPick,
+    required this.onPreview,
     required this.onRemove,
   });
 
@@ -1232,6 +1270,7 @@ class _DocumentUploadTile extends StatelessWidget {
   final bool required;
   final RequestDocument? document;
   final VoidCallback onPick;
+  final VoidCallback onPreview;
   final VoidCallback onRemove;
 
   @override
@@ -1298,13 +1337,20 @@ class _DocumentUploadTile extends StatelessWidget {
               ),
             ),
           ],
-          if (attached)
+          if (attached) ...[
+            IconButton(
+              tooltip: 'Preview uploaded document',
+              visualDensity: VisualDensity.compact,
+              onPressed: onPreview,
+              icon: const Icon(Icons.visibility_outlined, size: 16),
+            ),
             IconButton(
               tooltip: 'Remove attachment',
               visualDensity: VisualDensity.compact,
               onPressed: onRemove,
               icon: const Icon(Icons.close, size: 16),
             ),
+          ],
           TextButton(
             onPressed: onPick,
             style: TextButton.styleFrom(
