@@ -226,8 +226,12 @@ class _TabangAppState extends State<TabangApp> {
       2 => ThemeMode.dark,
       _ => ThemeMode.light,
     };
-    _compactNav = readUserPreferenceInt(userId, 'compactNav') == 1;
-    _railPinned = (readUserPreferenceInt(userId, 'railPinned') ?? 1) == 1;
+    final savedCompactNav = readUserPreferenceInt(userId, 'compactNav') == 1;
+    final savedRailPinned = (readUserPreferenceInt(userId, 'railPinned') ?? 1) == 1;
+    // Earlier builds allowed both preferences to be off. Treat that legacy
+    // state as slim mode now that the sidebar has no hover or pin control.
+    _compactNav = savedCompactNav || !savedRailPinned;
+    _railPinned = !_compactNav;
   }
 
   @override
@@ -259,16 +263,24 @@ class _TabangAppState extends State<TabangApp> {
     final userId = _user?.id;
     if (userId != null) {
       writeUserPreferenceInt(userId, 'compactNav', value ? 1 : 0);
+      writeUserPreferenceInt(userId, 'railPinned', value ? 0 : 1);
     }
-    setState(() => _compactNav = value);
+    setState(() {
+      _compactNav = value;
+      _railPinned = !value;
+    });
   }
 
   void _setRailPinned(bool value) {
     final userId = _user?.id;
     if (userId != null) {
       writeUserPreferenceInt(userId, 'railPinned', value ? 1 : 0);
+      writeUserPreferenceInt(userId, 'compactNav', value ? 0 : 1);
     }
-    setState(() => _railPinned = value);
+    setState(() {
+      _railPinned = value;
+      _compactNav = !value;
+    });
   }
 
   @override
