@@ -1987,7 +1987,7 @@ class _UserManagementPageState extends State<UserManagementPage> {
                                               (item) => item.id == document!.id,
                                             );
                                             reviewedDocumentIds.remove(document!.id);
-                                            previewedDocumentIds.remove(document!.id);
+                                            previewedDocumentIds.remove(document.id);
                                             documentsError = null;
                                           });
                                         }
