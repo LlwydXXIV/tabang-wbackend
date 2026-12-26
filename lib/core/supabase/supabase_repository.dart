@@ -36,9 +36,9 @@ import 'row_mappers.dart';
 
 /// Resolves the OAuth return location for the TABANG web deployments.
 ///
-/// Supabase must allow both web URLs in Authentication → URL Configuration.
-/// Local development always returns to localhost:5000, while the deployed
-/// Cloudflare Pages preview returns to its own site instead of the Site URL.
+/// Supabase must allow the production URL and localhost:5000 in
+/// Authentication → URL Configuration. Local development returns to
+/// localhost:5000; Cloudflare Pages returns to the stable production domain.
 String tabangGoogleOAuthRedirect({
   required bool isWeb,
   Uri? currentUri,
@@ -48,11 +48,12 @@ String tabangGoogleOAuthRedirect({
   final uri = currentUri ?? Uri.base;
   final host = uri.host.toLowerCase();
 
-  if (host == 'localhost' || host == '127.0.0.1') {
+  if (host == 'localhost') {
     return 'http://localhost:5000/';
   }
-  if (host == '9ffeae78.tabang-wbackend.pages.dev') {
-    return 'https://9ffeae78.tabang-wbackend.pages.dev/';
+  if (host == 'tabang-wbackend.pages.dev' ||
+      host == '9ffeae78.tabang-wbackend.pages.dev') {
+    return 'https://tabang-wbackend.pages.dev/';
   }
 
   // Support other preview URLs and future production domains without sending
