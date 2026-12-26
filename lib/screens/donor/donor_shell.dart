@@ -783,7 +783,6 @@ class _DonorShellState extends State<DonorShell> {
                                         index,
                                         active: true,
                                         unreadMessages: unreadMessages,
-                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       label: _destinations[index].label,
