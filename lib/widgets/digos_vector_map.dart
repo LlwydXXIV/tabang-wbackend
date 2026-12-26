@@ -280,7 +280,7 @@ class DigosVectorMap extends StatefulWidget {
     required this.onDriveTap,
     required this.onFacilityTap,
     this.requestCounts,
-        this.facilities = const [],
+    this.facilities = const [],
     this.venuePin,
     this.onMapTap,
     this.onInteractionStart,
