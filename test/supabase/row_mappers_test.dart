@@ -223,9 +223,7 @@ void main() {
         'kind': 'doctors_form',
         'file_name': 'doctor-request.pdf',
         'preview_asset': null,
-        'storage_path':
-            '11111111-1111-4111-8111-111111111111/'
-            '22222222-2222-4222-8222-222222222222/doctor-request.pdf',
+        'storage_path': '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/doctor-request.pdf',
         'size_bytes': 2048,
       });
 
