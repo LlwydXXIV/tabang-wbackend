@@ -27,13 +27,21 @@ import 'home_preview_data.dart';
 /// not here: Discover is for orientation and education, while stock alerts
 /// belong beside the inventory they describe.
 class DiscoverPage extends StatefulWidget {
-  const DiscoverPage({super.key, required this.user, this.onNavigate});
+  const DiscoverPage({
+    super.key,
+    required this.user,
+    this.onNavigate,
+    this.unreadNotificationCount = 0,
+    this.onOpenNotifications,
+  });
 
   final AppUser user;
 
   /// Lets the simple home jump straight to another shell destination
   /// (Requests, Find Donor, Messages, Profile) without duplicating pages.
   final ValueChanged<int>? onNavigate;
+  final int unreadNotificationCount;
+  final VoidCallback? onOpenNotifications;
 
   @override
   State<DiscoverPage> createState() => _DiscoverPageState();
@@ -225,6 +233,23 @@ class _DiscoverPageState extends State<DiscoverPage> {
             title: 'Home',
             subtitle: 'Updates, donation guidance and upcoming drives across Digos City.',
             actions: [
+              IconButton(
+                tooltip: unreadNotificationCount > 0
+                    ? 'Notifications · $unreadNotificationCount unread'
+                    : 'Notifications',
+                onPressed: onOpenNotifications,
+                icon: Badge(
+                  isLabelVisible: unreadNotificationCount > 0,
+                  backgroundColor: TabangColors.crimson,
+                  label: Text(
+                    unreadNotificationCount > 99
+                        ? '99+'
+                        : '$unreadNotificationCount',
+                    style: const TextStyle(fontSize: 9, color: Colors.white),
+                  ),
+                  child: const Icon(Icons.notifications_outlined),
+                ),
+              ),
               SizedBox(
                 width: context.isPhone ? double.infinity : 240,
                 child: TextField(
