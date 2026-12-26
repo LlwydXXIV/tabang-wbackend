@@ -67,6 +67,7 @@ class OfflineSyncService extends ChangeNotifier {
   String? _storageError;
   String? _lastSyncError;
   String? _pausedMessageId;
+  int _lifecycleRevision = 0;
 
   bool get isOnline => _isOnline;
   bool get hasCheckedConnection => _hasCheckedConnection;
@@ -100,6 +101,7 @@ class OfflineSyncService extends ChangeNotifier {
       return;
     }
 
+    final revision = ++_lifecycleRevision;
     _timer?.cancel();
     _repository = repository;
     _userId = userId;
@@ -112,7 +114,17 @@ class OfflineSyncService extends ChangeNotifier {
     _lastSyncError = null;
 
     await _loadOutbox();
+    if (revision != _lifecycleRevision ||
+        _userId != userId ||
+        !identical(_repository, repository)) {
+      return;
+    }
     await checkNow();
+    if (revision != _lifecycleRevision ||
+        _userId != userId ||
+        !identical(_repository, repository)) {
+      return;
+    }
     _timer = Timer.periodic(
       const Duration(seconds: 25),
       (_) => unawaited(checkNow()),
@@ -122,6 +134,7 @@ class OfflineSyncService extends ChangeNotifier {
 
   /// Sign-out stops monitoring but deliberately preserves the encrypted queue.
   Future<void> stop() async {
+    ++_lifecycleRevision;
     _timer?.cancel();
     _timer = null;
     _repository = null;
@@ -139,6 +152,9 @@ class OfflineSyncService extends ChangeNotifier {
     if (key == null) return;
     try {
       final raw = await _storage.read(key: key);
+      // A sign-out or account switch may happen while secure storage is being
+      // read. Never let the previous account's delayed read repopulate state.
+      if (key != _storageKey) return;
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         final messages = decoded['messages'] as List<dynamic>? ?? const [];
@@ -161,10 +177,11 @@ class OfflineSyncService extends ChangeNotifier {
       _storageReady = true;
       _storageError = null;
     } catch (error) {
+      if (key != _storageKey) return;
       _storageReady = false;
       _storageError = error.toString();
     }
-    notifyListeners();
+    if (key == _storageKey) notifyListeners();
   }
 
   Future<void> _persistOutbox() async {
