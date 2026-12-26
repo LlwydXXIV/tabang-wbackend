@@ -1024,8 +1024,7 @@ class _PhoneHeader extends StatelessWidget {
                   }
               }
             },
-            itemBuilder: (context) =>
-                accountMenuItems(context, user, navPinned: navPinned),
+            itemBuilder: (context) => accountMenuItems(context, user),
             child: Padding(
               padding: const EdgeInsets.only(left: 4),
               child: ClipOval(
