@@ -94,7 +94,7 @@ class _TabangAppState extends State<TabangApp> {
     _authSubscription = repository.onAuthStateChange.listen(
       (event) async {
         if (kIsWeb) {
-          writeTabAuthRefreshToken(event.session?.refreshToken);
+          writeTabAuthRefreshToken(repository.auth.currentSession?.refreshToken);
         }
         final revision = ++_authStateRevision;
 
