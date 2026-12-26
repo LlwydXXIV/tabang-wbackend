@@ -320,27 +320,44 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = context.width < 760;
     final titleText = Text(
       title,
       style: TextStyle(
-        fontSize: 21,
+        fontSize: context.isPhone ? 19 : 21,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.4,
+        height: 1.2,
         color: context.textColor,
       ),
     );
 
-    final heading = subtitle == null
-        ? titleText
-        : Tooltip(
-            message: subtitle!,
-            waitDuration: const Duration(milliseconds: 400),
-            child: Semantics(
-              header: true,
-              label: '$title. ${subtitle!}',
-              child: ExcludeSemantics(child: titleText),
+    // Keep the supporting context visible instead of hiding it in a tooltip.
+    // This gives every page a consistent title hierarchy on touch screens.
+    final heading = Semantics(
+      header: true,
+      label: subtitle == null ? title : '$title. $subtitle',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(child: titleText),
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle!,
+              maxLines: compact ? 3 : 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: context.textMuted,
+              ),
             ),
-          );
+          ],
+        ],
+      ),
+    );
 
     if (actions.isEmpty) return heading;
 
@@ -351,10 +368,9 @@ class PageHeader extends StatelessWidget {
       children: actions,
     );
 
-    // On phones a fixed-width action (the Discover search box, for example)
-    // would otherwise squeeze the title into a few characters. Stack the
-    // actions under the title instead of shrinking it.
-    if (context.isPhone) {
+    // Phones and narrow tablets stack actions beneath the title. Wider
+    // tablets and desktops retain the horizontal page-header arrangement.
+    if (compact) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -366,6 +382,7 @@ class PageHeader extends StatelessWidget {
     }
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Expanded(child: heading),
         const SizedBox(width: TabangSpace.lg),
