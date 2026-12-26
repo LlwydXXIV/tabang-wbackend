@@ -8,8 +8,8 @@ import '../theme.dart';
 /// own, so every surface has to survive a 320–430 logical-pixel portrait
 /// width and a landscape tablet. These cutoffs are deliberately coarse:
 ///
-///  * [phone]: under 600 — one column, stacked panes, 16 px page padding.
-///  * [tablet]: 600–1024 — two panes where useful, denser grids.
+///  * [phone]: under 600 — one column, stacked panes, compact page padding.
+///  * [tablet]: 600–1024 — two panes where useful, balanced spacing.
 ///  * [desktop]: 1024 and up — the classic side-by-side layouts.
 class TabangBreakpoints {
   const TabangBreakpoints._();
@@ -37,8 +37,11 @@ extension TabangLayout on BuildContext {
   bool get isLandscape =>
       MediaQuery.orientationOf(this) == Orientation.landscape;
 
-  /// Page padding that thins out on phones so content keeps its width.
-  EdgeInsets get pagePadding => EdgeInsets.all(isPhone ? 16.0 : TabangSpace.xl);
+  /// Consistent page gutters: compact on phones, balanced on tablets, and
+  /// spacious on desktop without wasting the narrow content area.
+  EdgeInsets get pagePadding => EdgeInsets.all(
+    isPhone ? 12.0 : (isTablet ? 20.0 : TabangSpace.xl),
+  );
 
   /// A content column that stops growing on very wide monitors.
   double get readableMaxWidth => 1200;
