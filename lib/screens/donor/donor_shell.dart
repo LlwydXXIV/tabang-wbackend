@@ -30,7 +30,7 @@ import 'requests_page.dart';
 /// Layout rules:
 ///  * phones and small tablets get a Material 3 bottom navigation bar plus a
 ///    compact identity header;
-///  * wider windows get a rail that opens on hover and can be pinned;
+///  * wider windows get a rail that expands on hover, unless Settings keeps it extended;
 ///  * mid-size windows can expand the rail with an explicit control, so the
 ///    navigation never depends on a mouse hovering.
 ///
@@ -55,13 +55,12 @@ class DonorShell extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
-  /// Slim rails: labels hidden on the phone bottom bar, and the side rail
-  /// stays at icon width. The sidebar pin exits slim rails and reopens the
-  /// full labelled rail, so the pin always works.
+  /// Slim rails hide bottom-bar labels and keep the desktop side rail at
+  /// icon width. The Settings preference can instead keep the full rail open.
   final bool compactNav;
   final ValueChanged<bool>? onCompactNavChanged;
 
-  /// Whether the desktop rail stays pinned open for the signed-in account.
+  /// Whether Settings keeps the desktop rail extended for the signed-in account.
   final bool railPinned;
   final ValueChanged<bool>? onRailPinnedChanged;
 
@@ -177,8 +176,8 @@ class _DonorShellState extends State<DonorShell> {
   /// back to it after the last highlight cleared.
   int _requestsFocusToken = 0;
 
-  /// Mirrors [DonorShell.railPinned] so the control still works when the shell
-  /// is embedded without a preference owner (widget tests, previews).
+  /// Mirrors the desktop rail preference when the shell is embedded without
+  /// a root preference owner (widget tests and previews).
   late bool _pinned = widget.railPinned;
 
   /// Temporarily expands an unpinned desktop rail while the pointer is over it.
@@ -704,16 +703,16 @@ class _DonorShellState extends State<DonorShell> {
     final width = MediaQuery.sizeOf(context).width;
     // Phones, portrait tablets and small laptops get the bottom bar. The rail
     // only appears when there is room for its labels plus a usable content
-    // column; the rail expands only when explicitly pinned.
+    // column; Settings can keep it extended, otherwise it expands on hover.
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
     // `railExpanded` is the width target; `showLabels` waits for the slide to
-    // finish before labels are built. Only pinning expands the rail.
+    // finish before labels are built. Settings or pointer hover expands it.
     final slim = widget.compactNav;
     final railExpanded = wide && !slim && (_pinned || _hovering);
     final showLabels = railExpanded && _railSettled;
-    // The full rail width is reserved only while pinned.
-    // The inset changes on pin/slim changes, never during the rail animation.
+    // The full rail width is reserved only when Settings keeps it extended.
+    // The inset changes on preference changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 236.0 : 74.0;
     final unreadMessages = _repoUnreadCount;
     final unreadNotifications = _unreadNotificationCount;
