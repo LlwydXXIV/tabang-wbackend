@@ -714,7 +714,7 @@ void main() {
     },
   );
 
-  testWidgets('pinning the phone bar keeps it visible on long swipes', (
+  testWidgets('phone account menu has no bottom-bar pin action', (
     tester,
   ) async {
     await usePhone(tester);
@@ -729,44 +729,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    double barHeight() =>
-        tester.getSize(find.byKey(const ValueKey('phoneNavigationBar'))).height;
+    final bar = find.byKey(const ValueKey('phoneNavigationBar'));
+    expect(tester.getSize(bar).height, 80);
 
-    final feed = find
-        .descendant(
-          of: find.byType(DiscoverPage),
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is Scrollable &&
-                widget.axisDirection == AxisDirection.down,
-          ),
-        )
-        .first;
-    // The pin moved off the header and into the account menu.
     await tester.tap(find.byTooltip('Account'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pin bottom bar'));
-    await tester.pumpAndSettle();
+    expect(find.text('Pin bottom bar'), findsNothing);
+    expect(find.text('Unpin bottom bar'), findsNothing);
 
-    await tester.drag(feed, const Offset(0, -420));
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
-    expect(
-      barHeight(),
-      80,
-      reason: 'a pinned bar ignores the swipe-up hide gesture',
-    );
-
-    // Unpin, return to the top, and confirm the normal auto-hide is back.
-    await tester.tap(find.byTooltip('Account'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Unpin bottom bar'));
-    await tester.pumpAndSettle();
-
-    await tester.drag(feed, const Offset(0, 1200));
-    await tester.pumpAndSettle();
-    await tester.drag(feed, const Offset(0, -420));
-    await tester.pumpAndSettle();
-    expect(barHeight(), 0, reason: 'without the pin the bar hides again');
     expect(tester.takeException(), isNull);
   });
 
