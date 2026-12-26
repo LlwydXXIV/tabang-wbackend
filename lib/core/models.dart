@@ -708,11 +708,16 @@ class RequestDocument {
   const RequestDocument({
     required this.kind,
     required this.fileName,
+    this.id,
     this.bytes,
     this.previewAsset,
     this.sizeBytes = 0,
     this.storagePath,
   });
+
+  /// Supabase row ID for an uploaded document. Bundled/demo documents have no
+  /// database row and therefore leave this null.
+  final String? id;
 
   /// One of the [RequestDocuments] constants, so the checklist and the file
   /// are stored under the same label.
