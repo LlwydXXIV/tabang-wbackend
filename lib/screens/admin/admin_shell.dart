@@ -22,7 +22,6 @@ import 'admin_messages_page.dart';
 import 'admin_overview.dart';
 import 'operations_workspace_page.dart';
 import 'user_management_page.dart';
-import '../shared/user_notifications_page.dart';
 
 /// Navigation shell for clinical staff and administrators.
 class AdminShell extends StatefulWidget {
@@ -62,25 +61,9 @@ class _AdminShellState extends State<AdminShell> {
 
   int _index = 0;
   int _unreadNotificationCount = 0;
-  List<AppNotification> _recentNotifications = const [];
   Future<void> Function()? _detachNotifications;
   bool _notificationLoadInFlight = false;
   bool _notificationReloadQueued = false;
-
-  String get _notificationTooltip {
-    final preview = _recentNotifications
-        .take(3)
-        .map((item) {
-          final body = item.body.trim();
-          final detail = body.isEmpty
-              ? ''
-              : '\n  ${body.length > 105 ? '${body.substring(0, 102)}…' : body}';
-          return '• ${item.title}$detail';
-        })
-        .join('\n');
-    if (preview.isEmpty) return 'Notifications';
-    return 'Notifications · $_unreadNotificationCount unread\n$preview';
-  }
 
   String get _messageTooltip {
     if (_recentUnreadMessages.isEmpty) return 'Messages';
@@ -99,17 +82,9 @@ class _AdminShellState extends State<AdminShell> {
     _notificationLoadInFlight = true;
     final userId = widget.user.id;
     try {
-      final results = await Future.wait<Object>([
-        backend.unreadNotificationCount(),
-        backend.notificationsForUser(userId, limit: 3),
-      ]);
+      final unreadCount = await backend.unreadNotificationCount();
       if (!mounted || widget.user.id != userId) return;
-      final unreadCount = results[0] as int;
-      final items = results[1] as List<AppNotification>;
-      setState(() {
-        _unreadNotificationCount = unreadCount;
-        _recentNotifications = items;
-      });
+      setState(() => _unreadNotificationCount = unreadCount);
     } catch (error) {
       debugPrint('Could not refresh notification badge: $error');
     } finally {
@@ -126,7 +101,6 @@ class _AdminShellState extends State<AdminShell> {
     _detachNotifications = null;
     if (previous != null) unawaited(previous());
     _unreadNotificationCount = 0;
-    _recentNotifications = const [];
     if (!AppRepository.isLive) return;
     final backend = AppRepository.supabase;
     if (backend == null) return;
@@ -662,7 +636,6 @@ class _AdminShellState extends State<AdminShell> {
     int index, {
     required bool active,
     required int unreadMessages,
-    required int unreadNotifications,
     required Set<int> newIndices,
   }) {
     final icon = Icon(
@@ -692,7 +665,6 @@ class _AdminShellState extends State<AdminShell> {
     // The inset changes on preference changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 232.0 : 68.0;
     final unreadMessages = _repoUnreadCount;
-    final unreadNotifications = _unreadNotificationCount;
     final newIndices = _newIndices;
 
     // Isolate expensive page painting from shell chrome and rail animation.
@@ -776,7 +748,6 @@ class _AdminShellState extends State<AdminShell> {
                                         index,
                                         active: false,
                                         unreadMessages: unreadMessages,
-                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       selectedIcon: _destinationIcon(
@@ -869,6 +840,7 @@ class _AdminShellState extends State<AdminShell> {
           user: widget.user,
           onOpenInventory: _openOperationsInventory,
           onOpenNotifications: _openNotifications,
+          unreadNotificationCount: _unreadNotificationCount,
         );
       case 1:
         return OperationsWorkspacePage(
