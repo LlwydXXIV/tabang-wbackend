@@ -228,12 +228,11 @@ class _DonorShellState extends State<DonorShell> {
       Icons.volunteer_activism_outlined,
       Icons.volunteer_activism,
     ),
-    _Destination('Notifications', Icons.notifications_none, Icons.notifications),
   ];
 
   /// Destinations shown in the phone bottom bar. Profile, Settings and About
   /// stay in the identity menu so the bar keeps a manageable five-to-six items.
-  static const _phoneIndices = <int>[0, 1, 2, 3, 4, 5, 6];
+  static const _phoneIndices = <int>[0, 1, 2, 3, 4, 5];
 
   /// Repository "new activity" surface behind each destination. Messages keep
   /// their own unread counter instead.
@@ -272,12 +271,6 @@ class _DonorShellState extends State<DonorShell> {
       return Tooltip(
         message: _messageTooltip,
         child: _UnreadBadge(count: unreadMessages, child: icon),
-      );
-    }
-    if (index == 6) {
-      return Tooltip(
-        message: _notificationTooltip,
-        child: _UnreadBadge(count: unreadNotifications, child: icon),
       );
     }
     if (newIndices.contains(index)) return _NewDot(child: icon);
@@ -518,6 +511,18 @@ class _DonorShellState extends State<DonorShell> {
     });
   }
 
+  /// Opens Messages directly on the Notifications section.
+  void _openNotifications() {
+    setState(() {
+      _chatInitialThreadId = null;
+      _pages[4] = CommunityMessagesPage(
+        user: widget.user,
+        initialSection: 1,
+      );
+    });
+    _select(4);
+  }
+
   /// Opens the Requests tab, optionally scrolling to one request. Rebuilds the
   /// cached page so it picks up the new focus target.
   void _openRequests([String? requestId]) {
@@ -654,7 +659,12 @@ class _DonorShellState extends State<DonorShell> {
   Widget _buildPage(int index) {
     switch (index) {
       case 0:
-        return DiscoverPage(user: widget.user, onNavigate: _select);
+        return DiscoverPage(
+          user: widget.user,
+          onNavigate: _select,
+          unreadNotificationCount: _unreadNotificationCount,
+          onOpenNotifications: _openNotifications,
+        );
       case 1:
         return BloodBankPage(
           user: widget.user,
@@ -687,8 +697,6 @@ class _DonorShellState extends State<DonorShell> {
           onOpenRequests: () => _select(3),
           onOpenMessages: () => _select(4),
         );
-      case 6:
-        return UserNotificationsPage(user: widget.user);
       default:
         return DiscoverPage(user: widget.user, onNavigate: _select);
     }
