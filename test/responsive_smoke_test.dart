@@ -111,18 +111,18 @@ void main() {
     expect(scrollbar.thickness, 4);
     expect(scrollbar.interactive, isFalse);
 
-    // Debug builds expose explicit quick-fill shortcuts. They only prefill
-    // the form; the actual login remains Supabase-authenticated.
+    // Quick Sign-in shortcuts are temporarily visible in production for QA.
+    // They only prefill the form; Supabase still authenticates the account.
     await tester.drag(
       find.byKey(const ValueKey('loginScrollView')),
       const Offset(0, -420),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('DEMO ACCOUNTS'));
-    expect(find.text('DEMO ACCOUNTS'), findsOneWidget);
+    await tester.ensureVisible(find.text('QUICK SIGN-IN'));
+    expect(find.text('QUICK SIGN-IN'), findsOneWidget);
     expect(find.textContaining('@tabang.app'), findsNothing);
 
-    await tester.tap(find.text('DEMO ACCOUNTS'));
+    await tester.tap(find.text('QUICK SIGN-IN'));
     await tester.pumpAndSettle();
     expect(find.text('Juan Dela Cruz'), findsOneWidget);
     expect(find.text('Marco Villanueva'), findsOneWidget);
