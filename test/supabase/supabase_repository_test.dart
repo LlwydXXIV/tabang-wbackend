@@ -817,7 +817,7 @@ void main() {
       expect(contacts.single.alias, 'user#ABCDEF123456');
       expect(contacts.single.role, UserRole.donor);
       expect(contacts.single.barangay, 'Zone 1');
-      expect(contacts.single.photoPath, contains('avatar.png'));
+      expect(contacts.single.photoAsset, contains('avatar.png'));
     });
 
     test('getAllUsers returns only non-deleted Supabase profiles', () async {
