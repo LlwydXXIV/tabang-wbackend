@@ -149,8 +149,6 @@ class _AdminShellState extends State<AdminShell> {
   /// a root preference owner.
   late bool _pinned = widget.railPinned;
 
-  /// Temporarily expands an unpinned desktop rail while the pointer is over it.
-  bool _hovering = false;
 
   /// Which inner Operations section the next visit should show. Reset when the
   /// user picks Operations directly; set to 1 for the Overview drill-through.
@@ -520,9 +518,8 @@ class _AdminShellState extends State<AdminShell> {
 
     if (oldWidget.railPinned != widget.railPinned) {
       final wasExpanded =
-          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
-      final willExpand =
-          !widget.compactNav && (widget.railPinned || _hovering);
+          !oldWidget.compactNav && oldWidget.railPinned;
+      final willExpand = !widget.compactNav && widget.railPinned;
       _pinned = widget.railPinned;
       if (wasExpanded != willExpand) {
         _railSettled = false;
@@ -679,9 +676,9 @@ class _AdminShellState extends State<AdminShell> {
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
     // Slim rails stay icon-only. Settings can keep the full rail extended;
-    // otherwise it expands while the pointer is over it.
+    // otherwise it stays icon-only.
     final slim = widget.compactNav;
-    final railExpanded = wide && !slim && (_pinned || _hovering);
+    final railExpanded = wide && !slim && _pinned;
     final showLabels = railExpanded && _railSettled;
     // The full rail width is reserved only when Settings keeps it extended.
     // The inset changes on preference changes, never during the rail animation.
@@ -827,16 +824,7 @@ class _AdminShellState extends State<AdminShell> {
               left: 0,
               top: 0,
               bottom: 0,
-              child: MouseRegion(
-                onEnter: (_) {
-                  if (wide && !slim && !_pinned && !_hovering) {
-                    setState(() => _hovering = true);
-                  }
-                },
-                onExit: (_) {
-                  if (_hovering) setState(() => _hovering = false);
-                },
-                child: _AdminSidebar(
+              child: _AdminSidebar(
                   user: widget.user,
                   unreadMessages: unreadMessages,
                   newIndices: newIndices,
@@ -855,7 +843,6 @@ class _AdminShellState extends State<AdminShell> {
                   onOpenSettings: _openSettings,
                   onOpenHelp: _openHelp,
                 ),
-              ),
             ),
           ],
         ),
