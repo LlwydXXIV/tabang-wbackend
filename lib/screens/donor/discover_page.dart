@@ -272,28 +272,6 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   child: const Icon(Icons.notifications_outlined),
                 ),
               ),
-              SizedBox(
-                width: context.isPhone ? double.infinity : 240,
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (v) => setState(() => _query = v),
-                  style: const TextStyle(fontSize: 13.5),
-                  decoration: InputDecoration(
-                    hintText: 'Search updates and tips',
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.search, size: 17),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.close, size: 15),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
-                          ),
-                  ),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: TabangSpace.lg),
