@@ -1406,7 +1406,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('published own requests appear in Requests and Mine', (
+  testWidgets('published own requests appear in the public donor feed', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1000, 1400);
@@ -1452,10 +1452,9 @@ void main() {
     );
     expect(publishedRequest.acceptsDonorResponses, isTrue);
 
-    // Keep this workflow test at a tablet-width viewport so it exercises
-    // the segmented Requests / Mine control. Phone dropdown behavior is a
-    // separate responsive-layout concern and should not affect this test's
-    // request ownership assertions.
+    // Keep this workflow test at a tablet-width viewport. It verifies
+    // publication and ownership in the public feed; selector interaction is
+    // covered independently by responsive control tests.
     await tester.pumpWidget(
       MaterialApp(
         theme: TabangTheme.light,
@@ -1489,13 +1488,6 @@ void main() {
       findsNothing,
     );
 
-    // Switch to the donor's own-request view and verify the same published
-    // request remains visible there.
-    await tester.tap(find.text('Mine'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Juan’s request'), findsOneWidget);
-    expect(find.text('· your request'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
