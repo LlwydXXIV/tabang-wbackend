@@ -1215,7 +1215,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         TabangSnackBar(
           content: Text(
-            'Request ${request.legacyId ?? request.id} was restored to the review queue.',
+            'Request ${request.id} was restored to the review queue.',
           ),
         ),
       );
