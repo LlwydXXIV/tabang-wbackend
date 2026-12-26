@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../widgets/common.dart';
@@ -115,7 +117,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
         repository.getAllRequests(),
         repository.getAllUsers(),
         repository.responses(),
-      ]);
+      ]).timeout(const Duration(seconds: 25));
       final requests = results[0] as List<BloodRequest>;
       final users = results[1] as List<AppUser>;
       final responses = results[2] as List<RequestResponse>;
@@ -141,8 +143,9 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       debugPrint('Failed to load Operations data: $error\n$stackTrace');
       if (mounted) {
         setState(() {
-          _loadError =
-              'Could not refresh Operations. Your last loaded data is still shown. Check the connection and retry.';
+          _loadError = error is TimeoutException
+              ? 'Operations data is taking too long to respond. Check your connection and retry.'
+              : 'Could not refresh Operations. Your last loaded data is still shown. Check the connection and retry.';
           _loading = false;
           _refreshing = false;
         });
@@ -189,7 +192,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       final results = await Future.wait<Object>([
         repository.getAllUnits(),
         repository.removedBloodUnits(),
-      ]);
+      ]).timeout(const Duration(seconds: 25));
       if (!mounted) return;
       setState(() {
         _liveUnits = results[0] as List<BloodUnit>;
@@ -202,8 +205,9 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
       debugPrint('Failed to load inventory data: $error\n$stackTrace');
       if (mounted) {
         setState(() {
-          _inventoryError =
-              'Could not load inventory. Check the connection and retry.';
+          _inventoryError = error is TimeoutException
+              ? 'Inventory is taking too long to respond. Check your connection and retry.'
+              : 'Could not load inventory. Check the connection and retry.';
           _inventoryLoading = false;
         });
       }
