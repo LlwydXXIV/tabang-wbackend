@@ -1485,9 +1485,11 @@ void main() {
       findsNothing,
     );
 
-    await tester.ensureVisible(find.text('Mine'));
+    // On phones, the request views are presented in a compact dropdown.
+    // Open the first dropdown (the view selector) and choose the Mine view.
+    await tester.tap(find.byType(TabangDropdown).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mine'));
+    await tester.tap(find.text('My requests').last);
     await tester.pumpAndSettle();
 
     expect(find.text('Juan’s request'), findsOneWidget);
