@@ -433,9 +433,15 @@ class SupabaseRepository {
   }
 
   Future<void> signInWithGoogle() async {
+    // Web sign-in returns to the same origin that started OAuth, which keeps
+    // localhost, preview deployments and production on their own TABANG host.
+    // Add each permitted origin to Supabase Auth's Redirect URLs allowlist.
+    final redirectTo = kIsWeb
+        ? Uri.base.origin
+        : 'ph.edu.cjc.tabang://login-callback';
     final launched = await auth.signInWithOAuth(
       OAuthProvider.google,
-      redirectTo: kIsWeb ? null : 'ph.edu.cjc.tabang://login-callback',
+      redirectTo: redirectTo,
     );
 
     if (!launched) {
