@@ -1461,7 +1461,14 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: TabangTheme.light,
-        home: Scaffold(body: RequestsPage(user: juan)),
+        home: Scaffold(
+          body: MediaQuery(
+            // Make the breakpoint deterministic in this widget test instead
+            // of relying on the test view's inherited logical-size setup.
+            data: const MediaQueryData(size: Size(390, 844)),
+            child: RequestsPage(user: juan),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -1491,13 +1498,14 @@ void main() {
       findsNothing,
     );
 
-    // Return to the page header before opening its phone-only view picker.
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1000));
+    // The sliver header remains mounted while the feed scrolls. Bring its
+    // phone-only picker into view directly before interacting with it.
+    final viewLabel = find.text('Requests view');
+    expect(viewLabel, findsOneWidget);
+    await tester.ensureVisible(viewLabel);
     await tester.pumpAndSettle();
 
     // The compact phone selector displays the active view as "Requests".
-    // Tap that visible value rather than relying on the generic widget type.
-    expect(find.text('Requests view'), findsOneWidget);
     await tester.tap(find.text('Requests').last);
     await tester.pumpAndSettle();
     expect(find.text('My requests'), findsOneWidget);
