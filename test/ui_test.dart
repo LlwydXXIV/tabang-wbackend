@@ -1452,6 +1452,12 @@ void main() {
     );
     expect(publishedRequest.acceptsDonorResponses, isTrue);
 
+    // Exercise the phone layout explicitly; the test binding's default
+    // viewport is not guaranteed to be a phone width.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(
       MaterialApp(
         theme: TabangTheme.light,
@@ -1485,8 +1491,11 @@ void main() {
       findsNothing,
     );
 
+    // Return to the page header before opening its phone-only view picker.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 1000));
+    await tester.pumpAndSettle();
+
     // On phones, the request views are presented in a compact dropdown.
-    // Open the first dropdown (the view selector) and choose the Mine view.
     await tester.tap(find.byType(TabangDropdown).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('My requests').last);
