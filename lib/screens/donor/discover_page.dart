@@ -257,7 +257,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
               ),
               IconButton(
                 tooltip: widget.unreadNotificationCount > 0
-                    ? 'Notifications · $widget.unreadNotificationCount unread'
+                    ? 'Notifications · ${widget.unreadNotificationCount} unread'
                     : 'Notifications',
                 onPressed: widget.onOpenNotifications,
                 icon: Badge(
@@ -266,7 +266,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   label: Text(
                     widget.unreadNotificationCount > 99
                         ? '99+'
-                        : '$widget.unreadNotificationCount',
+                        : '${widget.unreadNotificationCount}',
                     style: const TextStyle(fontSize: 9, color: Colors.white),
                   ),
                   child: const Icon(Icons.notifications_outlined),
