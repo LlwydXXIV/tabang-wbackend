@@ -635,7 +635,7 @@ void main() {
         expect(drive.id, driveId);
         expect(drive.approval, DriveApproval.pending);
         expect(drive.proposedById, 'staff-uuid');
-        expect(rpc.calls.single.fn, 'propose_drive');
+        expect(rpc.calls.single.fn, 'propose_drive_with_description');
         expect(rpc.calls.single.params!.containsKey('actor_id'), isFalse);
         expect(
           rpc.calls.single.params!['p_starts_at'],
