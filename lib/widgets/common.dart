@@ -215,7 +215,15 @@ class _SurfaceCardState extends State<SurfaceCard> {
         ? 1.2
         : 1.0;
 
-    final content = Padding(padding: widget.padding, child: widget.child);
+    final defaultPadding = const EdgeInsets.all(TabangSpace.lg);
+    final cardPadding = widget.padding == defaultPadding
+        ? EdgeInsets.all(
+            context.isPhone
+                ? TabangSpace.md
+                : (context.isTablet ? 18.0 : TabangSpace.lg),
+          )
+        : widget.padding;
+    final content = Padding(padding: cardPadding, child: widget.child);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
