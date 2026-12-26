@@ -433,7 +433,12 @@ class _ChatPageState extends State<ChatPage> {
     }
     setState(() => _liveSending = true);
     try {
-      final queued = await OfflineSyncService.instance.sendChatMessage(
+      // The dashboard can render from its cached profile before the
+      // asynchronous auth listener finishes starting offline sync. Reconcile
+      // the service against the authenticated page user before sending.
+      final offline = OfflineSyncService.instance;
+      await offline.start(userId: widget.user.id, repository: live);
+      final queued = await offline.sendChatMessage(
         threadId: threadId,
         text: message,
       );
