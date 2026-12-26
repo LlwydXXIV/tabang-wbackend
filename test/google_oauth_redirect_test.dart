@@ -13,17 +13,17 @@ void main() {
       );
     });
 
-    test('127.0.0.1 local development normalizes to localhost:5000', () {
+    test('stable Cloudflare Pages domain returns to the production site', () {
       expect(
         tabangGoogleOAuthRedirect(
           isWeb: true,
-          currentUri: Uri.parse('http://127.0.0.1:5000/'),
+          currentUri: Uri.parse('https://tabang-wbackend.pages.dev/'),
         ),
-        'http://localhost:5000/',
+        'https://tabang-wbackend.pages.dev/',
       );
     });
 
-    test('Cloudflare Pages returns to the Pages deployment', () {
+    test('legacy random Pages hostname normalizes to the stable domain', () {
       expect(
         tabangGoogleOAuthRedirect(
           isWeb: true,
@@ -31,7 +31,7 @@ void main() {
             'https://9ffeae78.tabang-wbackend.pages.dev/',
           ),
         ),
-        'https://9ffeae78.tabang-wbackend.pages.dev/',
+        'https://tabang-wbackend.pages.dev/',
       );
     });
 
@@ -49,7 +49,7 @@ void main() {
       expect(
         tabangGoogleOAuthRedirect(
           isWeb: false,
-          currentUri: Uri.parse('https://9ffeae78.tabang-wbackend.pages.dev/'),
+          currentUri: Uri.parse('https://tabang-wbackend.pages.dev/'),
         ),
         'ph.edu.cjc.tabang://login-callback',
       );
