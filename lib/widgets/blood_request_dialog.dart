@@ -1031,6 +1031,7 @@ Future<bool> showEditBloodRequestDialog(
     );
     return false;
   }
+  if (!context.mounted) return false;
   final existingDocuments = <String, RequestDocument>{
     for (final document in loadedDocuments) document.kind: document,
   };
