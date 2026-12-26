@@ -654,14 +654,12 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
     return DigosMapPane(
       controller: _mapController,
-      donorCounts: _liveMode
-          ? _eligibleDonorCounts
-          : _repo.donorCountsByBarangay(),
+      donorCounts: _liveMode ? _eligibleDonorCounts : const {},
       // A null requestCounts makes the shared map paint the donor-density
       // ramp; the legend switch decides which ramp is live.
-      requestCounts: _showDonorDensity ? null : _requestCounts,
-      drives: _driveMarkers,
-      facilities: _liveMode ? _liveFacilities : digosFacilityPins,
+      requestCounts: _liveMode && !_showDonorDensity ? _requestCounts : null,
+      drives: _liveMode ? _driveMarkers : const [],
+      facilities: _liveMode ? _liveFacilities : const [],
       selectedBarangay: selected,
       selectedSummary: summary,
       mapDark: _mapDark,
