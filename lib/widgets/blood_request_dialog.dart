@@ -1006,11 +1006,170 @@ Future<bool> showEditBloodRequestDialog(
   var postToDonors = request.postToDonorNetwork;
   var saving = false;
 
+  List<RequestDocument> loadedDocuments;
+  try {
+    loadedDocuments = await backend.requestDocuments(request.id);
+  } catch (error) {
+    if (!context.mounted) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      TabangSnackBar(content: Text('Could not load request documents: $error')),
+    );
+    return false;
+  }
+  final existingDocuments = <String, RequestDocument>{
+    for (final document in loadedDocuments) document.kind: document,
+  };
+  final selectedAttachments = <String, _DonorRegistrationAttachment>{};
+  final removedDocumentKinds = <String>{};
+
   try {
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialogState) => AlertDialog(
+        builder: (dialogContext, setDialogState) {
+          RequestDocument? visibleDocument(String kind) {
+            final selected = selectedAttachments[kind];
+            if (selected != null) {
+              return RequestDocument(
+                kind: kind,
+                fileName: selected.fileName,
+                bytes: selected.bytes,
+                sizeBytes: selected.bytes.length,
+              );
+            }
+            if (removedDocumentKinds.contains(kind)) return null;
+            return existingDocuments[kind];
+          }
+
+          Future<void> pickDocument(String kind) async {
+            try {
+              final file = await FilePicker.pickFile(
+                type: FileType.custom,
+                allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+              );
+              if (file == null) return;
+              final bytes = await file.readAsBytes();
+              if (!dialogContext.mounted) return;
+              if (bytes.isEmpty || bytes.length > 8 * 1024 * 1024) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const TabangSnackBar(
+                    content: Text('Documents must be non-empty and 8 MB or smaller.'),
+                  ),
+                );
+                return;
+              }
+              final extension = file.name.split('.').last.toLowerCase();
+              final mimeType = switch (extension) {
+                'pdf' => 'application/pdf',
+                'jpg' || 'jpeg' => 'image/jpeg',
+                'png' => 'image/png',
+                _ => '',
+              };
+              if (mimeType.isEmpty) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const TabangSnackBar(
+                    content: Text('Choose a PDF, JPG, or PNG document.'),
+                  ),
+                );
+                return;
+              }
+              setDialogState(() {
+                selectedAttachments[kind] = _DonorRegistrationAttachment(
+                  bytes: bytes,
+                  fileName: file.name,
+                  mimeType: mimeType,
+                );
+                removedDocumentKinds.remove(kind);
+              });
+            } catch (error) {
+              if (!dialogContext.mounted) return;
+              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                TabangSnackBar(
+                  content: Text('Could not open the selected document: $error'),
+                ),
+              );
+            }
+          }
+
+          Future<bool> removeDocument(String kind) async {
+            final document = visibleDocument(kind);
+            if (document == null) return false;
+            final confirmed = await showDialog<bool>(
+              context: dialogContext,
+              builder: (confirmContext) => AlertDialog(
+                title: const Text('Remove request document?'),
+                content: Text(
+                  'Remove "${document.fileName}" from this request? '
+                  'Required documents must be replaced before the request can be saved.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(confirmContext, false),
+                    child: const Text('Keep document'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(confirmContext, true),
+                    child: const Text('Remove document'),
+                  ),
+                ],
+              ),
+            );
+            if (confirmed != true || !dialogContext.mounted) return false;
+            setDialogState(() {
+              selectedAttachments.remove(kind);
+              if (existingDocuments.containsKey(kind)) {
+                removedDocumentKinds.add(kind);
+              } else {
+                removedDocumentKinds.remove(kind);
+              }
+            });
+            return true;
+          }
+
+          Future<void> previewDocument(String kind) async {
+            final document = visibleDocument(kind);
+            if (document == null) return;
+            try {
+              Uint8List bytes;
+              final selected = selectedAttachments[kind];
+              if (selected != null) {
+                bytes = selected.bytes;
+              } else if (document.bytes != null) {
+                bytes = document.bytes!;
+              } else if (document.storagePath != null) {
+                bytes = await backend.downloadRequestDocument(
+                  document.storagePath!,
+                );
+              } else {
+                throw StateError('The original document is unavailable.');
+              }
+              final pdfBytes = document.fileName.toLowerCase().endsWith('.pdf')
+                  ? bytes
+                  : await buildImageAttachmentPdfBytes(
+                      bytes: bytes,
+                      fileName: document.fileName,
+                    );
+              if (!dialogContext.mounted) return;
+              await Navigator.of(dialogContext).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => TabangPdfPreviewPage(
+                    title: document.fileName,
+                    buildBytes: () async => pdfBytes,
+                    onRemove: () => removeDocument(kind),
+                  ),
+                ),
+              );
+            } catch (error) {
+              if (!dialogContext.mounted) return;
+              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                TabangSnackBar(
+                  content: Text('Could not preview ${document.fileName}: $error'),
+                ),
+              );
+            }
+          }
+
+          return AlertDialog(
           title: const Text('Edit blood request'),
           content: SizedBox(
             width: 480,
@@ -1022,7 +1181,7 @@ Future<bool> showEditBloodRequestDialog(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'You can edit this request while it is awaiting review. Uploaded documents remain attached. Once staff review the request, editing is locked.',
+                      'You can edit this request while it is awaiting review and replace or remove uploaded documents. All three required documents must remain attached. Once staff review the request, editing is locked.',
                       style: TextStyle(fontSize: 12, height: 1.45),
                     ),
                     const SizedBox(height: TabangSpace.md),
@@ -1187,6 +1346,34 @@ Future<bool> showEditBloodRequestDialog(
                         'Required when compatible blood-bank stock cannot cover the request.',
                       ),
                     ),
+                    const SizedBox(height: TabangSpace.md),
+                    Text(
+                      'Request documents',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: context.textColor,
+                      ),
+                    ),
+                    const SizedBox(height: TabangSpace.xs),
+                    for (final kind in RequestDocuments.all)
+                      _DocumentUploadTile(
+                        kind: kind,
+                        required: RequestDocuments.required.contains(kind),
+                        document: visibleDocument(kind),
+                        onPick: () => unawaited(pickDocument(kind)),
+                        onPreview: () => unawaited(previewDocument(kind)),
+                        onRemove: () => unawaited(removeDocument(kind)),
+                      ),
+                    const SizedBox(height: TabangSpace.xs),
+                    Text(
+                      'All three required documents must be attached before you can save this edit.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.4,
+                        color: context.textMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1202,8 +1389,54 @@ Future<bool> showEditBloodRequestDialog(
                   ? null
                   : () async {
                       if (!formKey.currentState!.validate()) return;
+                      final missingDocuments = RequestDocuments.required
+                          .where(
+                            (kind) =>
+                                !selectedAttachments.containsKey(kind) &&
+                                (!existingDocuments.containsKey(kind) ||
+                                    removedDocumentKinds.contains(kind)),
+                          )
+                          .toList(growable: false);
+                      if (missingDocuments.isNotEmpty) {
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                          TabangSnackBar(
+                            content: Text(
+                              'Attach or replace the required documents: ${missingDocuments.join('; ')}.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      final documentChanges = selectedAttachments.isNotEmpty ||
+                          removedDocumentKinds.isNotEmpty;
                       setDialogState(() => saving = true);
                       try {
+                        for (final entry in selectedAttachments.entries.toList()) {
+                          final uploaded = await backend.requesterReplaceRequestDocument(
+                            request: request,
+                            documentKind: entry.key,
+                            fileName: entry.value.fileName,
+                            mimeType: entry.value.mimeType,
+                            bytes: entry.value.bytes,
+                          );
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() {
+                            existingDocuments[entry.key] = uploaded;
+                            selectedAttachments.remove(entry.key);
+                            removedDocumentKinds.remove(entry.key);
+                          });
+                        }
+                        for (final kind in removedDocumentKinds.toList()) {
+                          final existing = existingDocuments[kind];
+                          if (existing != null) {
+                            await backend.removeOwnRequestDocument(existing);
+                          }
+                          if (!dialogContext.mounted) return;
+                          setDialogState(() {
+                            existingDocuments.remove(kind);
+                            removedDocumentKinds.remove(kind);
+                          });
+                        }
                         final updated = await backend.updateRequesterBloodRequest(
                           requestId: request.id,
                           patientAlias: patientController.text.trim(),
@@ -1218,7 +1451,7 @@ Future<bool> showEditBloodRequestDialog(
                           postToDonorNetwork: postToDonors,
                         );
                         if (!dialogContext.mounted) return;
-                        if (!updated) {
+                        if (!updated && !documentChanges) {
                           throw StateError('No request details changed.');
                         }
                         Navigator.pop(dialogContext, true);
@@ -1241,7 +1474,8 @@ Future<bool> showEditBloodRequestDialog(
               label: Text(saving ? 'Saving…' : 'Save changes'),
             ),
           ],
-        ),
+        );
+        },
       ),
     );
     return saved == true;
