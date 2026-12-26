@@ -17,6 +17,7 @@ import 'package:tabang/screens/shared/settings_page.dart';
 import 'package:tabang/screens/shared/profile_page.dart';
 import 'package:tabang/theme.dart';
 import 'package:tabang/widgets/offline_status_banner.dart';
+import 'package:tabang/widgets/common.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient;
 import 'package:tabang/core/app_repo.dart';
@@ -81,6 +82,42 @@ void main() {
       home: Scaffold(body: child),
     );
   }
+
+  testWidgets('page headers show context and stack actions on narrow screens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      host(
+        SizedBox(
+          width: 360,
+          child: PageHeader(
+            title: 'Blood requests',
+            subtitle: 'Review requests and their current status.',
+            actions: [
+              OutlinedButton.icon(
+                onPressed: () {},
+                icon: const Icon(Icons.add),
+                label: const Text('New request'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Blood requests'), findsOneWidget);
+    expect(
+      find.text('Review requests and their current status.'),
+      findsOneWidget,
+    );
+    expect(find.text('New request'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('login form scrolls on a phone without a stray scrollbar', (
     tester,
