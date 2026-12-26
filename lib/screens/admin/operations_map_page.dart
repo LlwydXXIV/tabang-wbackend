@@ -199,6 +199,7 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   /// 0 = requests, 1 = donors.
   int _paneTab = 0;
+  bool _showRejectedRequests = false;
 
   /// The operations map always follows the application theme from Settings.
   bool _mapDark = false;
@@ -378,9 +379,14 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   List<BloodRequest> _visibleRequestsFor(String search) {
     final q = search.trim().toLowerCase();
-    final source = _liveMode
+    final allRequests = _liveMode ? _allRequests : _repo.requests;
+    final source = _showRejectedRequests
+        ? allRequests.where(
+            (request) => request.status == RequestStatus.rejected,
+          )
+        : _liveMode
         ? _repo.prioritizedRequests(
-            _allRequests.where(
+            allRequests.where(
               (request) =>
                   request.status == RequestStatus.pendingReview ||
                   request.status == RequestStatus.open ||
@@ -861,7 +867,9 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         final requests = _visibleRequestsFor(query);
         final donors = _visibleDonors;
     final heading = _paneTab == 0
-        ? (_selected == null ? 'Open requests' : 'Requests in $_selected')
+        ? _showRejectedRequests
+            ? (_selected == null ? 'Rejected requests' : 'Rejected in $_selected')
+            : (_selected == null ? 'Open requests' : 'Requests in $_selected')
         : (_selected == null ? 'Donors' : 'Donors in $_selected');
     final count = _paneTab == 0 ? requests.length : donors.length;
 
@@ -960,13 +968,36 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
               ),
               if (_paneTab == 0) ...[
                 const SizedBox(height: TabangSpace.sm),
+                Wrap(
+                  spacing: TabangSpace.xs,
+                  runSpacing: TabangSpace.xs,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Open queue'),
+                      selected: !_showRejectedRequests,
+                      onSelected: (_) => setState(
+                        () => _showRejectedRequests = false,
+                      ),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Rejected'),
+                      selected: _showRejectedRequests,
+                      onSelected: (_) => setState(
+                        () => _showRejectedRequests = true,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TabangSpace.sm),
                 TextField(
                   onChanged: (value) => _query.value = value,
                   style: const TextStyle(fontSize: 13),
-                  decoration: const InputDecoration(
-                    hintText: 'Search request # or barangay',
+                  decoration: InputDecoration(
+                    hintText: _showRejectedRequests
+                        ? 'Search rejected request # or barangay'
+                        : 'Search request # or barangay',
                     isDense: true,
-                    prefixIcon: Icon(Icons.search, size: 16),
+                    prefixIcon: const Icon(Icons.search, size: 16),
                   ),
                 ),
               ],
