@@ -280,7 +280,7 @@ class DigosVectorMap extends StatefulWidget {
     required this.onDriveTap,
     required this.onFacilityTap,
     this.requestCounts,
-        this.facilities = digosFacilityPins,
+        this.facilities = const [],
     this.venuePin,
     this.onMapTap,
     this.onInteractionStart,
@@ -507,7 +507,7 @@ class DigosVectorMap extends StatefulWidget {
   /// first, matching how the marker layer draws them.
   static LatLng driveMarkerPoint(
     LatLng point, {
-    List<DigosFacilityPin> facilities = digosFacilityPins,
+    List<DigosFacilityPin> facilities = const [],
   }) {
     for (final pin in facilities) {
       final facility = toMapFrame(pin.point);
