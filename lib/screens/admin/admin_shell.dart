@@ -754,7 +754,6 @@ class _AdminShellState extends State<AdminShell> {
                                         index,
                                         active: true,
                                         unreadMessages: unreadMessages,
-                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       label: _destinations[index].label,
