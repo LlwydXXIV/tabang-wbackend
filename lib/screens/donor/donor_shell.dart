@@ -180,8 +180,6 @@ class _DonorShellState extends State<DonorShell> {
   /// a root preference owner (widget tests and previews).
   late bool _pinned = widget.railPinned;
 
-  /// Temporarily expands an unpinned desktop rail while the pointer is over it.
-  bool _hovering = false;
 
   /// The bottom bar slides away while the page scrolls toward its end and
   /// comes back on the first scroll up or tab change.
@@ -387,9 +385,8 @@ class _DonorShellState extends State<DonorShell> {
 
     if (oldWidget.railPinned != widget.railPinned) {
       final wasExpanded =
-          !oldWidget.compactNav && (oldWidget.railPinned || _hovering);
-      final willExpand =
-          !widget.compactNav && (widget.railPinned || _hovering);
+          !oldWidget.compactNav && oldWidget.railPinned;
+      final willExpand = !widget.compactNav && widget.railPinned;
       _pinned = widget.railPinned;
       if (wasExpanded != willExpand) {
         _railSettled = false;
@@ -707,11 +704,11 @@ class _DonorShellState extends State<DonorShell> {
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
     // `railExpanded` is the width target; `showLabels` waits for the slide to
-    // finish before labels are built. Settings or pointer hover expands it.
+    // finish before labels are built. Settings determines whether it is slim or extended; there is no hover expansion.
     final slim = widget.compactNav;
-    final railExpanded = wide && !slim && (_pinned || _hovering);
+    final railExpanded = wide && !slim && _pinned;
     final showLabels = railExpanded && _railSettled;
-    // The full rail width is reserved only when Settings keeps it extended.
+    // The full rail width is reserved only in the extended Settings mode.
     // The inset changes on preference changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 236.0 : 74.0;
     final unreadMessages = _repoUnreadCount;
@@ -858,16 +855,7 @@ class _DonorShellState extends State<DonorShell> {
                 left: 0,
                 top: 0,
                 bottom: 0,
-                child: MouseRegion(
-                  onEnter: (_) {
-                    if (wide && !slim && !_pinned && !_hovering) {
-                      setState(() => _hovering = true);
-                    }
-                  },
-                  onExit: (_) {
-                    if (_hovering) setState(() => _hovering = false);
-                  },
-                  child: _Sidebar(
+                child: _Sidebar(
                     user: widget.user,
                     unreadMessages: unreadMessages,
                     newIndices: newIndices,
@@ -888,7 +876,6 @@ class _DonorShellState extends State<DonorShell> {
                     onOpenHelp: _openHelp,
                     onToggleExpand: null,
                   ),
-                ),
               ),
             ],
           ),
