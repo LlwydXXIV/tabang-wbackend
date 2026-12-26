@@ -17,7 +17,6 @@ import '../../widgets/photo.dart';
 import '../shared/about_help_page.dart';
 import '../shared/profile_page.dart';
 import '../shared/settings_page.dart';
-import '../shared/user_notifications_page.dart';
 import 'blood_bank_page.dart';
 import 'community_messages_page.dart';
 import 'discover_page.dart';
@@ -72,7 +71,6 @@ class _DonorShellState extends State<DonorShell> {
 
   int _index = 0;
   int _unreadNotificationCount = 0;
-  List<AppNotification> _recentNotifications = const [];
   Future<void> Function()? _detachNotifications;
   bool _notificationLoadInFlight = false;
   bool _notificationReloadQueued = false;
@@ -84,21 +82,6 @@ class _DonorShellState extends State<DonorShell> {
   String? _liveUnreadUserId;
   bool _liveUnreadLoadInFlight = false;
   bool _liveUnreadReloadQueued = false;
-
-  String get _notificationTooltip {
-    final preview = _recentNotifications
-        .take(3)
-        .map((item) {
-          final body = item.body.trim();
-          final detail = body.isEmpty
-              ? ''
-              : '\n  ${body.length > 105 ? '${body.substring(0, 102)}…' : body}';
-          return '• ${item.title}$detail';
-        })
-        .join('\n');
-    if (preview.isEmpty) return 'Notifications';
-    return 'Notifications · $_unreadNotificationCount unread\n$preview';
-  }
 
   String get _messageTooltip {
     if (_recentUnreadMessages.isEmpty) return 'Messages';
@@ -117,17 +100,9 @@ class _DonorShellState extends State<DonorShell> {
     _notificationLoadInFlight = true;
     final userId = widget.user.id;
     try {
-      final results = await Future.wait<Object>([
-        backend.unreadNotificationCount(),
-        backend.notificationsForUser(userId, limit: 3),
-      ]);
+      final unreadCount = await backend.unreadNotificationCount();
       if (!mounted || widget.user.id != userId) return;
-      final unreadCount = results[0] as int;
-      final items = results[1] as List<AppNotification>;
-      setState(() {
-        _unreadNotificationCount = unreadCount;
-        _recentNotifications = items;
-      });
+      setState(() => _unreadNotificationCount = unreadCount);
     } catch (error) {
       debugPrint('Could not refresh notification badge: $error');
     } finally {
@@ -144,7 +119,6 @@ class _DonorShellState extends State<DonorShell> {
     _detachNotifications = null;
     if (previous != null) unawaited(previous());
     _unreadNotificationCount = 0;
-    _recentNotifications = const [];
     if (!AppRepository.isLive) return;
     final backend = AppRepository.supabase;
     if (backend == null) return;
@@ -261,7 +235,6 @@ class _DonorShellState extends State<DonorShell> {
     int index, {
     required bool active,
     required int unreadMessages,
-    required int unreadNotifications,
     required Set<int> newIndices,
   }) {
     final icon = Icon(
@@ -719,7 +692,6 @@ class _DonorShellState extends State<DonorShell> {
     // The inset changes on preference changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 236.0 : 74.0;
     final unreadMessages = _repoUnreadCount;
-    final unreadNotifications = _unreadNotificationCount;
     final newIndices = _newIndices;
 
     // Isolate expensive page painting from shell chrome and rail animation.
@@ -805,7 +777,6 @@ class _DonorShellState extends State<DonorShell> {
                                         index,
                                         active: false,
                                         unreadMessages: unreadMessages,
-                                        unreadNotifications: unreadNotifications,
                                         newIndices: newIndices,
                                       ),
                                       selectedIcon: _destinationIcon(
