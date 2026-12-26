@@ -49,7 +49,7 @@ class AdminShell extends StatefulWidget {
   final bool compactNav;
   final ValueChanged<bool>? onCompactNavChanged;
 
-  /// Whether the desktop rail stays pinned open for the signed-in account.
+  /// Whether Settings keeps the desktop rail extended for the signed-in account.
   final bool railPinned;
   final ValueChanged<bool>? onRailPinnedChanged;
 
@@ -145,8 +145,8 @@ class _AdminShellState extends State<AdminShell> {
     }
   }
 
-  /// Mirrors [AdminShell.railPinned] when the shell is embedded without a
-  /// preference owner.
+  /// Mirrors the desktop rail preference when the shell is embedded without
+  /// a root preference owner.
   late bool _pinned = widget.railPinned;
 
   /// Temporarily expands an unpinned desktop rail while the pointer is over it.
@@ -678,13 +678,13 @@ class _AdminShellState extends State<AdminShell> {
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
-    // Slim rails stay collapsed; only the pin expands the rail.
-    // The rail pin exits slim instead of being hidden.
+    // Slim rails stay icon-only. Settings can keep the full rail extended;
+    // otherwise it expands while the pointer is over it.
     final slim = widget.compactNav;
     final railExpanded = wide && !slim && (_pinned || _hovering);
     final showLabels = railExpanded && _railSettled;
-    // The full rail width is reserved only while pinned.
-    // The inset changes on pin/slim changes, never during the rail animation.
+    // The full rail width is reserved only when Settings keeps it extended.
+    // The inset changes on preference changes, never during the rail animation.
     final contentInset = _pinned && !slim ? 232.0 : 68.0;
     final unreadMessages = _repoUnreadCount;
     final unreadNotifications = _unreadNotificationCount;
