@@ -625,10 +625,10 @@ class _RequestsPageState extends State<RequestsPage> {
               ),
             ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(
-              TabangSpace.xl,
-              TabangSpace.xl,
-              TabangSpace.xl,
+            padding: EdgeInsets.fromLTRB(
+              context.pagePadding.left,
+              context.pagePadding.top,
+              context.pagePadding.right,
               0,
             ),
             sliver: SliverToBoxAdapter(
