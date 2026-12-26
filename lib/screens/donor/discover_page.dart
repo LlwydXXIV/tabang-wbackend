@@ -960,6 +960,19 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (drive.description?.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: TabangSpace.sm),
+                  Text(
+                    drive.description!.trim(),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -1366,6 +1379,26 @@ class _DiscoverPageState extends State<DiscoverPage> {
                   'Expected donors',
                   '${drive.expectedDonors}',
                 ),
+                if (drive.description?.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: TabangSpace.sm),
+                  Text(
+                    'About this drive',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: context.textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    drive.description!.trim(),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.55,
+                      color: context.textMuted,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: TabangSpace.md),
                 Text(
                   'Walk-ins are welcome while supplies last. Booking an '
