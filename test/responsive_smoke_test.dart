@@ -549,7 +549,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('staff phone navigation remains reachable by scrolling', (
+  testWidgets('staff phone navigation fits without a notifications tab', (
     tester,
   ) async {
     await usePhone(tester);
@@ -565,9 +565,12 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Five destinations use a horizontally scrollable bar at phone width;
-    // this preserves readable labels without squeezing the items.
-    expect(find.byKey(const ValueKey('adminPhoneNavScrollbar')), findsOneWidget);
+    // Removing Notifications leaves four destinations, which fit at phone
+    // width without requiring a horizontal scrollbar.
+    expect(find.byKey(const ValueKey('adminPhoneNavScrollbar')), findsNothing);
+    expect(find.text('Overview'), findsWidgets);
+    expect(find.text('Operations'), findsWidgets);
+    expect(find.text('Messages'), findsWidgets);
     expect(find.text('Users'), findsWidgets);
     expect(find.text('Moderation'), findsNothing);
     expect(tester.takeException(), isNull);
