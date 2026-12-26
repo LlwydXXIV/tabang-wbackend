@@ -318,32 +318,66 @@ class _DiscoverPageState extends State<DiscoverPage> {
           _buildQuickActions(context, user),
           const SizedBox(height: TabangSpace.xl),
 
-          // Category chips
-          Wrap(
-            spacing: TabangSpace.sm,
-            runSpacing: TabangSpace.sm,
-            children: ContentCategory.values.map((c) {
-              final selected = _category == c && _query.isEmpty;
-              return ChoiceChip(
-                label: Text(c.label),
-                selected: selected,
-                showCheckmark: false,
-                selectedColor: TabangColors.crimson,
-                labelStyle: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? Colors.white : context.textColor,
-                ),
-                onSelected: (_) {
-                  _searchController.clear();
-                  setState(() {
-                    _category = c;
-                    _query = '';
-                  });
-                },
-              );
-            }).toList(),
-          ),
+          // Keep the phone category filter to one compact horizontal row;
+          // wrapping several chip rows pushed the actual feed too far down.
+          if (context.isPhone)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: ContentCategory.values.map((category) {
+                  final selected =
+                      _category == category && _query.isEmpty;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: TabangSpace.sm),
+                    child: ChoiceChip(
+                      label: Text(category.label),
+                      selected: selected,
+                      showCheckmark: false,
+                      selectedColor: TabangColors.crimson,
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? Colors.white : context.textColor,
+                      ),
+                      onSelected: (_) {
+                        _searchController.clear();
+                        setState(() {
+                          _category = category;
+                          _query = '';
+                        });
+                      },
+                    ),
+                  );
+                }).toList(growable: false),
+              ),
+            )
+          else
+            Wrap(
+              spacing: TabangSpace.sm,
+              runSpacing: TabangSpace.sm,
+              children: ContentCategory.values.map((category) {
+                final selected =
+                    _category == category && _query.isEmpty;
+                return ChoiceChip(
+                  label: Text(category.label),
+                  selected: selected,
+                  showCheckmark: false,
+                  selectedColor: TabangColors.crimson,
+                  labelStyle: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : context.textColor,
+                  ),
+                  onSelected: (_) {
+                    _searchController.clear();
+                    setState(() {
+                      _category = category;
+                      _query = '';
+                    });
+                  },
+                );
+              }).toList(growable: false),
+            ),
           const SizedBox(height: TabangSpace.xl),
 
           if (_query.isNotEmpty) ...[
