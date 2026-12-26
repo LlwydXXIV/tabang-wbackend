@@ -943,8 +943,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                         final mapFramePoint = DigosVectorMap.toMapFrame(point);
                         final feature = _featureAt(mapFramePoint);
                         final canonical = feature == null
-                            ? null
-                            : _canonicalNames[feature.name];
+                            ? DigosVectorMap.barangayAt(mapFramePoint)
+                            : (_canonicalNames[feature.name] ??
+                                  DigosBarangays.canonical(feature.name) ??
+                                  feature.name);
                         widget.onSelectBarangay(canonical);
                         widget.onMapTap?.call(mapFramePoint, canonical);
                       },
