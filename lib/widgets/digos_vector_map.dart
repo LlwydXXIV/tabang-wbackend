@@ -739,6 +739,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   String? _cachedSelectedBarangay;
   Map<String, int>? _cachedDonorCounts;
   Map<String, int>? _cachedRequestCounts;
+  bool? _cachedLiveDataVisible;
 
   // Polygon/polyline projection is expensive. Preserve these layer widgets
   // across unrelated parent rebuilds, and only refresh boundary geometry when
@@ -823,6 +824,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   @override
   Widget build(BuildContext context) {
     final dark = widget.mapDark;
+    // Keep the local barangay map available offline. Raster tiles are allowed
+    // to resolve from flutter_map's persistent native cache (or browser cache),
+    // while live donor/request/drive/facility data is hidden until reconnected.
+    final liveDataVisible = OfflineSyncService.instance.isOnline;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -972,8 +977,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       },
                     ),
                     children: [
-                      if (DigosVectorMap.tilesEnabled &&
-                          OfflineSyncService.instance.isOnline)
+                      if (DigosVectorMap.tilesEnabled)
+                        // Keep the tile layer mounted while offline so previously
+                        // cached tiles can still render. The bundled barangay
+                        // geometry and labels remain as the guaranteed fallback.
                         // Keep the street-map imagery identical in both themes.
                         // Dark mode changes the surrounding canvas and vector
                         // overlays, not the familiar land, water and road tiles.
@@ -1013,7 +1020,10 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // Only the one hovered feature is rebuilt on pointer moves,
                       // rather than regenerating all 26 polygons every frame.
                       RepaintBoundary(
-                        child: _baseBarangayLayer(dark),
+                        child: _baseBarangayLayer(
+                          dark,
+                          showLiveData: liveDataVisible,
+                        ),
                       ),
                       ValueListenableBuilder<int?>(
                         valueListenable: _hoveredId,
@@ -1030,7 +1040,12 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             return PolygonLayer(
                               simplificationTolerance: 1.35,
                               polygons: [
-                                _barangayPolygon(feature, dark, hoveredId),
+                                _barangayPolygon(
+                                  feature,
+                                  dark,
+                                  hoveredId,
+                                  showLiveData: liveDataVisible,
+                                ),
                               ],
                             );
                           }
@@ -1049,7 +1064,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // Drive pins at their venues, above the fills and below the labels.
                       // Two drives in the same barangay are nudged apart so both are
                       // reachable.
-                      if (widget.drives.isNotEmpty)
+                      if (liveDataVisible && widget.drives.isNotEmpty)
                         ValueListenableBuilder<double>(
                           valueListenable: _zoomNotifier,
                           builder: (context, zoom, _) {
@@ -1063,13 +1078,14 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                       // Hospitals and the PRC chapter, above the fills. The
                       // stored points are true OSM coordinates, so they are
                       // rebased into the nudged map frame first.
-                      ValueListenableBuilder<double>(
-                        valueListenable: _zoomNotifier,
-                        builder: (context, zoom, _) {
-                          final pinScale = _lerp(zoom, 10.5, 0.62, 14, 1.0);
-                          return MarkerLayer(
-                            markers: [
-                              for (final pin in widget.facilities)
+                      if (liveDataVisible)
+                        ValueListenableBuilder<double>(
+                          valueListenable: _zoomNotifier,
+                          builder: (context, zoom, _) {
+                            final pinScale = _lerp(zoom, 10.5, 0.62, 14, 1.0);
+                            return MarkerLayer(
+                              markers: [
+                                for (final pin in widget.facilities)
                                 Marker(
                                   point: DigosVectorMap.toMapFrame(pin.point),
                                   width: 30 * pinScale,
@@ -1098,7 +1114,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
 
                       // A caller-supplied pin (the drive form's chosen venue),
                       // drawn above everything so it is never hidden.
-                      if (widget.venuePin != null)
+                      if (liveDataVisible && widget.venuePin != null)
                         MarkerLayer(
                           markers: [
                             Marker(
@@ -1245,14 +1261,18 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     }
   }
 
-  PolygonLayer _baseBarangayLayer(bool dark) {
-    final donorCounts = widget.donorCounts;
-    final requestCounts = widget.requestCounts;
+  PolygonLayer _baseBarangayLayer(
+    bool dark, {
+    required bool showLiveData,
+  }) {
+    final donorCounts = showLiveData ? widget.donorCounts : const <String, int>{};
+    final requestCounts = showLiveData ? widget.requestCounts : null;
     final selected = widget.selectedBarangay;
 
     if (_baseBarangayLayerCache != null &&
         _cachedPolygonDark == dark &&
         _cachedSelectedBarangay == selected &&
+        _cachedLiveDataVisible == showLiveData &&
         mapEquals(_cachedDonorCounts, donorCounts) &&
         mapEquals(_cachedRequestCounts, requestCounts)) {
       return _baseBarangayLayerCache!;
@@ -1260,6 +1280,7 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
 
     _cachedPolygonDark = dark;
     _cachedSelectedBarangay = selected;
+    _cachedLiveDataVisible = showLiveData;
     _cachedDonorCounts = Map<String, int>.unmodifiable(donorCounts);
     _cachedRequestCounts = requestCounts == null
         ? null
@@ -1267,7 +1288,12 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
     _baseBarangayLayerCache = PolygonLayer(
       simplificationTolerance: 1.15,
       polygons: List<Polygon>.unmodifiable(
-        _features.map((feature) => _barangayPolygon(feature, dark, null)),
+        _features.map((feature) => _barangayPolygon(
+          feature,
+          dark,
+          null,
+          showLiveData: showLiveData,
+        )),
       ),
     );
     return _baseBarangayLayerCache!;
@@ -1338,8 +1364,9 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
   Polygon _barangayPolygon(
     BarangayFeature feature,
     bool dark,
-    int? hoveredId,
-  ) {
+    int? hoveredId, {
+    bool showLiveData = true,
+  }) {
     final canonical = _canonicalNames[feature.name];
     final selected = widget.selectedBarangay == canonical;
     final hovered = !selected && hoveredId == feature.id;
@@ -1358,6 +1385,18 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
             ? DigosMapColors.selectionBorderDark
             : DigosMapColors.selectionBorder,
         borderStrokeWidth: 2.4,
+      );
+    }
+
+    if (!showLiveData) {
+      // Neutral local geometry is the offline map fallback. Never show cached
+      // donor/request counts after the live connection has been lost.
+      return Polygon(
+        points: feature.ring,
+        color: (dark ? const Color(0xFF4A4A4A) : const Color(0xFFE5E5E5))
+            .withValues(alpha: 0.42),
+        borderColor: Colors.transparent,
+        borderStrokeWidth: 0,
       );
     }
 
