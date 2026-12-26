@@ -26,11 +26,11 @@ void main() {
       isTrue,
     );
     expect(
-      repository.requestById(request.id)?.status,
+      repository.requests.firstWhere((item) => item.id == request.id).status,
       RequestStatus.rejected,
     );
     expect(
-      repository.requestById(request.id)?.reviewNote,
+      repository.requests.firstWhere((item) => item.id == request.id).reviewNote,
       'The uploaded documents need correction.',
     );
 
@@ -38,7 +38,7 @@ void main() {
       repository.undoRejectRequest(request.id, actorId: staff.id),
       isTrue,
     );
-    final restored = repository.requestById(request.id);
+    final restored = repository.requests.firstWhere((item) => item.id == request.id);
     expect(restored, isNotNull);
     expect(restored!.status, RequestStatus.pendingReview);
     expect(restored.reviewNote, isNull);
