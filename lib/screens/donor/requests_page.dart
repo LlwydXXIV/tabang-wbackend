@@ -2132,7 +2132,7 @@ class _RequestsPageState extends State<RequestsPage> {
       );
       if (updated && mounted) {
         await _loadLiveRequests();
-        if (!mounted) return;
+        if (!mounted || !context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const TabangSnackBar(
             content: Text('Your request was updated and chapter staff were notified.'),
