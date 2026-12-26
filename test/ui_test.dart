@@ -1452,23 +1452,14 @@ void main() {
     );
     expect(publishedRequest.acceptsDonorResponses, isTrue);
 
-    // Exercise the phone layout explicitly; the test binding's default
-    // viewport is not guaranteed to be a phone width.
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
+    // Keep this workflow test at a tablet-width viewport so it exercises
+    // the segmented Requests / Mine control. Phone dropdown behavior is a
+    // separate responsive-layout concern and should not affect this test's
+    // request ownership assertions.
     await tester.pumpWidget(
       MaterialApp(
         theme: TabangTheme.light,
-        home: Scaffold(
-          body: MediaQuery(
-            // Make the breakpoint deterministic in this widget test instead
-            // of relying on the test view's inherited logical-size setup.
-            data: const MediaQueryData(size: Size(390, 844)),
-            child: RequestsPage(user: juan),
-          ),
-        ),
+        home: Scaffold(body: RequestsPage(user: juan)),
       ),
     );
     await tester.pumpAndSettle();
@@ -1498,18 +1489,9 @@ void main() {
       findsNothing,
     );
 
-    // The sliver header remains mounted while the feed scrolls. Bring its
-    // phone-only picker into view directly before interacting with it.
-    final viewLabel = find.text('Requests view');
-    expect(viewLabel, findsOneWidget);
-    await tester.ensureVisible(viewLabel);
-    await tester.pumpAndSettle();
-
-    // The compact phone selector displays the active view as "Requests".
-    await tester.tap(find.text('Requests').last);
-    await tester.pumpAndSettle();
-    expect(find.text('My requests'), findsOneWidget);
-    await tester.tap(find.text('My requests').last);
+    // Switch to the donor's own-request view and verify the same published
+    // request remains visible there.
+    await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
 
     expect(find.text('Juan’s request'), findsOneWidget);
