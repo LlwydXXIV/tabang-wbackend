@@ -707,8 +707,27 @@ class _ChatModerationPageState extends State<ChatModerationPage> {
         ),
       ),
       title: Text(user.fullName.isEmpty ? user.alias : user.fullName),
-      subtitle: Text(
-        '${user.alias} · ${user.role.name} · ${user.status.label}',
+      subtitle: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${user.alias} · ${user.role.name} · ${user.status.label}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (_liveSuspensionReviews.containsKey(user.id))
+            IconButton(
+              tooltip: 'Read suspension appeal',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(
+                minWidth: 32,
+                minHeight: 32,
+              ),
+              onPressed: () => _showSuspensionReview(user),
+              icon: const Icon(Icons.mark_chat_unread, size: 18),
+            ),
+        ],
       ),
       trailing: canModerate
           ? Wrap(
