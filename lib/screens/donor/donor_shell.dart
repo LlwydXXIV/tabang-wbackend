@@ -30,9 +30,8 @@ import 'requests_page.dart';
 /// Layout rules:
 ///  * phones and small tablets get a Material 3 bottom navigation bar plus a
 ///    compact identity header;
-///  * wider windows get a rail that expands on hover, unless Settings keeps it extended;
-///  * mid-size windows can expand the rail with an explicit control, so the
-///    navigation never depends on a mouse hovering.
+///  * wider windows use the Settings-selected slim or extended rail;
+///  * desktop rail width does not change on hover.
 ///
 /// The previous build used a hover-only sidebar that collapsed to 72 px. That
 /// was invisible on touch and awkward on a trackpad. Every destination remains
@@ -700,7 +699,7 @@ class _DonorShellState extends State<DonorShell> {
     final width = MediaQuery.sizeOf(context).width;
     // Phones, portrait tablets and small laptops get the bottom bar. The rail
     // only appears when there is room for its labels plus a usable content
-    // column; Settings can keep it extended, otherwise it expands on hover.
+    // column; Settings selects the slim or extended layout without hover expansion.
     final compact = width < TabangBreakpoints.navigationRail;
     final wide = !compact;
     // `railExpanded` is the width target; `showLabels` waits for the slide to
