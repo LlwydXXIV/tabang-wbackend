@@ -1086,19 +1086,19 @@ class _DigosVectorMapState extends State<DigosVectorMap> {
                             return MarkerLayer(
                               markers: [
                                 for (final pin in widget.facilities)
-                                Marker(
-                                  point: DigosVectorMap.toMapFrame(pin.point),
-                                  width: 30 * pinScale,
-                                  height: 30 * pinScale,
-                                  child: _FacilityPin(
-                                    pin: pin,
-                                    dark: dark,
-                                    onTap: () => widget.onFacilityTap(pin),
-                                    scale: pinScale,
+                                  Marker(
+                                    point: DigosVectorMap.toMapFrame(pin.point),
+                                    width: 30 * pinScale,
+                                    height: 30 * pinScale,
+                                    child: _FacilityPin(
+                                      pin: pin,
+                                      dark: dark,
+                                      onTap: () => widget.onFacilityTap(pin),
+                                      scale: pinScale,
+                                    ),
                                   ),
-                                ),
-                            ],
-                          );
+                              ],
+                            );
                         },
                       ),
 
