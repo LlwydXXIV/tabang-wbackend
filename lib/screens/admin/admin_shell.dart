@@ -555,6 +555,21 @@ class _AdminShellState extends State<AdminShell> {
 
   /// Opens Operations directly on the inventory section, without adding a
   /// second top-level Inventory destination to the staff sidebar.
+  void _openNotifications() {
+    _repo.markTabSeen(widget.user.id, 'messages');
+    setState(() {
+      _index = 2;
+      writeAppSessionInt(_navigationStorageKey, 2);
+      _navHidden = false;
+      _chatKey = UniqueKey();
+      _pages[2] = AdminMessagesPage(
+        key: _chatKey,
+        user: widget.user,
+        initialNotifications: true,
+      );
+    });
+  }
+
   void _openOperationsInventory() {
     _repo.markTabSeen(widget.user.id, 'operations');
     setState(() {
@@ -619,11 +634,10 @@ class _AdminShellState extends State<AdminShell> {
     // Moderation is a tab inside Users, so staff warn or suspend an account
     // where they see it instead of in a second sidebar destination.
     _Destination('Users', Icons.people_outline, Icons.people),
-    _Destination('Notifications', Icons.notifications_none, Icons.notifications),
   ];
 
   /// Bottom-bar slots on phones and small tablets.
-  static const _phoneIndices = <int>[0, 1, 2, 3, 4];
+  static const _phoneIndices = <int>[0, 1, 2, 3];
 
   /// Repository "new activity" surface behind each destination. Messages keep
   /// their own unread counter instead.
@@ -658,12 +672,6 @@ class _AdminShellState extends State<AdminShell> {
       return Tooltip(
         message: _messageTooltip,
         child: _UnreadBadge(count: unreadMessages, child: icon),
-      );
-    }
-    if (index == 4) {
-      return Tooltip(
-        message: _notificationTooltip,
-        child: _UnreadBadge(count: unreadNotifications, child: icon),
       );
     }
     if (newIndices.contains(index)) return _NewDot(child: icon);
@@ -860,6 +868,7 @@ class _AdminShellState extends State<AdminShell> {
         return AdminOverviewPage(
           user: widget.user,
           onOpenInventory: _openOperationsInventory,
+          onOpenNotifications: _openNotifications,
         );
       case 1:
         return OperationsWorkspacePage(
@@ -878,8 +887,6 @@ class _AdminShellState extends State<AdminShell> {
           currentUser: widget.user,
           onOpenMessages: (threadId) => _openMessages(threadId: threadId),
         );
-      case 4:
-        return UserNotificationsPage(user: widget.user);
       default:
         return AdminOverviewPage(
           user: widget.user,
