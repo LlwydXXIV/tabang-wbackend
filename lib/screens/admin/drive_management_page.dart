@@ -385,9 +385,17 @@ class _DriveManagementPageState extends State<DriveManagementPage> {
                 if (!_isAdmin &&
                     (_canPropose ||
                         drive.proposedById == widget.currentUser.id))
-                  TextButton(
+                  TextButton.icon(
                     onPressed: busy ? null : () => _withdraw(drive),
-                    child: const Text('Withdraw'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TabangSpace.md,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.undo_outlined, size: 15),
+                    label: const Text('Withdraw'),
                   ),
               ],
             ),
@@ -1636,8 +1644,43 @@ class _ApproveDriveDialogState extends State<_ApproveDriveDialog> {
                 ],
               ] else if (widget.drive.photoAsset != null) ...[
                 const SizedBox(height: TabangSpace.md),
+                Builder(
+                  builder: (context) {
+                    final path = widget.drive.photoAsset!;
+                    final preview = path.startsWith('assets/')
+                        ? Image.asset(
+                            path,
+                            width: double.infinity,
+                            height: 150,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox(
+                              height: 150,
+                              child: Center(
+                                child: Text('Existing thumbnail preview unavailable'),
+                              ),
+                            ),
+                          )
+                        : Image.network(
+                            AppRepository.supabase?.bloodDriveThumbnailUrl(path) ?? '',
+                            width: double.infinity,
+                            height: 150,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox(
+                              height: 150,
+                              child: Center(
+                                child: Text('Existing thumbnail preview unavailable'),
+                              ),
+                            ),
+                          );
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(TabangRadius.md),
+                      child: preview,
+                    );
+                  },
+                ),
+                const SizedBox(height: TabangSpace.sm),
                 Text(
-                  'A thumbnail has already been uploaded for this proposal. It will be kept when the drive is approved.',
+                  'The staff-uploaded thumbnail is already attached. It will be reused when you approve this drive; no second upload is needed.',
                   style: TextStyle(fontSize: 11.5, color: context.textMuted),
                 ),
               ] else ...[
