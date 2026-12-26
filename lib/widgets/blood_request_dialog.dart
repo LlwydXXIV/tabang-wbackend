@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -922,6 +925,18 @@ Future<void> showBloodRequestDialog(
   noteController.dispose();
 }
 
+class _RequestEditAttachment {
+  const _RequestEditAttachment({
+    required this.bytes,
+    required this.fileName,
+    required this.mimeType,
+  });
+
+  final Uint8List bytes;
+  final String fileName;
+  final String mimeType;
+}
+
 /// Lets the owner correct request details and attachments while the request
 /// is awaiting chapter review. Rejected and staff-reviewed requests are locked.
 Future<bool> showEditBloodRequestDialog(
@@ -1019,7 +1034,7 @@ Future<bool> showEditBloodRequestDialog(
   final existingDocuments = <String, RequestDocument>{
     for (final document in loadedDocuments) document.kind: document,
   };
-  final selectedAttachments = <String, _DonorRegistrationAttachment>{};
+  final selectedAttachments = <String, _RequestEditAttachment>{};
   final removedDocumentKinds = <String>{};
 
   try {
