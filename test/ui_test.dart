@@ -1495,9 +1495,12 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, 1000));
     await tester.pumpAndSettle();
 
-    // On phones, the request views are presented in a compact dropdown.
-    await tester.tap(find.byType(TabangDropdown).first);
+    // The compact phone selector displays the active view as "Requests".
+    // Tap that visible value rather than relying on the generic widget type.
+    expect(find.text('Requests view'), findsOneWidget);
+    await tester.tap(find.text('Requests').last);
     await tester.pumpAndSettle();
+    expect(find.text('My requests'), findsOneWidget);
     await tester.tap(find.text('My requests').last);
     await tester.pumpAndSettle();
 
