@@ -84,7 +84,10 @@ class _AdminShellState extends State<AdminShell> {
     try {
       final unreadCount = await backend.unreadNotificationCount();
       if (!mounted || widget.user.id != userId) return;
-      setState(() => _unreadNotificationCount = unreadCount);
+      setState(() {
+        _unreadNotificationCount = unreadCount;
+        if (_pages.containsKey(0)) _pages[0] = _buildPage(0);
+      });
     } catch (error) {
       debugPrint('Could not refresh notification badge: $error');
     } finally {
