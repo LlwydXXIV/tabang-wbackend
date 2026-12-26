@@ -234,7 +234,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
             subtitle: 'Updates, donation guidance and upcoming drives across Digos City.',
             actions: [
               SizedBox(
-                width: context.isPhone ? double.infinity : 240,
+                width: context.isPhone ? 210 : 240,
                 child: TextField(
                   controller: _searchController,
                   onChanged: (v) => setState(() => _query = v),
