@@ -1191,25 +1191,35 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     BuildContext context,
     BloodRequest request,
   ) async {
-    if (!_liveMode || !widget.user.role.canFulfillRequests) return;
+    if (!widget.user.role.canFulfillRequests) return;
     try {
-      final backend = AppRepository.supabase;
-      if (backend == null) {
-        throw StateError('The live request service is unavailable.');
+      final bool restored;
+      if (_liveMode) {
+        final backend = AppRepository.supabase;
+        if (backend == null) {
+          throw StateError('The live request service is unavailable.');
+        }
+        restored = await backend.undoRejectRequest(
+          request.id,
+          actorId: widget.user.id,
+        );
+      } else {
+        restored = _repo.undoRejectRequest(
+          request.id,
+          actorId: widget.user.id,
+        );
       }
-      final restored = await backend.undoRejectRequest(
-        request.id,
-        actorId: widget.user.id,
-      );
       if (!restored) {
         throw StateError('The rejected request was not restored.');
       }
       if (!mounted || !context.mounted) return;
       setState(() => _showRejectedRequests = false);
-      if (widget.onRefresh != null) {
-        widget.onRefresh!();
-      } else {
-        await _loadLiveData();
+      if (_liveMode) {
+        if (widget.onRefresh != null) {
+          widget.onRefresh!();
+        } else {
+          await _loadLiveData();
+        }
       }
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
