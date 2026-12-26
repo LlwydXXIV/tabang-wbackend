@@ -1046,10 +1046,17 @@ class _ChatPageState extends State<ChatPage> {
           child: Row(
             children: [
         if (!compact || !showDetail)
-          SizedBox(
-            width: compact ? double.infinity : 300,
-            child: Column(
-              children: [
+          Flexible(
+            // A non-flex child with width: double.infinity inside this Row
+            // receives unbounded horizontal constraints on phones. Some
+            // Android renderers fail this layout and leave Messages blank.
+            // Tight flex fills the available phone width; desktop keeps its
+            // fixed 300 px conversation rail.
+            fit: compact ? FlexFit.tight : FlexFit.loose,
+            child: SizedBox(
+              width: compact ? null : 300,
+              child: Column(
+                children: [
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
@@ -1170,7 +1177,8 @@ class _ChatPageState extends State<ChatPage> {
                           },
                         ),
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         if (!compact) const VerticalDivider(width: 1),
