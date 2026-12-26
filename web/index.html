@@ -19,6 +19,44 @@
   <title>TABANG</title>
   <link rel="manifest" href="manifest.json">
 
+  <!--
+    Supabase Flutter v2 opens a same-origin BroadcastChannel for auth events
+    even when persistSession is false. Namespace BroadcastChannels by this
+    browsing context so signing in/out in one localhost tab never changes
+    another tab. window.name survives a reload, while each new tab gets its
+    own identifier.
+  -->
+  <script>
+    (function () {
+      const marker = 'tabang-authenticated-tab-v2:';
+      let tabName = window.name || '';
+      let tabId = tabName.startsWith(marker)
+        ? tabName.slice(marker.length)
+        : '';
+
+      if (!tabId) {
+        const randomId = window.crypto && typeof window.crypto.randomUUID === 'function'
+          ? window.crypto.randomUUID()
+          : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+        tabId = randomId;
+        window.name = marker + tabId;
+      }
+
+      const NativeBroadcastChannel = window.BroadcastChannel;
+      if (typeof NativeBroadcastChannel === 'function') {
+        try {
+          window.BroadcastChannel = class TabangTabBroadcastChannel extends NativeBroadcastChannel {
+            constructor(channelName) {
+              super(String(channelName) + ':tabang-tab:' + tabId);
+            }
+          };
+        } catch (error) {
+          console.warn('TABANG could not isolate browser broadcast channels:', error);
+        }
+      }
+    })();
+  </script>
+
   <!-- No mapping SDK or API key. The base map uses keyless OSM raster tiles;
        the barangay geometry, labels and pins are drawn locally on a Flutter
        canvas, so the city still renders offline. -->
