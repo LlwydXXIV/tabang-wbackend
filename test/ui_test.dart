@@ -398,10 +398,10 @@ void main() {
 
     final title = tester.getSize(find.text('Discover'));
     expect(title.height, lessThan(50));
-    // Headers are one compact line now: the description is exposed as a
-    // hover/label tooltip instead of a second grey paragraph.
+    // The supporting description remains visible beneath the title on
+    // compact layouts so touch users do not need a hover tooltip.
     expect(
-      find.byTooltip('Updates and drives across Digos City.'),
+      find.text('Updates and drives across Digos City.'),
       findsOneWidget,
     );
   });
@@ -1485,11 +1485,8 @@ void main() {
       findsNothing,
     );
 
-    await tester.scrollUntilVisible(
-      find.text('Mine'),
-      -400,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.text('Mine'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Mine'));
     await tester.pumpAndSettle();
 
