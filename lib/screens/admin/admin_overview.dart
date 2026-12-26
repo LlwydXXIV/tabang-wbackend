@@ -346,15 +346,15 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
             subtitle: 'Supply, donor engagement and barangay coverage for Digos City.',
             actions: [
               IconButton(
-                tooltip: unreadNotificationCount > 0
-                    ? 'Notifications · $unreadNotificationCount unread'
+                tooltip: widget.unreadNotificationCount > 0
+                    ? 'Notifications · $widget.unreadNotificationCount unread'
                     : 'Notifications',
                 onPressed: widget.onOpenNotifications,
                 icon: Badge(
-                  isLabelVisible: unreadNotificationCount > 0,
+                  isLabelVisible: widget.unreadNotificationCount > 0,
                   backgroundColor: TabangColors.crimson,
                   label: Text(
-                    unreadNotificationCount > 99 ? '99+' : '$unreadNotificationCount',
+                    widget.unreadNotificationCount > 99 ? '99+' : '$widget.unreadNotificationCount',
                     style: const TextStyle(fontSize: 9, color: Colors.white),
                   ),
                   child: const Icon(Icons.notifications_outlined),
