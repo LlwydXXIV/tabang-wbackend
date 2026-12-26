@@ -1927,12 +1927,16 @@ class SupabaseRepository {
   Future<bool> removeOwnRequestDocument(RequestDocument document) async {
     final supabaseClient = client;
     final uid = auth.currentUser?.id;
+    final documentId = document.id;
     if (supabaseClient == null || uid == null) {
       throw StateError('Sign in to remove a request document.');
     }
+    if (documentId == null || documentId.isEmpty) {
+      throw StateError('This attachment has no uploaded document record.');
+    }
     final result = await rpc.call(
       'requester_remove_request_document',
-      params: {'p_document_id': document.id},
+      params: {'p_document_id': documentId},
     );
     final path = result?.toString();
     if (path == null || path.trim().isEmpty) return false;
