@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:tabang/core/offline_sync_service.dart';
 import 'package:tabang/widgets/digos_vector_map.dart';
 
 void main() {
@@ -235,10 +236,15 @@ void main() {
       tester,
     ) async {
       final previousTilesEnabled = DigosVectorMap.tilesEnabled;
+      final previousOnline = OfflineSyncService.instance.isOnline;
       DigosVectorMap.tilesEnabled = false;
+      OfflineSyncService.instance.setConnectionStateForTesting(isOnline: true);
       final controller = MapController();
       addTearDown(() {
         DigosVectorMap.tilesEnabled = previousTilesEnabled;
+        OfflineSyncService.instance.setConnectionStateForTesting(
+          isOnline: previousOnline,
+        );
         controller.dispose();
       });
 
