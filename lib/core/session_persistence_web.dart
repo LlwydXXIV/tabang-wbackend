@@ -7,12 +7,13 @@ import 'package:web/web.dart' as web;
 /// tab-local in-memory auth.
 const _supabaseSessionKey = 'sb-wjmjicuoeazjpjjkrnmt-auth-token';
 const _tabAuthRefreshTokenKey = 'tabang.auth-refresh-token.v1';
-const _tabSessionMarker = 'tabang-authenticated-tab-v1';
+const _tabSessionMarkerPrefix = 'tabang-authenticated-tab-v2:';
 const _navigationPrefix = 'tabang.navigation.';
 const _accountPreferencePrefix = 'tabang.account-preferences.';
 
-/// Disable Supabase's cross-tab BroadcastChannel. The refresh token is saved
-/// separately in this tab's sessionStorage and restored by main.dart.
+/// Keep the session in memory inside the v2 SDK. web/index.html also
+/// namespaces the v2 auth BroadcastChannel by this tab's window.name because
+/// the pinned v2 client broadcasts even when persistSession is false.
 FlutterAuthClientOptions get tabangWebAuthOptions =>
     FlutterAuthClientOptions(persistSession: false);
 
@@ -73,12 +74,15 @@ void prepareAppSessionForLaunch(Uri uri) {
       uri.fragment.contains('access_token=') ||
       uri.fragment.contains('refresh_token=');
 
-  // A newly opened tab can inherit a copy of its opener's sessionStorage.
-  // window.name is scoped to the browsing context and survives a reload, so
-  // it distinguishes that new tab from a refresh of the existing TABANG tab.
-  final isExistingTab = web.window.name == _tabSessionMarker;
+  // index.html assigns a unique window.name to this browsing context before
+  // the Supabase SDK loads. It survives reloads, but a new tab receives a new
+  // id and therefore a distinct auth BroadcastChannel.
+  final tabName = web.window.name;
+  final isExistingTab = tabName.startsWith(_tabSessionMarkerPrefix) &&
+      tabName.length > _tabSessionMarkerPrefix.length;
   if (!isExistingTab) {
-    web.window.name = _tabSessionMarker;
+    final tabId = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+    web.window.name = '$_tabSessionMarkerPrefix$tabId';
     // A duplicated tab may inherit sessionStorage, but must never inherit
     // another browser tab's authenticated session.
     web.window.sessionStorage
