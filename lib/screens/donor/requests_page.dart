@@ -833,11 +833,11 @@ class _RequestsPageState extends State<RequestsPage> {
           ),
           if (_isDonor && _donorTab == _DonorRequestsTab.donate)
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                TabangSpace.xl,
+              padding: EdgeInsets.fromLTRB(
+                context.pagePadding.left,
                 0,
-                TabangSpace.xl,
-                TabangSpace.xl,
+                context.pagePadding.right,
+                context.pagePadding.bottom,
               ),
               sliver: SliverToBoxAdapter(child: _buildDonateTab(context)),
             )
@@ -896,11 +896,11 @@ class _RequestsPageState extends State<RequestsPage> {
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(
-                TabangSpace.xl,
+              padding: EdgeInsets.fromLTRB(
+                context.pagePadding.left,
                 0,
-                TabangSpace.xl,
-                TabangSpace.xl,
+                context.pagePadding.right,
+                context.pagePadding.bottom,
               ),
               sliver: SliverList.builder(
                 itemCount: requests.length,
