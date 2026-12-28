@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../widgets/common.dart';
 import '../../core/app_repo.dart';
+import '../../core/supabase/public_table_change_hub.dart';
 
 import '../../core/models.dart';
 import '../../theme.dart';
@@ -64,6 +65,8 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   bool _inventoryLoadInFlight = false;
   bool _inventoryReloadQueued = false;
   String? _inventoryError;
+  PublicTableChangeSubscription? _publicChangeSubscription;
+  Timer? _realtimeRefreshTimer;
   bool _mapLoadInFlight = false;
   bool _mapReloadQueued = false;
   bool _refreshing = false;
@@ -75,6 +78,28 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   @override
   void initState() {
     super.initState();
+    if (AppRepository.isLive) {
+      _publicChangeSubscription = AppRepository.supabase?.listenToPublicTables(
+        PublicTableChangeHub.supportedTables,
+        (_) {
+          _realtimeRefreshTimer?.cancel();
+          _realtimeRefreshTimer = Timer(
+            const Duration(milliseconds: 250),
+            () {
+              if (!mounted) return;
+              final refreshes = <Future<void>>[_loadLiveData()];
+              if (_visitedSections.contains(0)) {
+                refreshes.add(_loadMapData(force: true));
+              }
+              if (_visitedSections.contains(1)) {
+                refreshes.add(_loadInventoryData(force: true));
+              }
+              unawaited(Future.wait(refreshes));
+            },
+          );
+        },
+      );
+    }
     _loadLiveData();
     if (_visitedSections.contains(0)) _loadMapData();
     if (_visitedSections.contains(1)) _loadInventoryData();
@@ -282,6 +307,14 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     if (_section == 0) refreshes.add(_loadMapData(force: true));
     if (_section == 1) refreshes.add(_loadInventoryData(force: true));
     await Future.wait(refreshes);
+  }
+
+  @override
+  void dispose() {
+    _publicChangeSubscription?.cancel();
+    _publicChangeSubscription = null;
+    _realtimeRefreshTimer?.cancel();
+    super.dispose();
   }
 
   @override
