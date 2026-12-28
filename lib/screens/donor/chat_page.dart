@@ -1102,6 +1102,11 @@ class _ChatPageState extends State<ChatPage> {
                   child: ListView.builder(
                     itemCount: _liveThreads.length,
                     itemBuilder: (context, index) {
+                            // Realtime can replace the list while a lazy
+                            // sliver is reusing an older child delegate.
+                            if (index < 0 || index >= _liveThreads.length) {
+                              return const SizedBox.shrink();
+                            }
                             final thread = _liveThreads[index];
                             final isA = thread.participantAId == widget.user.id;
                             final roleLabel = thread.isGroup
@@ -1248,6 +1253,12 @@ class _ChatPageState extends State<ChatPage> {
                                 padding: const EdgeInsets.all(16),
                                 itemCount: selected.messages.length,
                                 itemBuilder: (context, index) {
+                                  // A conversation can receive edits/deletes
+                                  // while its message list is being rebuilt.
+                                  if (index < 0 ||
+                                      index >= selected.messages.length) {
+                                    return const SizedBox.shrink();
+                                  }
                                   final message = selected.messages[index];
                                   final mine =
                                       message.senderId == widget.user.id;
