@@ -183,10 +183,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
   final ValueNotifier<String> _query = ValueNotifier<String>('');
   _OperationsMapMode _mapMode = _OperationsMapMode.half;
 
-  /// Fraction of the phone's body height given to the map (0–1). Tapping the
-  /// divider cycles between 0, [_halfFraction], and 1.
-  double _mapFraction = 0.52;
-
   /// Width of the desktop request panel. Tapping the vertical divider toggles
   /// between this normal width and zero (map only).
   double _panelWidth = _widePanelWidth;
@@ -423,12 +419,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   /// Minimum height a panel is laid out at while it animates away; below this
   /// it is clipped rather than reflowed into its own header.
-  // The panel header occupies slightly more than 200 px on phones when
-  // the split animation passes through its minimum visible list height.
-  // Keep enough vertical room during that transition to avoid a RenderFlex
-  // overflow while the map and list exchange space.
-  static const double _minPaneLayoutHeight = 216;
-
   /// Width of the request panel on a wide window.
   static const double _widePanelWidth = 330;
 
@@ -482,11 +472,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
     );
   }
 
-  /// The map fraction that the narrow split snaps back to.
-  static const double _halfFraction = 0.52;
-
-  /// Phone arrangement: tapping the divider cycles between map-only,
-  /// list-only, and the normal half-and-half split.
   /// On phones, keep the request/donor panel in the page and open the
   /// map only when requested. Tablet and desktop continue using the split view.
   Widget _buildNarrowLayout(
@@ -525,22 +510,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
         ),
       ),
     );
-  }
-
-  /// On narrow screens the divider cycles map-only -> list-only -> split.
-  void _toggleNarrowSplit() {
-    setState(() {
-      if (_mapMode == _OperationsMapMode.half) {
-        _mapMode = _OperationsMapMode.mapOnly;
-        _mapFraction = 1;
-      } else if (_mapMode == _OperationsMapMode.mapOnly) {
-        _mapMode = _OperationsMapMode.hidden;
-        _mapFraction = 0;
-      } else {
-        _mapMode = _OperationsMapMode.half;
-        _mapFraction = _halfFraction;
-      }
-    });
   }
 
   /// Wide arrangement: tapping the vertical divider toggles the request list.
@@ -674,7 +643,6 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
             ? _OperationsMapMode.half
             : _OperationsMapMode.mapOnly;
         if (_mapMode == _OperationsMapMode.half) {
-          _mapFraction = _halfFraction;
           _panelWidth = _widePanelWidth;
         }
       }),
