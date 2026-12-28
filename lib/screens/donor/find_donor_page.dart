@@ -221,8 +221,8 @@ class _FindDonorPageState extends State<FindDonorPage> {
     if (AppRepository.isLive) {
       if (AppRepository.supabase?.supportsRealtime == true) {
         _publicChangeSubscription = AppRepository.supabase!.listenToPublicTables(
-        PublicTableChangeHub.supportedTables,
-        _scheduleLiveRefresh,
+          PublicTableChangeHub.supportedTables,
+          _scheduleLiveRefresh,
       );
       }
       unawaited(_loadLiveData());
