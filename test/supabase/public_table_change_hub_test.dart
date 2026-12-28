@@ -48,6 +48,7 @@ void main() {
         'request_public',
         'donor_directory_public',
         'blood_drives_public',
+        'blood_units_public',
       });
       expect(() => hub.listen({'profiles'}, (_) {}), throwsArgumentError);
     });
