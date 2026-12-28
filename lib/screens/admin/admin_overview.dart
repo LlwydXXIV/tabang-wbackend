@@ -70,14 +70,14 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
     if (AppRepository.isLive) {
       if (AppRepository.supabase?.supportsRealtime == true) {
         _publicChangeSubscription = AppRepository.supabase!.listenToPublicTables(
-        PublicTableChangeHub.supportedTables,
-        (_) {
-          _realtimeRefreshTimer?.cancel();
-          _realtimeRefreshTimer = Timer(
-            const Duration(milliseconds: 250),
-            () {
-              if (mounted) unawaited(_refreshLiveOverview());
-            },
+          PublicTableChangeHub.supportedTables,
+          (_) {
+            _realtimeRefreshTimer?.cancel();
+            _realtimeRefreshTimer = Timer(
+              const Duration(milliseconds: 250),
+              () {
+                if (mounted) unawaited(_refreshLiveOverview());
+              },
           );
         },
       );
