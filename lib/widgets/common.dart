@@ -332,7 +332,7 @@ class PageHeader extends StatelessWidget {
     final titleText = Text(
       title,
       style: TextStyle(
-        fontSize: context.isPhone ? 19 : 21,
+        fontSize: context.isPhone ? 19 : (context.isTablet ? 20 : 21),
         fontWeight: FontWeight.w800,
         letterSpacing: -0.4,
         height: 1.2,
