@@ -76,7 +76,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
       (_) => _advanceFeaturedContent(),
     );
     if (AppRepository.isLive) {
-      _driveSubscription = AppRepository.supabase?.listenToPublicTables(
+      if (AppRepository.supabase?.supportsRealtime == true) {
+        _driveSubscription = AppRepository.supabase!.listenToPublicTables(
         {'blood_drives_public'},
         (_) {
           _liveRefreshTimer?.cancel();
@@ -88,6 +89,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
           );
         },
       );
+      }
       _loadLiveFeed();
     } else {
       _repo.addListener(_refresh);
