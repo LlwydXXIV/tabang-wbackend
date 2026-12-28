@@ -487,61 +487,43 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
 
   /// Phone arrangement: tapping the divider cycles between map-only,
   /// list-only, and the normal half-and-half split.
+  /// On phones, keep the request/donor panel in the page and open the
+  /// map only when requested. Tablet and desktop continue using the split view.
   Widget _buildNarrowLayout(
     BuildContext context, {
     required double width,
     required double height,
-  }) {
-    final available = math.max(0.0, height - MapSplitHandle.extent);
-    final mapTarget = switch (_mapMode) {
-      _OperationsMapMode.hidden => 0.0,
-      _OperationsMapMode.mapOnly => available,
-      _OperationsMapMode.half => math.min(
-        available,
-        math.max(220.0, available * _mapFraction),
-      ),
-    };
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: mapTarget, end: mapTarget),
-      duration: _paneAnimation,
-      curve: Curves.easeOutCubic,
-      builder: (context, animatedHeight, _) {
-        final mapHeight = animatedHeight.clamp(0.0, available);
-        final listHeight = math.max(0.0, available - mapHeight);
-        final layoutHeight = math.max(listHeight, _minPaneLayoutHeight);
-        return Column(
-          children: [
-            if (mapHeight >= 1)
-              SizedBox(
-                width: width,
-                height: mapHeight,
-                child: _buildMapPane(context, compact: true),
+  }) => _buildPanel(context, compact: true);
+
+  void _showPhoneMap(BuildContext context) {
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: 'Operations map',
+      barrierColor: Colors.black54,
+      pageBuilder: (dialogContext, _, _) => Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(child: _buildMapPane(context, compact: true)),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Material(
+                  color: context.surface.withValues(alpha: 0.96),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: 'Close map',
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
               ),
-            MapSplitHandle(
-              key: const ValueKey('mapSplitHandle'),
-              vertical: false,
-              tooltip: _mapMode == _OperationsMapMode.mapOnly
-                  ? 'Tap to show the request list'
-                  : _mapMode == _OperationsMapMode.hidden
-                  ? 'Tap to show the map'
-                  : 'Tap to switch the map and request list',
-              onTap: _toggleNarrowSplit,
-            ),
-            Expanded(
-              child: listHeight < 1
-                  ? const SizedBox.shrink()
-                  : ClipRect(
-                      child: OverflowBox(
-                        alignment: Alignment.topCenter,
-                        minHeight: layoutHeight,
-                        maxHeight: layoutHeight,
-                        child: _buildPanel(context, compact: true),
-                      ),
-                    ),
-            ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -920,6 +902,14 @@ class _OperationsMapPageState extends State<OperationsMapPage> {
                       ],
                     ),
                   ),
+                  if (compact)
+                    IconButton(
+                      key: const ValueKey('openOperationsMap'),
+                      tooltip: 'Open operations map',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _showPhoneMap(context),
+                      icon: const Icon(Icons.map_outlined, size: 20),
+                    ),
                   if (_selected != null)
                     Tooltip(
                       message: 'Clear barangay filter',
