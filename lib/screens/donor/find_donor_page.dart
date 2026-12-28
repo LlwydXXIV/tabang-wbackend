@@ -853,66 +853,44 @@ class _FindDonorPageState extends State<FindDonorPage> {
 
   /// Phone arrangement: tapping the divider cycles through map-only,
   /// list-only and the normal balanced split.
+  /// Phones keep the directory as the page's primary content. The map is
+  /// opened on demand in a full-screen overlay so it never competes with the
+  /// list for the limited viewport height.
   Widget _buildNarrowLayout(
     BuildContext context, {
     required double width,
     required double height,
-  }) {
-    final available = math.max(0.0, height - MapSplitHandle.extent);
-    final mapTarget = switch (_mapMode) {
-      _DonorMapMode.hidden => 0.0,
-      _DonorMapMode.mapOnly => available,
-      _DonorMapMode.half => math.min(
-        available,
-        math.max(220.0, available * _mapFraction),
-      ),
-    };
-    return TweenAnimationBuilder<double>(
-      // begin == end on the first build, so the page opens at the half split
-      // without animating from zero. Later target changes animate from the
-      // current height.
-      tween: Tween<double>(begin: mapTarget, end: mapTarget),
-      duration: _paneAnimation,
-      curve: Curves.easeOutCubic,
-      builder: (context, animatedHeight, _) {
-        final mapHeight = animatedHeight.clamp(0.0, available);
-        final listHeight = math.max(0.0, available - mapHeight);
-        final layoutHeight = math.max(listHeight, _minPaneLayoutHeight);
-        return Column(
-          children: [
-            if (mapHeight >= 1)
-              SizedBox(
-                width: width,
-                height: mapHeight,
-                // A map laid out at a sub-pixel height has no camera to fit;
-                // the last sliver is invisible anyway.
-                child: _buildMapPane(context, compact: true),
+  }) => _buildDonorPane(context, compact: true);
+
+  void _showPhoneMap(BuildContext context) {
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: 'Community map',
+      barrierColor: Colors.black54,
+      pageBuilder: (dialogContext, _, _) => Material(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(child: _buildMapPane(context, compact: true)),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Material(
+                  color: context.surface.withValues(alpha: 0.96),
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: 'Close map',
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
               ),
-            MapSplitHandle(
-              key: const ValueKey('mapSplitHandle'),
-              vertical: false,
-              tooltip: _mapMode == _DonorMapMode.mapOnly
-                  ? 'Tap to show the donor list'
-                  : _mapMode == _DonorMapMode.hidden
-                  ? 'Tap to show the map'
-                  : 'Tap to show the map or donor list',
-              onTap: _toggleNarrowSplit,
-            ),
-            Expanded(
-              child: listHeight < 1
-                  ? const SizedBox.shrink()
-                  : ClipRect(
-                      child: OverflowBox(
-                        alignment: Alignment.topCenter,
-                        minHeight: layoutHeight,
-                        maxHeight: layoutHeight,
-                        child: _buildDonorPane(context, compact: true),
-                      ),
-                    ),
-            ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1279,6 +1257,14 @@ class _FindDonorPageState extends State<FindDonorPage> {
                       ],
                     ),
                   ),
+                  if (compact)
+                    IconButton(
+                      key: const ValueKey('openCommunityMap'),
+                      tooltip: 'Open community map',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _showPhoneMap(context),
+                      icon: const Icon(Icons.map_outlined, size: 20),
+                    ),
                   if (AppRepository.isLive)
                     IconButton(
                       tooltip: 'Refresh Community data',
