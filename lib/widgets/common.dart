@@ -219,7 +219,7 @@ class _SurfaceCardState extends State<SurfaceCard> {
     final cardPadding = widget.padding == defaultPadding
         ? EdgeInsets.all(
             context.isPhone
-                ? TabangSpace.md
+                ? TabangSpace.lg
                 : (context.isTablet ? 18.0 : TabangSpace.lg),
           )
         : widget.padding;
