@@ -1239,7 +1239,7 @@ class _DiscoverPageState extends State<DiscoverPage> {
               const gap = TabangSpace.md;
               // A steady 2x2 block: four short facts read as a checklist, not
               // as a ragged single row that leaves one tile stranded.
-              final columns = constraints.maxWidth >= 320 ? 2 : 1;
+              final columns = constraints.maxWidth >= 380 ? 2 : 1;
               final width =
                   (constraints.maxWidth - gap * (columns - 1)) / columns;
               return Wrap(
