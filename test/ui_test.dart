@@ -597,7 +597,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('phone operations map cycles with the tap split handle', (
+  testWidgets('phone operations map opens in a popup', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
