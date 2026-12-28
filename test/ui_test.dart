@@ -138,7 +138,7 @@ void main() {
   testWidgets('find donor map loads the real boundaries and stays tappable', (
     tester,
   ) async {
-    // Phone layout: the map stacks above the collapsible donor list.
+    // Phone layout: the donor directory is primary and the map opens separately.
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -180,9 +180,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Available donors'), findsOneWidget);
-    await tester.tap(find.byTooltip('Close map'));
-    await tester.pumpAndSettle();
-    expect(find.byType(DigosVectorMap), findsNothing);
 
     // The scale bar is tied to the live camera, not a cached zoom: its label
     // and the number of pixels drawn must describe the same ground distance.
@@ -206,38 +203,14 @@ void main() {
     expect(find.textContaining('© OpenStreetMap contributors'), findsOneWidget);
     expect(find.textContaining('HOT style'), findsNothing);
 
-    // The old four-mode dropdown and header switches are gone. A tap divider
-    // now sits between the map and the directory.
+    // The phone popup owns the map; it has no embedded split handle.
     expect(find.byKey(const ValueKey('findDonorMapModeMenu')), findsNothing);
-    expect(find.byKey(const ValueKey('hideDonorMapButton')), findsNothing);
-    expect(find.byKey(const ValueKey('showDonorMapButton')), findsNothing);
-    expect(find.byKey(const ValueKey('collapseDonorListButton')), findsNothing);
-    final splitHandle = find.byKey(const ValueKey('mapSplitHandle'));
-    expect(splitHandle, findsOneWidget);
-    final halfHeight = tester.getSize(find.byType(DigosVectorMap)).height;
-
-    // Tap the divider: the map grows to the full page and the donor
-    // panel becomes the compact restore bubble over it.
-    await tester.tap(splitHandle);
-    await tester.pumpAndSettle();
-    expect(find.byType(DigosVectorMap), findsOneWidget);
-    // The donor pane is hidden, so only the restore bubble names the list.
-    expect(find.textContaining('Available donors'), findsNothing);
-    expect(find.text('Show donor list'), findsOneWidget);
-    // The divider itself cycles map-only -> list-only -> balanced split.
-    await tester.tap(splitHandle);
+    expect(find.byKey(const ValueKey('mapSplitHandle')), findsNothing);
+    await tester.tap(find.byTooltip('Close map'));
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsNothing);
-    expect(find.textContaining('Available donors'), findsOneWidget);
-
-    await tester.tap(splitHandle);
-    await tester.pumpAndSettle();
-    expect(find.byType(DigosVectorMap), findsOneWidget);
-    expect(find.textContaining('Available donors'), findsOneWidget);
-    expect(
-      tester.getSize(find.byType(DigosVectorMap)).height,
-      closeTo(halfHeight, 1),
-    );
+    expect(find.text('Available donors'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('find donor desktop layout keeps its overlays and controls', (
