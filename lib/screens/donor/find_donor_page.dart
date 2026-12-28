@@ -864,8 +864,8 @@ class _FindDonorPageState extends State<FindDonorPage> {
             children: [
               Positioned.fill(child: _buildMapPane(context, compact: true)),
               Positioned(
-                top: 8,
-                right: 8,
+                bottom: 12,
+                right: 150,
                 child: Material(
                   color: context.surface.withValues(alpha: 0.96),
                   shape: const CircleBorder(),
