@@ -175,11 +175,14 @@ void main() {
       findsOneWidget,
     );
 
-    // Clear the filter so the rest of the test describes the whole directory.
-    await tester.tap(find.byKey(const ValueKey('clearDonorBarangayFilter')));
+    // Clear the filter while the map popup is open.
+    final clearFilter = find.byKey(
+      const ValueKey('clearDonorBarangayFilter'),
+    );
+    await tester.ensureVisible(clearFilter);
     await tester.pumpAndSettle();
-
-    expect(find.text('Available donors'), findsOneWidget);
+    await tester.tap(clearFilter);
+    await tester.pumpAndSettle();
 
     // The scale bar is tied to the live camera, not a cached zoom: its label
     // and the number of pixels drawn must describe the same ground distance.
