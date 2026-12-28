@@ -136,7 +136,6 @@ class _FindDonorPageState extends State<FindDonorPage> {
   _DonorMapMode _mapMode = _DonorMapMode.half;
 
   /// The phone map returns to this balanced split after a tap transition.
-  double _mapFraction = _halfFraction;
 
   /// Width of the desktop donor panel in its normal visible state.
   double _panelWidth = _widePanelWidth;
@@ -207,7 +206,6 @@ class _FindDonorPageState extends State<FindDonorPage> {
     setState(() {
       _selectedBarangay = donor.barangay;
       _mapMode = _DonorMapMode.half;
-      _mapFraction = 0.52;
       _panelWidth = _widePanelWidth;
     });
     _focusBarangay(donor.barangay);
@@ -822,10 +820,6 @@ class _FindDonorPageState extends State<FindDonorPage> {
   /// chevron and the bottom restore bar all move at the same pace.
   static const Duration _paneAnimation = Duration(milliseconds: 280);
 
-  /// A panel that is animating away is laid out at least this tall and then
-  /// clipped; reflowing it below its own header would overflow on every frame.
-  static const double _minPaneLayoutHeight = 200;
-
   /// Width of the donor directory on a wide window.
   static const double _widePanelWidth = 330;
 
@@ -848,11 +842,6 @@ class _FindDonorPageState extends State<FindDonorPage> {
     );
   }
 
-  /// The map fraction that the narrow split snaps back to.
-  static const double _halfFraction = 0.52;
-
-  /// Phone arrangement: tapping the divider cycles through map-only,
-  /// list-only and the normal balanced split.
   /// Phones keep the directory as the page's primary content. The map is
   /// opened on demand in a full-screen overlay so it never competes with the
   /// list for the limited viewport height.
@@ -892,21 +881,6 @@ class _FindDonorPageState extends State<FindDonorPage> {
         ),
       ),
     );
-  }
-
-  void _toggleNarrowSplit() {
-    setState(() {
-      if (_mapMode == _DonorMapMode.half) {
-        _mapMode = _DonorMapMode.mapOnly;
-        _mapFraction = 1;
-      } else if (_mapMode == _DonorMapMode.mapOnly) {
-        _mapMode = _DonorMapMode.hidden;
-        _mapFraction = 0;
-      } else {
-        _mapMode = _DonorMapMode.half;
-        _mapFraction = _halfFraction;
-      }
-    });
   }
 
   /// Wide arrangement. Tapping the vertical divider toggles the list
@@ -1019,7 +993,6 @@ class _FindDonorPageState extends State<FindDonorPage> {
             ? _DonorMapMode.half
             : _DonorMapMode.mapOnly;
         if (_mapMode == _DonorMapMode.half) {
-          _mapFraction = _halfFraction;
           _panelWidth = _widePanelWidth;
         }
       }),
