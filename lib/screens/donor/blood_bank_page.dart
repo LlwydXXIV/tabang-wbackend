@@ -103,10 +103,12 @@ class _BloodBankPageState extends State<BloodBankPage> {
 
     if (_isLive) {
       OfflineSyncService.instance.addListener(_onBackendStatusChanged);
-      _inventorySubscription = AppRepository.supabase?.listenToPublicTables(
+      if (AppRepository.supabase?.supportsRealtime == true) {
+        _inventorySubscription = AppRepository.supabase!.listenToPublicTables(
         {'blood_units_public'},
         (_) => unawaited(_loadLiveInventory(showLoading: false)),
       );
+      }
       _loadLiveInventory();
     } else {
       _repo.addListener(_refresh);
