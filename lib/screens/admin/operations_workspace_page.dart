@@ -79,7 +79,8 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
   void initState() {
     super.initState();
     if (AppRepository.isLive) {
-      _publicChangeSubscription = AppRepository.supabase?.listenToPublicTables(
+      if (AppRepository.supabase?.supportsRealtime == true) {
+        _publicChangeSubscription = AppRepository.supabase!.listenToPublicTables(
         PublicTableChangeHub.supportedTables,
         (_) {
           _realtimeRefreshTimer?.cancel();
@@ -99,6 +100,7 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
           );
         },
       );
+      }
     }
     _loadLiveData();
     if (_visitedSections.contains(0)) _loadMapData();
