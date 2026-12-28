@@ -294,19 +294,29 @@ class _TabangAppState extends State<TabangApp> {
       themeAnimationDuration: const Duration(milliseconds: 420),
       themeAnimationCurve: Curves.easeInOutCubic,
       scrollBehavior: const TabangScrollBehavior(),
-      builder: (context, child) => AnimatedContainer(
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeInOutCubic,
-        decoration: BoxDecoration(gradient: TabangGradients.page(context)),
-        child: SafeArea(
-          child: Column(
-            children: [
-              const OfflineStatusBanner(),
-              Expanded(child: child ?? const SizedBox.shrink()),
-            ],
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        final phoneScale = media.size.width < TabangBreakpoints.phone;
+        // Reduce phone typography to 90% while preserving the user's chosen
+        // system text scale. Tablet and desktop typography remain unchanged.
+        final textScale = media.textScaler.scale(1) * (phoneScale ? 0.9 : 1);
+        return MediaQuery(
+          data: media.copyWith(textScaler: TextScaler.linear(textScale)),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeInOutCubic,
+            decoration: BoxDecoration(gradient: TabangGradients.page(context)),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  const OfflineStatusBanner(),
+                  Expanded(child: child ?? const SizedBox.shrink()),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
       home: _sessionLoading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : _sessionError != null
