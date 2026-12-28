@@ -285,6 +285,10 @@ class SupabaseRepository {
   final RequestDocumentStorage? requestDocumentStorage;
   final PublicTableChangeHub? publicChangeHub;
 
+  /// Whether this repository has a real Supabase client-backed Realtime hub.
+  /// Test repositories can still use live reads without opening channels.
+  bool get supportsRealtime => publicChangeHub != null;
+
   PublicTableChangeSubscription listenToPublicTables(
     Iterable<String> tables,
     PublicTableChangeCallback onChange,
