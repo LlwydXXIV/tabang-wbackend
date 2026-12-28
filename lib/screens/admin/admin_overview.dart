@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import '../../core/app_repo.dart';
+import '../../core/supabase/public_table_change_hub.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -60,11 +61,25 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   _AdminLiveData? _lastLiveData;
   bool _refreshingLiveData = false;
   String? _liveRefreshError;
+  PublicTableChangeSubscription? _publicChangeSubscription;
+  Timer? _realtimeRefreshTimer;
 
   @override
   void initState() {
     super.initState();
     if (AppRepository.isLive) {
+      _publicChangeSubscription = AppRepository.supabase?.listenToPublicTables(
+        PublicTableChangeHub.supportedTables,
+        (_) {
+          _realtimeRefreshTimer?.cancel();
+          _realtimeRefreshTimer = Timer(
+            const Duration(milliseconds: 250),
+            () {
+              if (mounted) unawaited(_refreshLiveOverview());
+            },
+          );
+        },
+      );
       _liveData = _fetchLiveData().then((data) {
         _lastLiveData = data;
         return data;
@@ -77,6 +92,9 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   @override
   void dispose() {
     if (!AppRepository.isLive) _repo.removeListener(_refresh);
+    _publicChangeSubscription?.cancel();
+    _publicChangeSubscription = null;
+    _realtimeRefreshTimer?.cancel();
     super.dispose();
   }
 
