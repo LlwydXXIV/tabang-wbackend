@@ -68,7 +68,8 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
   void initState() {
     super.initState();
     if (AppRepository.isLive) {
-      _publicChangeSubscription = AppRepository.supabase?.listenToPublicTables(
+      if (AppRepository.supabase?.supportsRealtime == true) {
+        _publicChangeSubscription = AppRepository.supabase!.listenToPublicTables(
         PublicTableChangeHub.supportedTables,
         (_) {
           _realtimeRefreshTimer?.cancel();
@@ -80,6 +81,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
           );
         },
       );
+      }
       _liveData = _fetchLiveData().then((data) {
         _lastLiveData = data;
         return data;
