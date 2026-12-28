@@ -78,14 +78,14 @@ class _DiscoverPageState extends State<DiscoverPage> {
     if (AppRepository.isLive) {
       if (AppRepository.supabase?.supportsRealtime == true) {
         _driveSubscription = AppRepository.supabase!.listenToPublicTables(
-        {'blood_drives_public'},
-        (_) {
-          _liveRefreshTimer?.cancel();
-          _liveRefreshTimer = Timer(
-            const Duration(milliseconds: 250),
-            () {
-              if (mounted) unawaited(_loadLiveFeed());
-            },
+          {'blood_drives_public'},
+          (_) {
+            _liveRefreshTimer?.cancel();
+            _liveRefreshTimer = Timer(
+              const Duration(milliseconds: 250),
+              () {
+                if (mounted) unawaited(_loadLiveFeed());
+              },
           );
         },
       );
