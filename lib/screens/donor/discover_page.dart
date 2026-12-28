@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_repo.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
+import '../../core/supabase/public_table_change_hub.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
 import '../../widgets/common.dart';
@@ -52,6 +53,8 @@ class _DiscoverPageState extends State<DiscoverPage> {
   final TextEditingController _searchController = TextEditingController();
   final PageController _heroPageController = PageController();
   Timer? _heroRotationTimer;
+  Timer? _liveRefreshTimer;
+  PublicTableChangeSubscription? _driveSubscription;
   int _heroIndex = 0;
 
   List<ContentItem> _liveContent = const [];
@@ -73,6 +76,18 @@ class _DiscoverPageState extends State<DiscoverPage> {
       (_) => _advanceFeaturedContent(),
     );
     if (AppRepository.isLive) {
+      _driveSubscription = AppRepository.supabase?.listenToPublicTables(
+        {'blood_drives_public'},
+        (_) {
+          _liveRefreshTimer?.cancel();
+          _liveRefreshTimer = Timer(
+            const Duration(milliseconds: 250),
+            () {
+              if (mounted) unawaited(_loadLiveFeed());
+            },
+          );
+        },
+      );
       _loadLiveFeed();
     } else {
       _repo.addListener(_refresh);
@@ -82,6 +97,9 @@ class _DiscoverPageState extends State<DiscoverPage> {
   @override
   void dispose() {
     if (!AppRepository.isLive) _repo.removeListener(_refresh);
+    _driveSubscription?.cancel();
+    _driveSubscription = null;
+    _liveRefreshTimer?.cancel();
     _heroRotationTimer?.cancel();
     _heroPageController.dispose();
     _searchController.dispose();
