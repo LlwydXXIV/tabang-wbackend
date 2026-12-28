@@ -153,8 +153,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The vector map is mounted. The title card is desktop-only and the old
-    // eyebrow/"2D VECTOR MAP" chrome is gone.
+    // Phone pages show the directory first; the map is opened as a full-
+    // screen popup so it does not consume the list's viewport height.
+    expect(find.byType(DigosVectorMap), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('openCommunityMap')));
+    await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsOneWidget);
     expect(find.text('Digos City Barangay Map'), findsNothing);
     expect(find.text('2D VECTOR MAP'), findsNothing);
@@ -177,6 +180,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Available donors'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close map'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DigosVectorMap), findsNothing);
 
     // The scale bar is tied to the live camera, not a cached zoom: its label
     // and the number of pixels drawn must describe the same ground distance.
@@ -634,33 +640,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(DigosVectorMap), findsOneWidget);
-    expect(find.byKey(const ValueKey('mapSplitHandle')), findsOneWidget);
-    expect(find.byKey(const ValueKey('hideOperationsMapButton')), findsNothing);
-    expect(find.byKey(const ValueKey('showOperationsMapButton')), findsNothing);
-    expect(
-      find.byKey(const ValueKey('collapseOperationsListButton')),
-      findsNothing,
-    );
-    expect(find.byKey(const ValueKey('mapSizeMenu')), findsNothing);
-
-    // The first tap collapses the request list to its map restore bubble.
-    await tester.tap(find.byKey(const ValueKey('mapSplitHandle')));
+    expect(find.byType(DigosVectorMap), findsNothing);
+    expect(find.text('Open requests'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('openOperationsMap')));
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsOneWidget);
-    // The request pane is collapsed to its restore bubble.
-    expect(find.text('Open requests'), findsNothing);
-    expect(find.text('Show request list'), findsOneWidget);
-    // Two successive divider taps cycle map-only -> list-only -> split.
-    final splitHandle = find.byKey(const ValueKey('mapSplitHandle'));
-    await tester.tap(splitHandle);
+    expect(find.byTooltip('Close map'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close map'));
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsNothing);
     expect(find.text('Open requests'), findsOneWidget);
-
-    await tester.tap(splitHandle);
-    await tester.pumpAndSettle();
-    expect(find.byType(DigosVectorMap), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
