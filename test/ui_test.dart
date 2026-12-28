@@ -175,15 +175,6 @@ void main() {
       findsOneWidget,
     );
 
-    // Clear the filter while the map popup is open.
-    final clearFilter = find.byKey(
-      const ValueKey('clearDonorBarangayFilter'),
-    );
-    await tester.ensureVisible(clearFilter);
-    await tester.pumpAndSettle();
-    await tester.tap(clearFilter);
-    await tester.pumpAndSettle();
-
     // The scale bar is tied to the live camera, not a cached zoom: its label
     // and the number of pixels drawn must describe the same ground distance.
     final map = tester.widget<DigosVectorMap>(find.byType(DigosVectorMap));
@@ -212,6 +203,17 @@ void main() {
     await tester.tap(find.byTooltip('Close map'));
     await tester.pumpAndSettle();
     expect(find.byType(DigosVectorMap), findsNothing);
+
+    // The clear-filter control belongs to the directory behind the modal map.
+    // It is intentionally not interactive while the popup is covering it.
+    final clearFilter = find.byKey(
+      const ValueKey('clearDonorBarangayFilter'),
+    );
+    expect(clearFilter, findsOneWidget);
+    await tester.ensureVisible(clearFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(clearFilter);
+    await tester.pumpAndSettle();
     expect(find.text('Available donors'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
