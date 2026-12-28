@@ -928,7 +928,10 @@ void main() {
     await tester.tap(faqTab);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Contact chapter staff'));
+    final contactStaffButton = find.text('Contact chapter staff');
+    await tester.ensureVisible(contactStaffButton);
+    await tester.pumpAndSettle();
+    await tester.tap(contactStaffButton);
     await tester.pumpAndSettle();
 
     expect(find.text('Message chapter staff'), findsOneWidget);
