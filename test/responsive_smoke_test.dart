@@ -18,6 +18,7 @@ import 'package:tabang/screens/shared/profile_page.dart';
 import 'package:tabang/theme.dart';
 import 'package:tabang/widgets/offline_status_banner.dart';
 import 'package:tabang/widgets/common.dart';
+import 'package:tabang/widgets/digos_vector_map.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart' show GoTrueClient;
 import 'package:tabang/core/app_repo.dart';
