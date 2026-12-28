@@ -1217,8 +1217,8 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = constraints.maxWidth < 560
-            ? 2
+        final columns = constraints.maxWidth < 420
+            ? 1
             : constraints.maxWidth < 900
             ? 2
             : 4;
