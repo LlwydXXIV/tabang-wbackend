@@ -81,22 +81,22 @@ class _OperationsWorkspacePageState extends State<OperationsWorkspacePage> {
     if (AppRepository.isLive) {
       if (AppRepository.supabase?.supportsRealtime == true) {
         _publicChangeSubscription = AppRepository.supabase!.listenToPublicTables(
-        PublicTableChangeHub.supportedTables,
-        (_) {
-          _realtimeRefreshTimer?.cancel();
-          _realtimeRefreshTimer = Timer(
-            const Duration(milliseconds: 250),
-            () {
-              if (!mounted) return;
-              final refreshes = <Future<void>>[_loadLiveData()];
-              if (_visitedSections.contains(0)) {
-                refreshes.add(_loadMapData(force: true));
-              }
-              if (_visitedSections.contains(1)) {
-                refreshes.add(_loadInventoryData(force: true));
-              }
-              unawaited(Future.wait(refreshes));
-            },
+          PublicTableChangeHub.supportedTables,
+          (_) {
+            _realtimeRefreshTimer?.cancel();
+            _realtimeRefreshTimer = Timer(
+              const Duration(milliseconds: 250),
+              () {
+                if (!mounted) return;
+                final refreshes = <Future<void>>[_loadLiveData()];
+                if (_visitedSections.contains(0)) {
+                  refreshes.add(_loadMapData(force: true));
+                }
+                if (_visitedSections.contains(1)) {
+                  refreshes.add(_loadInventoryData(force: true));
+                }
+                unawaited(Future.wait(refreshes));
+              },
           );
         },
       );
