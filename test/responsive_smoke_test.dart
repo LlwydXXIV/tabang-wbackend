@@ -349,39 +349,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // The blood-type row is wider than a phone; a visible scrollbar is the
-    // only cue that more chips sit off-screen.
+    // The list is the default phone view. The map and its blood-type chips
+    // appear only in the dedicated popup.
+    expect(find.byType(DigosVectorMap), findsNothing);
+    expect(find.byKey(const ValueKey('mapChipScrollbar')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('openCommunityMap')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DigosVectorMap), findsOneWidget);
     expect(find.byKey(const ValueKey('mapChipScrollbar')), findsOneWidget);
-
-    // The split handle belongs to the map/list boundary, not the Donors tab:
-    // it stays available on Facilities and Drives too.
-    final splitHandle = find.byKey(const ValueKey('mapSplitHandle'));
-    final donationTabs = find.byType(SegmentedButton<int>);
-    await tester.tap(
-      find.descendant(of: donationTabs, matching: find.text('Facilities')),
-    );
-    await tester.pumpAndSettle();
-    expect(splitHandle, findsOneWidget);
-    await tester.tap(
-      find.descendant(of: donationTabs, matching: find.text('Drives')),
-    );
-    await tester.pumpAndSettle();
-    expect(splitHandle, findsOneWidget);
-    await tester.tap(
-      find.descendant(of: donationTabs, matching: find.text('Donors')),
-    );
-    await tester.pumpAndSettle();
-
-    // Tapping the divider collapses the donor list; the restore bubble brings
-    // the balanced split back with one tap.
-    await tester.tap(splitHandle);
-    await tester.pumpAndSettle();
-    expect(find.text('Show donor list'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byTooltip('Show donor list'));
+    await tester.tap(find.byTooltip('Close map'));
     await tester.pumpAndSettle();
-    expect(find.text('Show donor list'), findsNothing);
+    expect(find.byType(DigosVectorMap), findsNothing);
+    expect(find.text('Available donors'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
