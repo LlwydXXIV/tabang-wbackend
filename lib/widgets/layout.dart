@@ -55,16 +55,16 @@ extension TabangLayout on BuildContext {
   /// Consistent page gutters: compact on phones, balanced on tablets, and
   /// spacious on desktop without wasting the narrow content area.
   EdgeInsets get pagePadding => EdgeInsets.all(
-    isPhone ? 12.0 : (isTablet ? 20.0 : TabangSpace.xl),
+    isPhone ? 16.0 : (isTablet ? 20.0 : TabangSpace.xl),
   );
 
   /// Standard gaps scale with the layout family without changing typography
   /// or the visual language of the app.
   double get sectionGap =>
-      isPhone ? TabangSpace.md : (isTablet ? 20.0 : TabangSpace.xl);
+      isPhone ? 20.0 : (isTablet ? 20.0 : TabangSpace.xl);
 
   double get cardGap =>
-      isPhone ? TabangSpace.sm : (isTablet ? TabangSpace.md : TabangSpace.lg);
+      isPhone ? TabangSpace.md : (isTablet ? TabangSpace.md : TabangSpace.lg);
 
   /// A content column that stops growing on very wide monitors.
   double get readableMaxWidth => 1200;
