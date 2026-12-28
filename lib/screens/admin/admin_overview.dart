@@ -426,7 +426,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
           const SizedBox(height: TabangSpace.md),
           LayoutBuilder(
             builder: (context, constraints) {
-              final stacked = constraints.maxWidth < 1000;
+              final stacked = constraints.maxWidth < 760;
               final balance = _buildBloodTypeCard(context, typeStats);
               final barangay = _buildBarangayCard(context, barangayStats);
               if (stacked) {
@@ -458,7 +458,7 @@ class _AdminOverviewPageState extends State<AdminOverviewPage> {
           const SizedBox(height: TabangSpace.md),
           LayoutBuilder(
             builder: (context, constraints) {
-              final stacked = constraints.maxWidth < 1000;
+              final stacked = constraints.maxWidth < 760;
               final expiringCard = _buildExpiringCard(context, expiring);
               final requestsCard = _buildOpenRequestsCard(
                 context,
