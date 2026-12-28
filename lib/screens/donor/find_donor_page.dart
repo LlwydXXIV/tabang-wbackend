@@ -26,7 +26,7 @@ import '../../widgets/request_list_card.dart';
 /// On narrow screens, tapping the divider cycles through [mapOnly]
 /// (the map fills the page), [hidden] (the directory fills the page), and
 /// [half] (the default balanced split). On wide screens it toggles map/list.
-enum _DonorMapMode { mapOnly, half, hidden }
+enum _DonorMapMode { mapOnly, half }
 
 List<DigosFacilityPin> _facilityPinsFromRows(
   List<Map<String, dynamic>> rows,
