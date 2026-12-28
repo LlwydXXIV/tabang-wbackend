@@ -10,6 +10,7 @@ class PublicTableChangeHub {
     'request_public',
     'donor_directory_public',
     'blood_drives_public',
+    'blood_units_public',
   };
 
   final PublicTableRealtimeAttach _attach;
