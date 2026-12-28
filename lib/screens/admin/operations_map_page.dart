@@ -60,7 +60,7 @@ List<DigosFacilityPin> _facilityPinsFromRows(
 ///
 /// The divider cycles between map-only, list-only and the balanced split on
 /// narrow screens. On wide screens it toggles between map-only and the list.
-enum _OperationsMapMode { mapOnly, half, hidden }
+enum _OperationsMapMode { mapOnly, half }
 
 /// Staff/admin operational map.
 ///
