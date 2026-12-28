@@ -7,6 +7,7 @@ import '../../core/offline_sync_service.dart';
 import '../../core/eligibility.dart';
 import '../../core/models.dart';
 import '../../core/repository.dart';
+import '../../core/supabase/public_table_change_hub.dart';
 import '../../theme.dart';
 import '../../widgets/layout.dart';
 import '../../widgets/blood_request_dialog.dart';
